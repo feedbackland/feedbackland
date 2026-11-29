@@ -364,6 +364,22 @@ export async function keylessEgress(image: string) {
         .getByText("What is sent to OpenRouter", { exact: true })
         .click();
       await page.getByText(/unpublished draft text/).waitFor();
+      await page.goto(origin + "/admin/insights");
+      const emptyInsights = page
+        .getByRole("heading", { name: "See what your feedback adds up to" })
+        .locator("..");
+      await emptyInsights
+        .getByText(/Insights groups open feedback into themes/)
+        .waitFor();
+      await emptyInsights
+        .getByRole("button", { name: "Connect OpenRouter", exact: true })
+        .waitFor();
+      assert.equal(
+        await page
+          .getByRole("button", { name: /^(Generate insights|Regenerate)$/ })
+          .count(),
+        0,
+      );
       await page.goto(origin + "/admin/ask-ai");
       await page.getByText(/Ask questions about your/).waitFor();
       const settings = await page.request.get(origin + "/api/settings");
@@ -407,7 +423,7 @@ export async function keylessEgress(image: string) {
       optionalEnvironment: "absent",
       walkthrough,
       scopedAiEndpoints,
-      pages: ["setup", "Activity", "AI settings", "Ask AI"],
+      pages: ["setup", "Activity", "AI settings", "Insights", "Ask AI"],
       resolverQueries: { db: appQueries.length, other: 0 },
       externalSocketAttempts: 0,
       databaseConnectAttempts: observed.endpoints

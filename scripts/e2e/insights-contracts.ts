@@ -323,7 +323,19 @@ async function rejectionCases(mock: Mock) {
       else await insightAnswer(request);
     };
     const run = await startInsightsRun(admin);
-    await ended(run.id, "provider-error");
+    const failed = await ended(run.id, "provider-error");
+    assert(
+      !JSON.stringify(failed).includes("P07_PRIVATE_"),
+      "Provider marker in persisted worker report",
+    );
+    const sinks = await sql<{ clean: boolean }>`select not exists (
+      select 1 from (
+        select to_jsonb(u)::text as contents from llm_usage u union all
+        select to_jsonb(h)::text from ai_health h union all
+        select to_jsonb(i)::text from insights i
+      ) persisted where strpos(contents,'P07_PRIVATE_') > 0
+    ) as clean`.execute(db);
+    assert(sinks.rows[0].clean, "Provider marker in Insights worker state");
     assert.equal(n, stage);
     assert.equal((await calls()) - baseline, stage);
     assert.equal(await budget(), 3);

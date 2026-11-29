@@ -246,7 +246,40 @@ async function signedInJourney(
       );
     };
     page.on("response", track);
-    await field.fill(token);
+    const method = surface === "board" ? "getFeedbackPosts" : "getActivityFeed";
+    const [searched] = await Promise.all([
+      page.waitForResponse(async (response) => {
+        const req = response.request();
+        if (req.method() !== "POST") return false;
+        const methods = new URL(response.url()).pathname
+          .split("/")
+          .at(-1)!
+          .split(",");
+        const index = methods.indexOf(method);
+        if (index < 0) return false;
+        const payload = req.postDataJSON();
+        const sent = payload?.[index] ?? payload;
+        if (sent?.json?.searchValue !== token || sent.json.cursor) return false;
+        const reply = await response.json();
+        const result = (Array.isArray(reply) ? reply[index] : reply)?.result
+          ?.data?.json;
+        return (
+          result?.search?.mode === mode && result.search.status === "ready"
+        );
+      }),
+      field.fill(token),
+    ]);
+    assert.equal(searched.status(), 200);
+    await page
+      .getByRole("status")
+      .filter({
+        hasText:
+          mode === "semantic"
+            ? "Approximate matches and exact matches"
+            : "Exact text matches.",
+      })
+      .first()
+      .waitFor();
     if (mode === "exact") {
       const results =
         surface === "board"

@@ -47,9 +47,11 @@ jobs:
         timeout-minutes: 8
         run: docker build -f ci/phase-six-runner.Dockerfile --tag feedbackland:phase-six-runner .
       - name: Run the cumulative gate on Chromium, Firefox, and WebKit
+        id: acceptance
         run: |
           set -euo pipefail
           phase_six_tmp="$(mktemp -d "$RUNNER_TEMP/phase-six.XXXXXXXX")"
+          echo "root=$phase_six_tmp/evidence" >> "$GITHUB_OUTPUT"
           # The harness publishes its disposable relays on the Linux runner's
           # loopback and passes absolute bind paths to the runner's Docker engine.
           docker run --rm --init --network host --ipc host \
@@ -63,18 +65,19 @@ jobs:
             --env NEXT_TELEMETRY_DISABLED \
             feedbackland:phase-six-runner bash -euc '
               node -e "if (process.versions.node.split(\".\")[0] !== \"24\" || require(\"playwright/package.json\").version !== \"1.64.1\") process.exit(1)"
-              npm run verify -- --phase 6 --image feedbackland:ci --artifacts artifacts/self-hosting
+              npm run verify -- --phase 6 --image feedbackland:ci --artifacts "$TMPDIR/evidence"
             '
       - name: Inspect evidence for fixture-only output
         id: evidence
-        if: always()
-        run: |
-          node --input-type=module -e "import{existsSync,readdirSync,readFileSync,appendFileSync}from'node:fs';const p='artifacts/self-hosting';if(existsSync(p)){for(const d of readdirSync(p,{withFileTypes:true,recursive:true})){if(d.isFile()){const s=readFileSync(d.parentPath+'/'+d.name,'utf8');if(/PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|sk-or-v1-/.test(s))throw Error('evidence requires private review')}}appendFileSync(process.env.GITHUB_OUTPUT,'present=true\n')}else{console.log('No verification evidence was produced; inspect the earlier failing step.')}"
+        if: ${{ always() && steps.acceptance.outputs.root != '' }}
+        env:
+          EVIDENCE_ROOT: ${{ steps.acceptance.outputs.root }}
+        run: node ci/phase-six-evidence.mjs
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.present == 'true' }}
+        if: ${{ !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.directory != '' }}
         with:
           name: self-hosting-phase-6
-          path: artifacts/self-hosting/
+          path: ${{ steps.evidence.outputs.directory }}
           retention-days: 14
   development-boot:
     runs-on: ubuntu-24.04

@@ -1,7 +1,51 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkedRunDirectory } from "../../ci/phase-six-evidence.mjs";
+import { setupResponseObserver } from "./setup-browser";
 import { command } from "./run";
 
 async function main() {
+  const monitor = setupResponseObserver(
+    "https://fixture.invalid/api/auth/get-session",
+  );
+  const stalled = {
+    url: () => "https://fixture.invalid/api/auth/get-session",
+    status: () => 200,
+    json: () => {
+      throw Error("Reading this diagnostic body would stall setup");
+    },
+  };
+  monitor.observe(stalled);
+  monitor.observe({
+    ...stalled,
+    url: () => "https://fixture.invalid/elsewhere",
+  });
+  assert.deepEqual(monitor.statuses, [200]);
+
+  const tmp = await mkdtemp(join(tmpdir(), "p12-upload-"));
+  try {
+    const root = join(tmp, "evidence"),
+      id = "p07-123-cafebabe",
+      dir = join(root, id);
+    await mkdir(dir, { recursive: true });
+    await mkdir(join(tmp, "live-ai"));
+    await writeFile(
+      join(tmp, "live-ai", "private-report.json"),
+      '{"headings":["private"]}',
+    );
+    await writeFile(
+      join(dir, "summary.json"),
+      JSON.stringify({ runId: id, phase: "6", status: "failed" }),
+    );
+    assert.equal(await checkedRunDirectory(root), dir);
+    await writeFile(join(dir, "calibration.json"), '{"vectors":[]}');
+    await assert.rejects(checkedRunDirectory(root), /Unexpected file/);
+    await assert.rejects(checkedRunDirectory(tmp), /single-run/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
   assert.equal(
     await command(process.execPath, ["-e", "console.log('fixture success')"]),
     "fixture success",

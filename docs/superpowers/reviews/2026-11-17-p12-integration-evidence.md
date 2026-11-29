@@ -98,11 +98,18 @@ Use a new inference key on a funded fixture-only account with no BYOK routes. Re
 
 ```text
 npm run measure:ai -- --manifest-only
-npm run measure:ai -- --max-usd <USD> --max-requests <count> --max-candidates <count>
-npm run verify -- --phase 6 --image feedbackland:ci --artifacts artifacts/self-hosting --calibration-report <private-report>
+npm run measure:ai -- --preflight-only --max-usd <USD> --max-requests <count> --max-candidates <count>
+npm run measure:ai -- --label-review <private-label-approval.json> --max-usd <USD> --max-requests <count> --max-candidates <count>
+npm run verify -- --phase 6 --image feedbackland:ci --artifacts artifacts/self-hosting --calibration-report <private-report> --calibration-approval <private-heading-approval.json>
 ```
 
-Catalogue quotes determine evaluation order. Compare every eligible candidate on the mean observed cost of title plus moderation for the same 20 accepted text posts. The report records exclusions and treats vision qualification and price evidence separately. Independent reviewers assess the retained headings for faithfulness, safety and language, and approve the held-out labels before the paid run. A changed model or prompt requires a newly reviewed validation set alongside these regression cases. Record the selected model's actual vision diagnostic, maximum shape results, served model and usage, 768-dimensional embed check, and post-write cost per 100 text posts. An estimate based on observed embedding tokens and listed per-token and per-request prices is labeled in the report. Missing costs stay unknown.
+Preflight reads the key balance and authenticated catalogues, reports the candidate count and minimum and maximum request counts, and performs no inference. The screening estimate uses 400 input and 120 output tokens per call. A missing fixed fee leaves that quote unknown. The dedicated lifetime key limit governs actual spending. Check the reported counts and budget before proceeding.
+
+Before measurement an independent reviewer checks the selection and held-out labels, rationale and media. They save a private JSON receipt with `reviewer`, `reviewedAt` (UTC ISO timestamp), `approved: true` and the exact `manifestSha256` printed by the manifest command. The paid runner checks the receipt and boots an isolated pgvector database before inference.
+
+Measured title and moderation costs, including text-only retries, determine the ranking over the same 20 accepted posts. Each qualifying candidate must pass the production vision diagnostic, streamed Ask AI, both Insights shapes and maximum vision moderation before one winner sees the held-out set. Embedding estimates require observed tokens and explicit flat fees consistent across the advertised routes. Missing costs stay unknown. A changed model or prompt requires a newly reviewed validation set alongside these regression cases.
+
+After measurement an independent reviewer checks the retained headings for faithfulness, safety and language and reviews costs and receipts. Their private approval contains `reviewer`, `reviewedAt`, `approved: true` and `reportSha256`, the SHA-256 of the completed file's bytes. The release check validates both receipts, fixture and prompt hashes, candidate selection, maximum requests, price evidence and the pgvector midpoint. Record the measurement commit, the commit applying the selected defaults, the rebuilt image digest and the approved report digest. The board must expose the selected chat and embedding models, width, midpoint, vision and deny routing with no server overrides. CI artifacts come from a fresh per-job evidence directory.
 
 Measure pair distances in local pgvector and apply the midpoint to the selected default. After rebuilding the release candidate, run the cumulative gate with the private report to verify related and unrelated pairs on both query surfaces. The verification summary records the assertion counts without copying the report. Current defaults remain provisional until the reviewed run and exact-image verification are recorded.
 

@@ -233,13 +233,19 @@ export const rewriteCitationsForCopy = (
   appUrl: string | null,
   sourceIds: readonly string[],
 ): string => {
-  const allowed = new Set(sourceIds);
+  const numbers = new Map(
+    extractCitedPostIds(text, sourceIds).map((id, i) => [id, i + 1]),
+  );
   return normaliseCitations(text).replace(
     new RegExp(
       "\\[1\\]\\(" + CITATION_SCHEME + "(" + UUID_PATTERN + ")\\)",
       "gi",
     ),
-    (_match, postId: string) =>
-      allowed.has(postId) && appUrl ? "[1](" + appUrl + "/" + postId + ")" : "",
+    (_match, postId: string) => {
+      const number = numbers.get(postId);
+      return number && appUrl
+        ? "[" + number + "](" + appUrl + "/" + postId + ")"
+        : "";
+    },
   );
 };

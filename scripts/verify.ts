@@ -25,6 +25,7 @@ async function main() {
       image: { type: "string" },
       artifacts: { type: "string" },
       "calibration-report": { type: "string" },
+      "calibration-approval": { type: "string" },
     },
     strict: true,
   });
@@ -40,6 +41,15 @@ async function main() {
     );
   }
   const phase = values.phase?.startsWith("6") ? 6 : Number(values.phase);
+  if (
+    (values["calibration-report"] || values["calibration-approval"]) &&
+    (values.phase !== "6" ||
+      !values["calibration-report"] ||
+      !values["calibration-approval"])
+  )
+    throw new Error(
+      "Measured verification requires phase 6, a calibration report and its heading approval",
+    );
   const runId = `p0${phase + 1}-${Date.now()}-${randomUUID().slice(0, 8)}`;
   // Resolve once for every group, so a retag cannot mix builds during the run.
   const image = JSON.parse(
@@ -123,7 +133,11 @@ async function main() {
         keylessEgress(image),
       );
       await check("V2/V11/V13 Compose browser and index transitions", () =>
-        verifyPrimaryCompose(image, values["calibration-report"]),
+        verifyPrimaryCompose(
+          image,
+          values["calibration-report"],
+          values["calibration-approval"],
+        ),
       );
       await check("P12 review contracts", verifyP12ReviewContracts);
       await check(

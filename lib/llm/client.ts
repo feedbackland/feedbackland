@@ -406,11 +406,11 @@ async function runChat<T>(
           throw ctx.error ?? safeError(part.error, ctx.signal);
         if (part.type === "abort") throw safeError(null, ctx.signal);
         if (part.type === "text-delta" && part.text) {
-          reset();
+          // The first-answer and idle deadlines both measure visible progress.
+          if (part.text.trim()) reset();
           text += part.text;
           controls.onText?.(part.text, prepared.included);
         }
-        if (part.type === "reasoning-delta" && part.text) reset();
         if (part.type === "finish-step") {
           setUsage(ctx, part.usage);
           if (ctx.error) throw ctx.error;
@@ -528,7 +528,11 @@ async function runEmbedding(
 
 // The opt-in release measurement uses the same adapter, wire checks and
 // validators as the application. Its dedicated provider key governs admission.
-export function calibrationClient(key: string, transport: typeof fetch) {
+export function calibrationClient(
+  key: string,
+  transport: typeof fetch,
+  signal?: AbortSignal,
+) {
   async function run<T>(
     feature: Feature,
     capability: Capability,
@@ -540,7 +544,7 @@ export function calibrationClient(key: string, transport: typeof fetch) {
     ) => Promise<T>,
   ) {
     const ctx: Deadline & ModelWireState = {
-      ...deadline(duration(feature, options.timeoutMs)),
+      ...deadline(duration(feature, options.timeoutMs), signal),
       capability,
       usage: {},
     };

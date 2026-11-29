@@ -5,6 +5,26 @@ import { eventually } from "./run";
 
 export const publicationFixture = "P12 fixture publication ";
 
+export async function assertPrivateState(
+  sql: (statement: string) => Promise<string>,
+) {
+  const hidden = await sql(`select not exists (
+        select 1 from (
+          select "lastCheck"::text as contents from ai_settings union all
+          select to_jsonb(h)::text from ai_health h union all
+          select to_jsonb(m)::text from moderation_event m union all
+          select to_jsonb(u)::text from llm_usage u union all
+          select to_jsonb(r)::text from insight_reports r union all
+          select title from feedback union all
+          select description from feedback union all
+          select "plainText" from feedback union all
+          select content from comment union all
+          select "plainText" from comment
+        ) sinks where strpos(contents,'P07_PRIVATE_')>0
+      )`);
+  assert.equal(hidden, "t", "Private marker in phase-6 application state");
+}
+
 export async function publicationErrors(
   page: Page,
   base: string,
@@ -83,6 +103,13 @@ export async function publicationErrors(
       ).split("/");
       for (const id of [anchor, edited, reply])
         assert.match(id, /^[0-9a-f-]{36}$/);
+      const snapshot = () =>
+        sql(`select json_build_array(
+        (select count(*) from feedback), (select count(*) from comment),
+        (select json_build_array(title,description,"plainText",revision,"moderationState","authorId") from feedback where id='${edited}'),
+        (select json_build_array(content,"plainText",revision,"moderationState","postId","authorId") from comment where id='${reply}')
+      )::text`);
+      const before = reason ? undefined : await snapshot();
       const [post, ...other] = await Promise.all([
         fetch(base + "/api/feedback/create", {
           method: "POST",
@@ -164,6 +191,8 @@ export async function publicationErrors(
         ),
         reason ? "2" : "0",
       );
+      if (before !== undefined)
+        assert((await snapshot()) === before, name + " wrote refused content");
     }
     assert.equal(await coverage(), baseline + accepted.length);
     await page.goto(base + "/admin/activity");
@@ -199,6 +228,7 @@ export async function publicationErrors(
       Boolean,
       25_000,
     );
+    await assertPrivateState(sql);
     const summary = await logs();
     for (const [name] of cases)
       assert.equal(

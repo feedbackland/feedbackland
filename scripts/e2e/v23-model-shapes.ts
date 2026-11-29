@@ -17,6 +17,36 @@ const ascii = (bytes: number) => "x".repeat(bytes);
 const textBytes = (messages: { content: string }[]) =>
   messages.reduce((size, m) => size + Buffer.byteLength(m.content), 0);
 
+export function shapeStream(
+  model: string,
+  text: string,
+  usage: { prompt_tokens: number; completion_tokens: number; cost: number },
+) {
+  const frame = (choices: unknown[], extra = {}) =>
+    "data: " +
+    JSON.stringify({
+      id: "fixture-stream",
+      created: 1,
+      model,
+      provider: "Fixture",
+      choices,
+      ...extra,
+    }) +
+    "\n\n";
+  return new Response(
+    frame([{ index: 0, delta: { content: text }, finish_reason: null }]) +
+      frame([{ index: 0, delta: {}, finish_reason: "stop" }]) +
+      frame([], {
+        usage: {
+          ...usage,
+          total_tokens: usage.prompt_tokens + usage.completion_tokens,
+        },
+      }) +
+      "data: [DONE]\n\n",
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
 async function verifyWireMaximums() {
   const options = {
     ...defaults,
@@ -35,6 +65,33 @@ async function verifyWireMaximums() {
       const body = JSON.parse(init.body);
       assert.equal(body.model, options.model);
       assert.equal(body.provider.data_collection, "deny");
+      if (shape.feature === "ask-ai") {
+        assert.equal(body.stream, true);
+        assert.equal(body.max_tokens, 4096);
+        assert.equal(body.reasoning.effort, "low");
+        assert.equal(body.response_format, undefined);
+        assert.equal(body.messages.length, 11);
+        const [system, corpus, ...turns] = body.messages;
+        assert.equal(system.content, shape.input.system);
+        assert.equal(corpus.content[0].cache_control.type, "ephemeral");
+        const records = corpus.content[0].text.split("\n");
+        assert(
+          records.length > 0 &&
+            records.length < 300 &&
+            records.every((s: string) => JSON.parse(s).feedback.length === 400),
+        );
+        assert.equal(textBytes(turns.slice(0, -1)), 16000);
+        assert.equal(Buffer.byteLength(turns.at(-1).content), 4000);
+        const total =
+          textBytes([system, ...turns]) +
+          Buffer.byteLength(corpus.content[0].text);
+        assert(total > 127000 && total <= 128000);
+        return shapeStream(options.model, shape.reply, {
+          prompt_tokens: 15001,
+          completion_tokens: 37,
+          cost: 0.00123,
+        });
+      }
       assert.deepEqual(body.response_format, { type: "json_object" });
       assert.equal(body.max_tokens, shape.images ? 1024 : 4096);
       const [system, user] = body.messages;
@@ -285,7 +342,10 @@ export async function verifyModelShapes() {
   };
 }
 
-if (process.argv.includes("--standalone"))
+if (
+  process.argv[1]?.endsWith("v23-model-shapes.ts") &&
+  process.argv.includes("--standalone")
+)
   void verifyModelShapes()
     .then((evidence) => console.log(JSON.stringify(evidence)))
     .catch((error) => {

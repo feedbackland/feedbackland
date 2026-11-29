@@ -14,7 +14,19 @@ export type CalibrationPair = {
 };
 
 export async function verifyCalibrationDatabase() {
-  await command("docker", ["image", "inspect", "--format", "{{.Id}}", image]);
+  const axis = (at: number) =>
+    Array.from({ length: calibrationWidth }, (_, i) => Number(i === at));
+  const [same, orthogonal] = await measureSearchDistances([
+    { id: "same", expected: "related", query: axis(0), document: axis(0) },
+    {
+      id: "orthogonal",
+      expected: "unrelated",
+      query: axis(0),
+      document: axis(1),
+    },
+  ]);
+  assert.equal(same.distance, 0);
+  assert.equal(orthogonal.distance, 1);
 }
 
 export async function measureSearchDistances(

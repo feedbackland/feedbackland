@@ -54,6 +54,9 @@ export async function POST(request: Request) {
         { status: 400, headers: noStore },
       );
     }
+    // Stateless first questions also serve clients without a mounted thread.
+    if (input.history.length && expectedSession === null)
+      throw new DomainError("FORBIDDEN", "Chat history requires its session");
     return await answerBoardQuestion(
       { userId: user.id, sessionId: session.id },
       input,

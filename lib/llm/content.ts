@@ -39,6 +39,8 @@ export function checkContentRequest(signal?: AbortSignal) {
   if (signal?.aborted)
     throw new DomainError("CLIENT_CLOSED_REQUEST", "REQUEST_CANCELLED");
 }
+export const retryModerationAsText = (reason: AiError["reason"] | undefined) =>
+  reason === "provider-input" || reason === "context-length";
 function contentFailure(error: unknown, signal?: AbortSignal) {
   checkContentRequest(signal);
   if (!(error instanceof AiError)) throw error;
@@ -232,12 +234,7 @@ export async function screenContent(
         if (failure.reason === "provider-refusal")
           throw new DomainError("BAD_REQUEST", "inappropriate-content");
         if (failure instanceof DailyBudgetError) throw failure;
-        if (
-          attempt === 0 &&
-          (failure.reason === "provider-input" ||
-            failure.reason === "context-length")
-        )
-          continue;
+        if (attempt === 0 && retryModerationAsText(failure.reason)) continue;
         return unavailable(failure);
       }
     }

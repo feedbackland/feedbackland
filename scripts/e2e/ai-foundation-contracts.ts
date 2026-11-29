@@ -750,6 +750,31 @@ async function concurrencyChecks(mock: Mock) {
     response.write(": keepalive\n\n");
   };
   await denied(callChat("ask-ai", prompt, { onText: () => {} }), "timeout");
+  mock.handler = ({ response }) => {
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    const hidden = setInterval(
+      () =>
+        response.write(
+          "data: " +
+            JSON.stringify({
+              choices: [
+                { delta: { content: " ", reasoning_content: "working" } },
+              ],
+            }) +
+            "\n\n",
+        ),
+      150,
+    );
+    const late = setTimeout(() => response.end("data: [DONE]\n\n"), 2000);
+    response.once("close", () => {
+      clearInterval(hidden);
+      clearTimeout(late);
+    });
+  };
+  await denied(
+    callChat("ask-ai", prompt, { onText: (delta) => assert(!delta.trim()) }),
+    "timeout",
+  );
   const visible: string[] = [];
   mock.handler = ({ response }) => {
     response.writeHead(200, { "content-type": "text/event-stream" });

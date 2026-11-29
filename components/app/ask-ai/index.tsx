@@ -1,6 +1,6 @@
 "use client";
 
-import { AssistantRuntimeProvider } from "@assistant-ui/react";
+import { AssistantRuntimeProvider, AuiIf } from "@assistant-ui/react";
 import {
   AssistantChatTransport,
   useChatRuntime,
@@ -80,29 +80,33 @@ export default function AskAi({ sessionId }: { sessionId: string }) {
           {!unavailable && <AiNextAction />}
         </section>
       )}
-      <div hidden={!available} inert={!available}>
-        <AskAiSession
-          key={session}
-          sessionId={sessionId}
-          postCount={postCount}
-          onNewChat={startNewChat}
-        />
-      </div>
+      <AskAiSession
+        key={session}
+        available={available}
+        sessionId={sessionId}
+        postCount={postCount}
+        onNewChat={startNewChat}
+      />
     </>
   );
 }
 
 function AskAiSession({
+  available,
   sessionId,
   postCount,
   onNewChat,
 }: {
+  available: boolean;
   sessionId: string;
   postCount: number | null | undefined;
   onNewChat: () => void;
 }) {
   const [restoredMessages] = useState(() => readStoredThread(sessionId));
   const active = useRef(false);
+  // The SDK keeps partial assistant messages after an error or Stop. Keep the
+  // user's question editable and exclude incomplete answers from future turns.
+  const [incomplete] = useState(() => new Set<string>());
 
   const [transport] = useState(
     () =>
@@ -110,7 +114,12 @@ function AskAiSession({
         body: requestBody,
         headers: { [ASK_AI_SESSION_HEADER]: sessionId },
         prepareSendMessagesRequest: ({ body, messages }) => ({
-          body: { ...body, messages: askAiTextTurns(messages) },
+          body: {
+            ...body,
+            messages: askAiTextTurns(
+              messages.filter((m) => !incomplete.has(m.id)),
+            ),
+          },
         }),
       }),
   );
@@ -118,8 +127,27 @@ function AskAiSession({
   const runtime = useChatRuntime({
     transport,
     messages: restoredMessages,
-    onFinish: ({ messages }) => {
-      if (active.current) saveStoredThread(sessionId, messages);
+    onFinish: ({
+      message,
+      messages,
+      isError,
+      isAbort,
+      isDisconnect,
+      finishReason,
+    }) => {
+      if (!active.current) return;
+      if (
+        isError ||
+        isAbort ||
+        isDisconnect ||
+        !["stop", "length"].includes(finishReason ?? "")
+      )
+        incomplete.add(message.id);
+      else incomplete.delete(message.id);
+      saveStoredThread(
+        sessionId,
+        messages.filter((m) => !incomplete.has(m.id)),
+      );
     },
   });
   useEffect(() => {
@@ -144,11 +172,17 @@ function AskAiSession({
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <AskAiHeader onNewChat={onNewChat} />
+      {available && <AskAiHeader onNewChat={onNewChat} />}
       {mounted ? (
-        <AskAiThread postCount={postCount} />
+        <AuiIf
+          condition={(s) =>
+            available || s.thread.messages.length > 0 || s.thread.isRunning
+          }
+        >
+          <AskAiThread postCount={postCount} available={available} />
+        </AuiIf>
       ) : (
-        <AskAiThreadPlaceholder />
+        available && <AskAiThreadPlaceholder />
       )}
     </AssistantRuntimeProvider>
   );

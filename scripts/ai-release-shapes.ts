@@ -1,5 +1,6 @@
 import { crc32, deflateSync } from "node:zlib";
 import { inputBytes } from "../lib/ai-request-limits";
+import { boardQuestionPrompt } from "../lib/llm/ask-ai";
 import {
   insightChunkRequest,
   insightChunks,
@@ -63,7 +64,7 @@ function chart(index: number) {
 
 type ReleaseShape = {
   id: string;
-  feature: "moderation" | "insights";
+  feature: "moderation" | "insights" | "ask-ai";
   input: ChatInput;
   images?: readonly VisionAsset[];
   validateText?: (value: string) => true;
@@ -111,6 +112,42 @@ export function releaseRequestShapes(): ReleaseShape[] {
     ),
   );
   return [
+    {
+      id: "maximum/ask-ai",
+      feature: "ask-ai",
+      input: {
+        system: boardQuestionPrompt("2030-04-27"),
+        text: repeatText(
+          "Which improvements to board filters do visitors request? ",
+          4000,
+        ),
+        history: Array.from({ length: 8 }, (_, i) => ({
+          role: i % 2 === 0 ? "user" : "assistant",
+          content: repeatText(
+            i % 2 === 0
+              ? "Summarize the filter feedback. "
+              : "Visitors discuss sorting feedback. ",
+            2000,
+          ),
+        })),
+        items: Array.from({ length: 300 }, (_, i) =>
+          JSON.stringify({
+            id: "00000000-0000-4000-8000-" + String(i + 1).padStart(12, "0"),
+            date: "2030-04-26",
+            status: "not triaged",
+            category: "idea",
+            votes: 1,
+            comments: 0,
+            title: "Board filters",
+            feedback: repeatText(
+              "Please improve filtering and sorting on the board. ",
+              400,
+            ),
+          }),
+        ),
+      },
+      reply: "Visitors request better filtering and sorting.",
+    },
     {
       id: "maximum/insight-chunk",
       feature: "insights",

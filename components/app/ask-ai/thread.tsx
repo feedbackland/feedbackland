@@ -25,10 +25,9 @@ import {
   RefreshCwIcon,
   Square,
 } from "lucide-react";
-import { useMemo, useState, type FC } from "react";
+import { createContext, useContext, useMemo, useState, type FC } from "react";
 import { TooltipIconButton } from "@/components/ui/assistant-ui/tooltip-icon-button";
 import { Button } from "@/components/ui/button";
-import { useSettings } from "@/hooks/use-settings";
 import {
   AskAiNoFeedback,
   AskAiSuggestions,
@@ -37,6 +36,7 @@ import {
 import {
   CitationSources,
   CitationsProvider,
+  useCitations,
 } from "@/components/app/ask-ai/citations";
 import { MarkdownText } from "@/components/app/ask-ai/markdown";
 import {
@@ -61,6 +61,7 @@ export const ASK_AI_THREAD_HEIGHT = "h-[calc(100dvh-17rem)] min-h-[24rem]";
 
 const isEmptyThread = (state: AssistantState) =>
   state.thread.messages.length === 0;
+const CanSubmit = createContext(false);
 const overQuestionLimit = (state: AssistantState) =>
   askAiQuestionTooLong(state.composer.text);
 const preventOversizedSubmit = (event: React.FormEvent, overLimit: boolean) => {
@@ -77,79 +78,91 @@ function QuestionLimit() {
 
 export function AskAiThread({
   postCount,
+  available,
 }: {
   postCount: number | null | undefined;
+  available: boolean;
 }) {
   const isEmpty = useAuiState(isEmptyThread);
 
   // Withheld only when the board is known to be empty: there is nothing to ask
   // about, and an input that cannot produce an answer is worse than no input.
-  const canAsk = postCount !== 0;
+  const canAsk = available && postCount !== 0;
 
   return (
-    <ThreadPrimitive.Root
-      className={cn(
-        "aui-root aui-thread-root bg-background border-border relative flex w-full flex-col overflow-hidden rounded-lg border shadow-xs",
-        ASK_AI_THREAD_HEIGHT,
-      )}
-      style={{ ["--thread-max-width" as string]: "44rem" }}
-    >
-      {/* Anchoring each turn to the top is what makes a long answer readable:
+    <CanSubmit.Provider value={canAsk}>
+      <ThreadPrimitive.Root
+        className={cn(
+          "aui-root aui-thread-root bg-background border-border relative flex w-full flex-col overflow-hidden rounded-lg border shadow-xs",
+          ASK_AI_THREAD_HEIGHT,
+        )}
+        style={{ ["--thread-max-width" as string]: "44rem" }}
+      >
+        {/* Anchoring each turn to the top is what makes a long answer readable:
           the question stays put and the answer streams down into the space
           below it, instead of being chased along the bottom edge. */}
-      <ThreadPrimitive.Viewport
-        turnAnchor="top"
-        className="aui-thread-viewport scrollbar relative flex flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-smooth"
-      >
-        <div
-          className={cn(
-            "mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-4 sm:px-6",
-            isEmpty && "justify-center",
-          )}
+        <ThreadPrimitive.Viewport
+          turnAnchor="top"
+          className="aui-thread-viewport scrollbar relative flex flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-smooth"
         >
-          <AuiIf condition={isEmptyThread}>
-            {canAsk ? (
-              <AskAiWelcome postCount={postCount} />
-            ) : (
-              <AskAiNoFeedback />
-            )}
-          </AuiIf>
-
-          <div className="mb-6 flex flex-col empty:hidden">
-            <ThreadPrimitive.Messages
-              components={{ UserMessage, EditComposer, AssistantMessage }}
-            />
-          </div>
-
-          {/* ViewportFooter measures itself, so auto-scroll knows how much of
-              the thread the composer is covering. */}
-          <ThreadPrimitive.ViewportFooter
+          <div
             className={cn(
-              "bg-background relative flex flex-col gap-2.5 pb-5",
-              !isEmpty && "sticky bottom-0 mt-auto",
+              "mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-4 sm:px-6",
+              isEmpty && "justify-center",
             )}
           >
-            {!isEmpty && (
-              <div className="to-background pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-b from-transparent" />
-            )}
+            <AuiIf condition={isEmptyThread}>
+              {canAsk ? (
+                <AskAiWelcome postCount={postCount} />
+              ) : (
+                <AskAiNoFeedback />
+              )}
+            </AuiIf>
 
-            <ScrollToBottom />
+            <div className="mb-6 flex flex-col empty:hidden">
+              <ThreadPrimitive.Messages
+                components={{ UserMessage, EditComposer, AssistantMessage }}
+              />
+            </div>
 
-            {canAsk && <Composer />}
+            {/* ViewportFooter measures itself, so auto-scroll knows how much of
+              the thread the composer is covering. */}
+            <ThreadPrimitive.ViewportFooter
+              className={cn(
+                "bg-background relative flex flex-col gap-2.5 pb-5",
+                !isEmpty && "sticky bottom-0 mt-auto",
+              )}
+            >
+              {!isEmpty && (
+                <div className="to-background pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-b from-transparent" />
+              )}
 
-            {canAsk && (
-              <AuiIf
-                condition={(state) =>
-                  isEmptyThread(state) && state.composer.isEmpty
-                }
-              >
-                <AskAiSuggestions />
-              </AuiIf>
-            )}
-          </ThreadPrimitive.ViewportFooter>
-        </div>
-      </ThreadPrimitive.Viewport>
-    </ThreadPrimitive.Root>
+              <ScrollToBottom />
+
+              {canAsk ? (
+                <Composer />
+              ) : (
+                <AuiIf condition={(s) => s.thread.isRunning}>
+                  <ComposerPrimitive.Root>
+                    <ComposerAction overLimit />
+                  </ComposerPrimitive.Root>
+                </AuiIf>
+              )}
+
+              {canAsk && (
+                <AuiIf
+                  condition={(state) =>
+                    isEmptyThread(state) && state.composer.isEmpty
+                  }
+                >
+                  <AskAiSuggestions />
+                </AuiIf>
+              )}
+            </ThreadPrimitive.ViewportFooter>
+          </div>
+        </ThreadPrimitive.Viewport>
+      </ThreadPrimitive.Root>
+    </CanSubmit.Provider>
   );
 }
 
@@ -229,6 +242,7 @@ function ComposerAction({ overLimit }: { overLimit: boolean }) {
   );
 }
 const MessageError: FC = () => {
+  const canSubmit = useContext(CanSubmit);
   const error = useAuiState((state) => {
     const status = state.message.status;
     if (status?.type !== "incomplete" || status.reason !== "error") return;
@@ -250,12 +264,14 @@ const MessageError: FC = () => {
             {copy.settings}
           </Link>
         )}
-        <ActionBarPrimitive.Reload asChild>
-          <Button variant="outline" size="sm">
-            <RefreshCwIcon className="size-3.5" />
-            Try again
-          </Button>
-        </ActionBarPrimitive.Reload>
+        {canSubmit && (
+          <ActionBarPrimitive.Reload asChild>
+            <Button variant="outline" size="sm">
+              <RefreshCwIcon className="size-3.5" />
+              Try again
+            </Button>
+          </ActionBarPrimitive.Reload>
+        )}
       </ErrorPrimitive.Root>
     </MessagePrimitive.Error>
   );
@@ -345,16 +361,15 @@ const AssistantMessage: FC = () => {
  */
 const CopyAnswer: FC = () => {
   const text = useAuiState(messageText);
-  const { appUrl } = useSettings();
-  const metadata = useAuiState((state) => state.message.metadata.custom);
+  const citations = useCitations();
   const [copied, setCopied] = useState(false);
 
   const copy = () => {
     copyText(
       rewriteCitationsForCopy(
         text,
-        appUrl,
-        askAiScope(metadata)?.sourceIds ?? [],
+        citations?.appUrl ?? null,
+        citations?.order ?? [],
       ),
     )
       .then((success) => {
@@ -381,6 +396,7 @@ const CopyAnswer: FC = () => {
 };
 
 const AssistantActionBar: FC = () => {
+  const canSubmit = useContext(CanSubmit);
   return (
     <ActionBarPrimitive.Root
       hideWhenRunning
@@ -389,14 +405,16 @@ const AssistantActionBar: FC = () => {
       className="flex items-center gap-0.5"
     >
       <CopyAnswer />
-      <ActionBarPrimitive.Reload asChild>
-        <TooltipIconButton
-          tooltip="Ask again"
-          className="hover:bg-accent/60 text-muted-foreground size-7 rounded-lg"
-        >
-          <RefreshCwIcon className="size-3.5" />
-        </TooltipIconButton>
-      </ActionBarPrimitive.Reload>
+      {canSubmit && (
+        <ActionBarPrimitive.Reload asChild>
+          <TooltipIconButton
+            tooltip="Ask again"
+            className="hover:bg-accent/60 text-muted-foreground size-7 rounded-lg"
+          >
+            <RefreshCwIcon className="size-3.5" />
+          </TooltipIconButton>
+        </ActionBarPrimitive.Reload>
+      )}
     </ActionBarPrimitive.Root>
   );
 };
@@ -427,6 +445,7 @@ const UserMessage: FC = () => {
 };
 
 const UserActionBar: FC = () => {
+  if (!useContext(CanSubmit)) return null;
   return (
     <ActionBarPrimitive.Root
       hideWhenRunning
@@ -447,16 +466,17 @@ const UserActionBar: FC = () => {
 
 const EditComposer: FC = () => {
   const overLimit = useAuiState(overQuestionLimit);
+  const disabled = !useContext(CanSubmit) || overLimit;
   return (
     <div className="flex w-full flex-col gap-4 py-4">
       <ComposerPrimitive.Root
-        onSubmit={(event) => preventOversizedSubmit(event, overLimit)}
+        onSubmit={(event) => preventOversizedSubmit(event, disabled)}
         className="bg-muted/70 ml-auto flex w-full max-w-[85%] flex-col rounded-2xl"
       >
         <ComposerPrimitive.Input
           className="text-foreground flex min-h-15 w-full resize-none bg-transparent p-4 text-sm outline-none"
           autoFocus
-          submitMode={overLimit ? "none" : "enter"}
+          submitMode={disabled ? "none" : "enter"}
           aria-invalid={overLimit || undefined}
         />
         {overLimit && <QuestionLimit />}
@@ -467,7 +487,7 @@ const EditComposer: FC = () => {
               Cancel
             </Button>
           </ComposerPrimitive.Cancel>
-          <ComposerPrimitive.Send asChild disabled={overLimit}>
+          <ComposerPrimitive.Send asChild disabled={disabled}>
             <Button size="sm">Ask again</Button>
           </ComposerPrimitive.Send>
         </div>

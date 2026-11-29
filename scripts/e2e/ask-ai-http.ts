@@ -17,6 +17,7 @@ export async function askAiHttp(
   origin: string,
   sql: (statement: string) => Promise<string>,
   providerLogs: () => Promise<string>,
+  releaseLastAnswer: () => Promise<unknown>,
 ) {
   const post = (
     data: Record<string, unknown> | string,
@@ -179,14 +180,21 @@ export async function askAiHttp(
       role,
       parts: [{ type: "text", text }],
     });
-    const request = await post({
+    const sessionId = (
+      await (await page.request.get(origin + "/api/auth/get-session")).json()
+    ).session.id;
+    const history = {
       messages: [
         ...Array.from({ length: 12 }, (_, i) =>
           turn(i % 2 ? "assistant" : "user", "é".repeat(2000)),
         ),
         turn("user", "🧪".repeat(1000)),
       ],
-    });
+    };
+    const missing = await post(history);
+    assert.equal(missing.status(), 403);
+    assert.deepEqual(await missing.json(), { error: "FORBIDDEN" });
+    const request = await post(history, { [ASK_AI_SESSION_HEADER]: sessionId });
     assert.equal(request.status(), 200);
     const sse = await secretFree(request);
     for (const kind of ["text-start", "text-delta", "text-end", "finish"])
@@ -239,9 +247,16 @@ export async function askAiHttp(
       await sql("update rate_limit set count=" + prior + " where " + daily);
     }
     await eventually(usage, (value) => value === "7/5/0.048", 4000);
-    const timing = await lifecycle(page, origin, sql, providerLogs, cookies);
+    const timing = await lifecycle(
+      page,
+      origin,
+      sql,
+      providerLogs,
+      cookies,
+      releaseLastAnswer,
+    );
     await accountSwitch(page, origin, sql, async (sessionId) => {
-      const stale = await post(question("Stale browser session"), {
+      const stale = await post(history, {
         [ASK_AI_SESSION_HEADER]: sessionId,
       });
       assert.equal(stale.status(), 403);
@@ -276,6 +291,7 @@ async function lifecycle(
   sql: (statement: string) => Promise<string>,
   logs: () => Promise<string>,
   cookie: string,
+  releaseLastAnswer: () => Promise<unknown>,
 ) {
   const headers = { origin, cookie, "content-type": "application/json" };
   const send = (scenario: string, signal?: AbortSignal) =>
@@ -338,9 +354,51 @@ async function lifecycle(
   assert.match(original, /^\d+$/);
   try {
     await sql("update rate_limit set count=3999 where key='" + fixedDay + "'");
-    const lastOrdinary = await send("truncated");
-    assert.equal(lastOrdinary.status, 200);
-    await lastOrdinary.text();
+    await page.goto(origin + "/admin/ask-ai");
+    await page
+      .getByPlaceholder("Ask about your feedback…")
+      .fill("P12 lifecycle last");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    try {
+      await log("entered last");
+      await page
+        .getByText(/^Paused until /)
+        .first()
+        .waitFor({ timeout: 15000 });
+      assert(
+        await page
+          .getByRole("button", { name: "Stop", exact: true })
+          .isEnabled(),
+      );
+      assert(
+        await page
+          .getByText("What happened on the board?", { exact: true })
+          .isVisible(),
+      );
+      assert(
+        await page
+          .locator('[data-role="assistant"]')
+          .last()
+          .getByText(/Feedbackland fixture response/)
+          .isVisible(),
+      );
+      assert.equal(
+        await page
+          .getByRole("button", { name: /^(Send|Ask again|Try again)$/ })
+          .count(),
+        0,
+      );
+    } finally {
+      await releaseLastAnswer();
+    }
+    await page
+      .getByRole("button", { name: "Stop", exact: true })
+      .waitFor({ state: "hidden" });
+    await page
+      .locator('[data-role="assistant"]')
+      .last()
+      .getByText(/posts? supplied for this answer/)
+      .waitFor();
     assert.equal(
       await sql("select count from rate_limit where key='" + fixedDay + "'"),
       "4000",
@@ -408,6 +466,46 @@ async function lifecycle(
       .getByRole("link", { name: "Raise the daily limit", exact: true })
       .waitFor();
     assert.deepEqual(retryBodies, [retryQuestion, retryQuestion]);
+  } finally {
+    await page.unroute("**/api/chat");
+  }
+  // A failing body can contain real answer text before the terminal event.
+  // Replay only a synthetic UI stream so the existing provider counts hold.
+  const partial = "Partial fixture answer without a conclusion";
+  const followup = "P12 interrupted conversation stays editable";
+  await page.route("**/api/chat", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      headers: { "x-vercel-ai-ui-message-stream": "v1" },
+      body:
+        [
+          { type: "start", messageId: "partial-fixture" },
+          { type: "text-start", id: "part" },
+          { type: "text-delta", id: "part", delta: partial },
+          { type: "text-end", id: "part" },
+          { type: "error", errorText: "AI_UNAVAILABLE" },
+        ]
+          .map((frame) => "data: " + JSON.stringify(frame) + "\n\n")
+          .join("") + "data: [DONE]\n\n",
+    }),
+  );
+  try {
+    await page.getByPlaceholder("Ask about your feedback…").fill(followup);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await page.getByText(partial, { exact: true }).waitFor();
+    await page
+      .getByText("That answer didn't come through.", { exact: true })
+      .last()
+      .waitFor();
+    await page.reload();
+    await page.getByText(followup, { exact: true }).waitFor();
+    assert.equal(await page.getByText(partial, { exact: true }).count(), 0);
+    assert(
+      await page
+        .getByText("What happened on the board?", { exact: true })
+        .isVisible(),
+    );
   } finally {
     await page.unroute("**/api/chat");
   }

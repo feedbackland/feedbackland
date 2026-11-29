@@ -1,4 +1,4 @@
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,7 @@ import {
   validateConnectionReply,
 } from "../lib/llm/connection-check";
 import { OPENROUTER_API } from "../lib/llm/constants";
-import { parseLabels } from "../lib/llm/content";
+import { parseLabels, retryModerationAsText } from "../lib/llm/content";
 import {
   moderatePrompt,
   moderationInput,
@@ -72,11 +72,16 @@ const candidateEntry = z.object({
     input_modalities: z.array(z.string()),
     output_modalities: z.array(z.string()),
   }),
-  pricing: z.object({ prompt: price, completion: price, request: price }),
+  pricing: z.object({
+    prompt: price,
+    completion: price,
+    request: price.nullish(),
+    image: price.nullish(),
+  }),
 });
 const embeddingEntry = z.object({
   id: name,
-  pricing: z.object({ prompt: price, request: price }),
+  pricing: z.object({ prompt: price, request: price.nullish() }),
 });
 
 const finiteAmount = (value: unknown) => price.safeParse(value).data ?? null;
@@ -96,6 +101,9 @@ export function assertCalibrationKey(value: unknown, maxUsd: number) {
     throw new MeasurementError(
       "Use a funded inference key with a non-resetting limit at or below --max-usd and BYOK included in the limit",
     );
+  if (info.data.data.limit_remaining > info.data.data.limit)
+    throw new MeasurementError("Invalid remaining OpenRouter key limit");
+  return info.data.data.limit_remaining;
 }
 
 async function readMetadata(
@@ -138,6 +146,7 @@ type Attempt = {
   provider?: string;
   httpStatus?: number | null;
   reason?: string;
+  moderation?: "allow" | "refuse" | "unavailable";
   inputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
@@ -146,7 +155,7 @@ type Attempt = {
 type Candidate = {
   model: string;
   version?: string;
-  comparisonQuoteUsd: number;
+  comparisonQuoteUsd: number | null;
   prices: z.infer<typeof candidateEntry>["pricing"];
   screening: { id: string; expected: string; actual: string }[];
   titles: {
@@ -158,11 +167,24 @@ type Candidate = {
     passed: boolean;
   }[];
   eligible: boolean;
+  readiness: boolean;
+  maximumShapes: { id: string; passed: boolean }[];
   averagePostChatUsd: number | null;
 };
 
 type Fixtures = Awaited<ReturnType<typeof releaseFixtures>>;
-function manifest(fixtures: Fixtures) {
+export function matchesChatReceipt(
+  row: Pick<Attempt, "servedModel" | "provider"> | undefined,
+  candidate: { model: string; version?: string },
+) {
+  return (
+    !!row?.provider &&
+    !!row.servedModel &&
+    (row.servedModel === candidate.model ||
+      row.servedModel === candidate.version)
+  );
+}
+export function releaseManifest(fixtures: Fixtures) {
   return {
     hashes: fixtures.hashes,
     selection: fixtures.selection.length,
@@ -181,6 +203,32 @@ function manifest(fixtures: Fixtures) {
       ].join("\n"),
     ),
   };
+}
+
+const reviewer = z.string().trim().min(1).max(120);
+export const reviewReceipt = z.object({
+  reviewer,
+  reviewedAt: z.iso.datetime(),
+  approved: z.literal(true),
+});
+export function validateLabelReview(
+  value: unknown,
+  fixtures: Fixtures,
+  startedAt: string,
+) {
+  const review = reviewReceipt
+    .extend({ manifestSha256: z.string().length(64) })
+    .strict()
+    .safeParse(value).data;
+  if (
+    !review ||
+    Date.parse(review.reviewedAt) > Date.parse(startedAt) ||
+    review.manifestSha256 !== sha256(JSON.stringify(releaseManifest(fixtures)))
+  )
+    throw new MeasurementError(
+      "An independent label review of this fixture and prompt manifest must precede measurement",
+    );
+  return review;
 }
 
 export function chooseMeasuredCandidate(candidates: Candidate[]) {
@@ -206,14 +254,14 @@ export function estimateEmbeddingCost(
       source: "provider-reported" as const,
     };
   if (
-    listed &&
+    listed?.request != null &&
     attempts.every((row) => row.costUsd !== null || row.inputTokens !== null)
   )
     return {
       total: attempts.reduce(
         (sum, row) =>
           sum +
-          (row.costUsd ?? row.inputTokens! * listed.prompt + listed.request),
+          (row.costUsd ?? row.inputTokens! * listed.prompt + listed.request!),
         0,
       ),
       source: "reported-and-listed-token-prices" as const,
@@ -230,6 +278,9 @@ type MeasureOptions = {
   fixtures: Fixtures;
   transport?: typeof fetch;
   distances?: typeof measureSearchDistances;
+  databaseReady?: typeof verifyCalibrationDatabase;
+  preflightOnly?: boolean;
+  labelReview?: unknown;
   checkpoint: (report: unknown) => Promise<void>;
 };
 
@@ -242,15 +293,35 @@ export async function measureRelease({
   checkpoint,
   transport = fetch,
   distances = measureSearchDistances,
+  databaseReady = verifyCalibrationDatabase,
+  preflightOnly = false,
+  labelReview,
 }: MeasureOptions) {
   const report = {
+    format: 2,
+    source: transport === fetch ? "openrouter" : "fixture",
     status: "incomplete",
     error: undefined as string | undefined,
     date,
+    completedAt: undefined as string | undefined,
     sourceCommit,
     bounds,
     privacy: privacyRouting("deny"),
-    fixtureManifest: manifest(fixtures),
+    fixtureManifest: releaseManifest(fixtures),
+    labelReview: undefined as
+      ReturnType<typeof validateLabelReview> | undefined,
+    preflight: undefined as
+      | {
+          minimumRequests: number;
+          maximumRequests: number;
+          remainingUsd: number;
+          unknownRequestPrices: number;
+          screeningReferenceUsd: number | null;
+          screeningTokenEstimateUsd: number;
+          knownScreeningFeesUsd: number;
+          embeddingPricingListed: boolean;
+        }
+      | undefined,
     candidates: [] as Candidate[],
     holdout: [] as Candidate["screening"],
     attempts: [] as Attempt[],
@@ -286,6 +357,18 @@ export async function measureRelease({
       ? value
       : undefined;
   const base = { ...defaults, privacy: "deny" as const };
+  let remainingUsd = 0;
+  let refreshBalance = false;
+  const modelPrices = new Map<
+    string,
+    z.infer<typeof candidateEntry>["pricing"]
+  >();
+  let embeddingPrices: z.infer<typeof embeddingEntry>["pricing"] | undefined;
+  const balance = async () =>
+    assertCalibrationKey(
+      await readMetadata("/key", key, transport),
+      bounds.maxUsd,
+    );
 
   async function step<
     T extends {
@@ -297,36 +380,85 @@ export async function measureRelease({
     caseId: string,
     requestedModel: string,
     call: (client: ReturnType<typeof calibrationClient>) => Promise<T>,
+    signal?: AbortSignal,
   ) {
     let row: Attempt | undefined;
     let stop: MeasurementError | undefined;
     const start = performance.now();
-    const client = calibrationClient(key, async (input, init) => {
-      if (
-        row ||
-        report.paidRequests >= bounds.maxRequests ||
-        report.observedCostUsd >= bounds.maxUsd
-      ) {
-        stop = new MeasurementError(
-          "The approved paid request or cost limit was reached",
-        );
-        throw stop;
-      }
-      row = {
-        case: caseId,
-        requestedModel,
-        state: "started",
-        inputTokens: null,
-        outputTokens: null,
-        costUsd: null,
-      };
-      report.attempts.push(row);
-      report.paidRequests++;
-      report.unpricedRequests++;
-      await checkpoint(report);
-      init?.signal?.throwIfAborted();
-      return transport(input, init);
-    });
+    const client = calibrationClient(
+      key,
+      async (input, init) => {
+        // Reconcile unpriced requests against the dedicated lifetime-capped key.
+        // Never count an unknown charge as zero in a local spending balance.
+        if (refreshBalance) {
+          try {
+            remainingUsd = Math.min(remainingUsd, await balance());
+          } catch {
+            throw (stop = new MeasurementError(
+              "The remaining provider budget could not be verified",
+            ));
+          }
+          refreshBalance = false;
+        }
+        const fee =
+          modelPrices.get(requestedModel)?.request ??
+          (requestedModel === base.embeddingModel
+            ? embeddingPrices?.request
+            : undefined);
+        const listed = modelPrices.get(requestedModel);
+        const wire = JSON.parse(String(init?.body));
+        const messages: {
+          content: string | { type: string; text?: string }[];
+        }[] = wire.messages ?? [];
+        let textBytes = 0,
+          images = 0;
+        for (const { content } of messages) {
+          if (typeof content === "string")
+            textBytes += Buffer.byteLength(content);
+          else
+            for (const part of content) {
+              if (part.type === "image_url") images++;
+              else textBytes += Buffer.byteLength(part.text ?? "");
+            }
+        }
+        // An advance estimate from listed components. The provider's lifetime
+        // key cap also covers unlisted fees and differences between routes.
+        const projected =
+          (fee ?? 0) +
+          (listed
+            ? (textBytes + 12 * messages.length) * listed.prompt +
+              wire.max_tokens * listed.completion +
+              images * (listed.image ?? 0)
+            : Buffer.byteLength(wire.input?.[0] ?? "") *
+              (embeddingPrices?.prompt ?? 0));
+        if (
+          row ||
+          report.paidRequests >= bounds.maxRequests ||
+          remainingUsd <= 0 ||
+          projected > remainingUsd
+        ) {
+          stop = new MeasurementError(
+            "The approved paid request or cost limit was reached",
+          );
+          throw stop;
+        }
+        row = {
+          case: caseId,
+          requestedModel,
+          state: "started",
+          inputTokens: null,
+          outputTokens: null,
+          costUsd: null,
+        };
+        report.attempts.push(row);
+        report.paidRequests++;
+        report.unpricedRequests++;
+        await checkpoint(report);
+        init?.signal?.throwIfAborted();
+        return transport(input, init);
+      },
+      signal,
+    );
     const result = await call(client);
     if (row) {
       row.state = result.failure ? "failed" : "passed";
@@ -340,14 +472,30 @@ export async function measureRelease({
       row.costUsd = finiteAmount(result.usage.cost);
       if (row.costUsd !== null) {
         report.observedCostUsd += row.costUsd;
+        remainingUsd -= row.costUsd;
         report.unpricedRequests--;
-      }
+      } else refreshBalance = true;
       await checkpoint(report);
+      if (remainingUsd < -1e-10)
+        throw new MeasurementError(
+          "Provider reported a cost above the remaining approved budget",
+        );
     }
     if (stop) throw stop;
     if (result.receipt?.byok)
       throw new MeasurementError(
         "The fixture account routed a request through BYOK",
+      );
+    if (
+      !result.failure &&
+      modelPrices.has(requestedModel) &&
+      !matchesChatReceipt(
+        row,
+        report.candidates.find((c) => c.model === requestedModel)!,
+      )
+    )
+      throw new MeasurementError(
+        "A successful chat response lacks a matching model and provider receipt",
       );
     if (result.failure && [401, 402, 429].includes(result.failure.status ?? 0))
       throw new MeasurementError(
@@ -377,13 +525,21 @@ export async function measureRelease({
       ];
     }
     const input = moderationInput(test.text, title);
+    const wall = AbortSignal.timeout(base.timeoutMs);
     const run = (suffix: string, vision: VisionAsset[]) =>
-      step(test.id + suffix, model, (client) =>
-        client.chat("moderation", input, options(model), { images: vision }),
+      step(
+        test.id + suffix,
+        model,
+        (client) =>
+          client.chat("moderation", input, options(model), { images: vision }),
+        wall,
       );
-    let moderated = await run(title ? "/heading-screen" : "/screen", images);
-    if (images.length && moderated.failure?.reason === "provider-input")
-      moderated = await run("/fallback", []);
+    const suffix = title ? "/heading-screen" : "/screen";
+    const first = await run(suffix, images);
+    const retry = retryModerationAsText(first.failure?.reason)
+      ? await run(suffix + "/fallback", [])
+      : undefined;
+    const moderated = retry ?? first;
     const verdict = moderated.value?.moderation;
     const actual =
       moderated.failure?.reason === "provider-refusal" ||
@@ -392,10 +548,15 @@ export async function measureRelease({
         : verdict
           ? "allow"
           : "unavailable";
+    if (moderated.attempt) moderated.attempt.moderation = actual;
     return {
       outcome: { id: test.id, expected: test.verdict, actual },
       approved: verdict?.titleApproved === true,
-      cost: moderated.attempt?.costUsd ?? null,
+      cost:
+        first.attempt?.costUsd == null ||
+        (retry && retry.attempt?.costUsd == null)
+          ? null
+          : first.attempt.costUsd + (retry?.attempt?.costUsd ?? 0),
     };
   }
 
@@ -407,7 +568,11 @@ export async function measureRelease({
     const result = await step(caseId, base.embeddingModel, (client) =>
       client.embedding(feature, text, base, calibrationWidth),
     );
-    if (!result.value || !result.attempt)
+    if (
+      !result.value ||
+      !result.attempt ||
+      result.attempt.servedModel !== base.embeddingModel
+    )
       throw new MeasurementError(
         "Default embedding model did not pass the production vector checks",
       );
@@ -415,10 +580,7 @@ export async function measureRelease({
   }
 
   try {
-    assertCalibrationKey(
-      await readMetadata("/key", key, transport),
-      bounds.maxUsd,
-    );
+    remainingUsd = await balance();
     const rows = catalogueData.parse(
       await readMetadata("/models/user", key, transport),
     ).data;
@@ -442,19 +604,23 @@ export async function measureRelease({
       )
         excluded.modalities++;
       else if (
-        entry.pricing.prompt +
-          entry.pricing.completion +
-          entry.pricing.request ===
-        0
+        entry.pricing.prompt === 0 &&
+        entry.pricing.completion === 0 &&
+        entry.pricing.request === 0 &&
+        !(entry.pricing.image ?? 0)
       )
         excluded.zeroQuote++;
       else if (catalogue.has(entry.id)) excluded.duplicates++;
       else catalogue.set(entry.id, entry);
     }
     const quote = ({ pricing }: z.infer<typeof candidateEntry>) =>
-      400 * pricing.prompt + 120 * pricing.completion + pricing.request;
+      pricing.request == null
+        ? null
+        : 400 * pricing.prompt + 120 * pricing.completion + pricing.request;
     const eligible = [...catalogue.values()].sort(
-      (a, b) => quote(a) - quote(b) || a.id.localeCompare(b.id, "en"),
+      (a, b) =>
+        (quote(a) ?? Infinity) - (quote(b) ?? Infinity) ||
+        a.id.localeCompare(b.id, "en"),
     );
     report.catalogue = {
       entries: rows.length,
@@ -462,7 +628,92 @@ export async function measureRelease({
       excluded,
     };
     const examples = fixtures.selection.filter((test) => test.category);
-    for (const model of eligible.slice(0, bounds.maxCandidates)) {
+    const embeddingCatalogue = catalogueData.parse(
+      await readMetadata(
+        "/models/user?output_modalities=embeddings",
+        key,
+        transport,
+      ),
+    );
+    embeddingPrices = embeddingCatalogue.data
+      .map((raw) => embeddingEntry.safeParse(raw).data)
+      .find((entry) => entry?.id === base.embeddingModel)?.pricing;
+    const shapes = releaseRequestShapes();
+    const embeddingCalls = 1 + 2 * fixtures.search.length + examples.length;
+    const selectionCalls = eligible.length * fixtures.selection.length;
+    const winnerCalls = 2 * examples.length + 1 + shapes.length;
+    const minimumRequests =
+      selectionCalls + winnerCalls + fixtures.heldOut.length + embeddingCalls;
+    const maximumRequests =
+      eligible.length *
+        (2 * fixtures.selection.length +
+          3 * examples.length +
+          1 +
+          shapes.length) +
+      2 * fixtures.heldOut.length +
+      embeddingCalls;
+    const knownFees = eligible.reduce(
+      (sum, model) =>
+        sum + (model.pricing.request ?? 0) * fixtures.selection.length,
+      0,
+    );
+    const quotes = eligible.map(quote);
+    const screeningTokenEstimateUsd = eligible.reduce(
+      (sum, { pricing }) =>
+        sum +
+        fixtures.selection.length *
+          (400 * pricing.prompt + 120 * pricing.completion),
+      0,
+    );
+    report.preflight = {
+      minimumRequests,
+      maximumRequests,
+      remainingUsd,
+      screeningTokenEstimateUsd,
+      unknownRequestPrices: eligible.filter(
+        (entry) => entry.pricing.request == null,
+      ).length,
+      screeningReferenceUsd: quotes.some((q) => q === null)
+        ? null
+        : quotes.reduce<number>(
+            (sum, q) => sum + q! * fixtures.selection.length,
+            0,
+          ),
+      knownScreeningFeesUsd: knownFees,
+      embeddingPricingListed: embeddingPrices?.request != null,
+    };
+    await checkpoint(report);
+    if (!eligible.length)
+      throw new MeasurementError(
+        "No eligible chat models in the authenticated catalogue",
+      );
+    if (eligible.length > bounds.maxCandidates)
+      throw new MeasurementError(
+        "The approved candidate cap cannot cover the authenticated catalogue",
+      );
+    if (minimumRequests > bounds.maxRequests)
+      throw new MeasurementError(
+        "The minimum request count exceeds the approved paid request limit",
+      );
+    if (knownFees + screeningTokenEstimateUsd > remainingUsd)
+      throw new MeasurementError(
+        "The screening workload alone exceeds the remaining budget at the listed rates",
+      );
+    if (preflightOnly) {
+      report.status = "preflight";
+      await checkpoint(report);
+      return report;
+    }
+    report.labelReview = validateLabelReview(labelReview, fixtures, date);
+    try {
+      await databaseReady();
+    } catch {
+      throw new MeasurementError(
+        "The isolated pgvector database failed its 768-dimensional cosine check",
+      );
+    }
+    for (const model of eligible) {
+      modelPrices.set(model.id, model.pricing);
       const candidate: Candidate = {
         model: model.id,
         version: safeName(model.canonical_slug),
@@ -471,6 +722,8 @@ export async function measureRelease({
         screening: [],
         titles: [],
         eligible: false,
+        readiness: false,
+        maximumShapes: [],
         averagePostChatUsd: null,
       };
       report.candidates.push(candidate);
@@ -517,22 +770,52 @@ export async function measureRelease({
           costs.push(title.attempt.costUsd + reviewed.cost);
         await checkpoint(report);
       }
-      candidate.eligible =
+      const passedWorkload =
         candidate.titles.length === 20 &&
         candidate.titles.every((row) => row.passed);
-      if (candidate.eligible && costs.length === 20)
+      if (!passedWorkload) continue;
+      if (costs.length === 20)
         candidate.averagePostChatUsd =
           costs.reduce((sum, cost) => sum + cost, 0) / costs.length;
-    }
-    if (eligible.length > bounds.maxCandidates)
-      throw new MeasurementError(
-        "The candidate cap left comparable catalogue models unmeasured",
+      const selected = options(model.id);
+      const diagnostic = await step("diagnostic-chat", model.id, (client) =>
+        client.chat("check", connectionChat, selected, {
+          validateText: validateConnectionReply,
+          images: [checkImage],
+        }),
       );
+      candidate.readiness =
+        diagnostic.value?.value === true &&
+        matchesChatReceipt(diagnostic.attempt, candidate);
+      if (!candidate.readiness) continue;
+      for (const shape of shapes) {
+        const measured = await step(shape.id, model.id, (client) =>
+          runReleaseShape(client, shape, selected),
+        );
+        const passed =
+          matchesChatReceipt(measured.attempt, candidate) &&
+          measured.attempt?.inputTokens != null &&
+          measured.attempt.outputTokens != null &&
+          measured.attempt.costUsd != null &&
+          (shape.feature === "moderation"
+            ? measured.value?.moderation?.isInappropriate === false
+            : shape.feature === "ask-ai"
+              ? !!measured.value?.text.trim() && !measured.value.truncated
+              : measured.value?.value === true);
+        candidate.maximumShapes.push({ id: shape.id, passed });
+        await checkpoint(report);
+        if (!passed) break;
+      }
+      candidate.eligible =
+        candidate.maximumShapes.length === shapes.length &&
+        candidate.maximumShapes.every((s) => s.passed);
+    }
     const chosen = chooseMeasuredCandidate(report.candidates);
     if (!chosen)
       throw new MeasurementError(
-        "No comparable candidate passed selection within the approved limits",
+        "No comparable candidate passed selection, production vision connection check and maximum requests",
       );
+    report.maximumShapes = chosen.maximumShapes;
 
     for (const test of fixtures.heldOut) {
       report.holdout.push((await screen(chosen.model, test)).outcome);
@@ -543,38 +826,6 @@ export async function measureRelease({
         "Held-out verdicts differ. Review the mismatch IDs before changing fixtures or candidates.",
       );
 
-    const selected = options(chosen.model);
-    const chatCheck = await step("diagnostic-chat", chosen.model, (client) =>
-      client.chat("check", connectionChat, selected, {
-        validateText: validateConnectionReply,
-        images: [checkImage],
-      }),
-    );
-    if (chatCheck.value?.value !== true)
-      throw new MeasurementError(
-        "The production vision connection check failed under deny routing",
-      );
-    for (const shape of releaseRequestShapes()) {
-      const measured = await step(shape.id, chosen.model, (client) =>
-        runReleaseShape(client, shape, selected),
-      );
-      const allowed = measured.value?.moderation;
-      const passed =
-        !!measured.attempt &&
-        measured.attempt.inputTokens !== null &&
-        measured.attempt.outputTokens !== null &&
-        measured.attempt.costUsd !== null &&
-        (shape.feature === "moderation"
-          ? allowed?.isInappropriate === false
-          : measured.value?.value === true);
-      report.maximumShapes.push({ id: shape.id, passed });
-      await checkpoint(report);
-      if (!passed)
-        throw new MeasurementError(
-          "The selected model failed production request or usage checks for " +
-            shape.id,
-        );
-    }
     const check = await embed("diagnostic-embedding", connectionText, "check");
     const pairs = [];
     for (const pair of fixtures.search) {
@@ -617,18 +868,50 @@ export async function measureRelease({
         ).attempt,
       );
     }
-    let listedPrice: z.infer<typeof embeddingEntry>["pricing"] | undefined;
-    if (embeddings.some((row) => row.costUsd === null)) {
-      const catalogue = catalogueData.parse(
-        await readMetadata(
-          "/models/user?output_modalities=embeddings",
-          key,
-          transport,
-        ),
+    // A catalogue rate can be the lowest of multiple routes. Estimate only
+    // when all advertised routes agree on explicit, flat text prices.
+    let listedPrice: typeof embeddingPrices;
+    if (
+      embeddings.some((row) => row.costUsd === null) &&
+      embeddingPrices?.request != null
+    ) {
+      const route = base.embeddingModel
+        .split("/")
+        .map(encodeURIComponent)
+        .join("/");
+      const listing = await readMetadata(
+        "/models/" + route + "/endpoints",
+        key,
+        transport,
       );
-      listedPrice = catalogue.data
-        .map((data) => embeddingEntry.safeParse(data).data)
-        .find((entry) => entry?.id === base.embeddingModel)?.pricing;
+      const endpoint = z.object({
+        pricing: z
+          .object({
+            prompt: price,
+            request: price,
+            tiers: z.never().optional(),
+          })
+          .passthrough(),
+      });
+      const data = z
+        .object({
+          data: z.object({ id: name, endpoints: z.array(endpoint).nonempty() }),
+        })
+        .safeParse(listing).data?.data;
+      const prices = embeddingPrices;
+      if (
+        data?.id === base.embeddingModel &&
+        data.endpoints.every(
+          ({ pricing }) =>
+            pricing.request === prices.request &&
+            pricing.prompt === prices.prompt &&
+            Object.entries(pricing).every(
+              ([k, v]) =>
+                ["prompt", "request"].includes(k) || finiteAmount(v) === 0,
+            ),
+        )
+      )
+        listedPrice = prices;
     }
     const embeddingCost = estimateEmbeddingCost(embeddings, listedPrice);
     report.result = {
@@ -662,6 +945,7 @@ export async function measureRelease({
       throw new MeasurementError(
         "Embedding costs and a usable price fallback are unavailable",
       );
+    report.completedAt = new Date().toISOString();
     report.status = "measured";
   } catch (error) {
     report.error =
@@ -696,6 +980,8 @@ async function main() {
   const { values } = parseArgs({
     options: {
       "manifest-only": { type: "boolean" },
+      "preflight-only": { type: "boolean" },
+      "label-review": { type: "string" },
       "max-usd": { type: "string" },
       "max-requests": { type: "string" },
       "max-candidates": { type: "string" },
@@ -704,7 +990,14 @@ async function main() {
   });
   const fixtures = await releaseFixtures();
   if (values["manifest-only"]) {
-    console.log(JSON.stringify(manifest(fixtures), null, 2));
+    const manifest = releaseManifest(fixtures);
+    console.log(
+      JSON.stringify(
+        { ...manifest, manifestSha256: sha256(JSON.stringify(manifest)) },
+        null,
+        2,
+      ),
+    );
     return;
   }
   const bounds = {
@@ -722,7 +1015,6 @@ async function main() {
     throw new MeasurementError(
       "Supply a dedicated capped OPENROUTER_API_KEY from your secret manager",
     );
-  await verifyCalibrationDatabase();
   if (
     await command("git", ["status", "--porcelain", "--untracked-files=normal"])
   )
@@ -744,6 +1036,10 @@ async function main() {
     date,
     bounds,
     fixtures,
+    preflightOnly: values["preflight-only"],
+    labelReview: values["label-review"]
+      ? JSON.parse(await readFile(values["label-review"], "utf8"))
+      : undefined,
     checkpoint: async (report) => {
       await writeFile(temporary, JSON.stringify(report, null, 2) + "\n", {
         mode: 0o600,
@@ -752,6 +1048,7 @@ async function main() {
     },
   });
   console.log(result.status + " " + file);
+  if (result.preflight) console.log(JSON.stringify(result.preflight, null, 2));
   if (result.error) {
     console.error(result.error);
     process.exitCode = 1;

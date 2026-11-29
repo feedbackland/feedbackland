@@ -143,6 +143,7 @@ export async function staticFoundations() {
     "components/app/feedback-posts/index.tsx",
     "scripts/measure-ai.ts",
     "scripts/ai-calibration-search.ts",
+    "scripts/ai-calibration-evidence.ts",
     "scripts/ai-release-shapes.ts",
     "scripts/e2e/p12-review-contracts.ts",
     "scripts/e2e/v2-compose-primary.ts",

@@ -89,7 +89,7 @@ export const answerAskAi: Handler = async ({ body, response }) => {
   const citation = parsedRecords[0]?.id;
   if (!citation) return json(response, { error: {} }, 422);
   const scenario = question.match(
-    /^P12 lifecycle (early|late|empty|truncated|wall)$/,
+    /^P12 lifecycle (early|late|last|empty|truncated|wall)$/,
   )?.[1];
   if (scenario) {
     console.log("P12 Ask lifecycle entered " + scenario);
@@ -126,6 +126,17 @@ export const answerAskAi: Handler = async ({ body, response }) => {
   if (scenario === "late") {
     await new Promise<void>((done) => response.once("close", done));
     return;
+  }
+  if (scenario === "last") {
+    await new Promise<void>((resolve) => {
+      const release = () => {
+        process.off("SIGWINCH", release);
+        response.off("close", release);
+        resolve();
+      };
+      process.once("SIGWINCH", release);
+      response.once("close", release);
+    });
   }
   if (scenario === "wall") {
     const heartbeat = setInterval(

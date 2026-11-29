@@ -6,14 +6,13 @@ import { once } from "node:events";
 import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { chromium, type Page } from "playwright";
-import { z } from "zod";
+import { validateMeasuredReport } from "../ai-calibration-evidence";
 import { primaryJourney, keylessAiEndpoints } from "./v2-primary";
 import { submitSetup } from "./setup-browser";
 import { cleanupNetworkFixture } from "./v16-egress";
 import { command, eventually, toolEnvironment } from "./run";
 import { firstKey } from "../mock-llm";
 import { releaseFixtures } from "../ai-release-fixtures";
-import { validCosineVector } from "../../lib/vector-values";
 import { calibrationWidth } from "../ai-calibration-search";
 import { defaults } from "../../lib/llm/defaults";
 
@@ -24,62 +23,108 @@ const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
 const docker = (...args: string[]) =>
   command("docker", args, { timeout: 180_000 });
 
-const vector = z
-  .array(z.number())
-  .length(calibrationWidth)
-  .refine((v) => validCosineVector(v, calibrationWidth));
-const savedPairs = z.object({
-  status: z.literal("measured"),
-  fixtureManifest: z.object({
-    hashes: z.object({ search: z.string().length(64) }),
-  }),
-  result: z.object({
-    embeddingModel: z.literal(defaults.embeddingModel),
-    embeddingWidth: z.literal(calibrationWidth),
-    search: z.object({ searchMaxDistance: z.number().min(0).max(2) }),
-    searchVectors: z
-      .array(
-        z.object({
-          id: z.string(),
-          expected: z.enum(["related", "unrelated"]),
-          query: vector,
-          document: vector,
-        }),
-      )
-      .length(20),
-  }),
-});
+export function verifyAppliedDefaults(
+  status: { options: typeof defaults; dimensions: number; locked: string[] },
+  measured: { chatModel: string; embeddingModel: string; width: number },
+  cutoff: number,
+) {
+  for (const option of [
+    "model",
+    "embeddingModel",
+    "searchMaxDistance",
+    "privacy",
+    "vision",
+  ])
+    assert(
+      !status.locked.includes(option),
+      "Image default is masked by a server override: " + option,
+    );
+  assert.equal(status.options.model, measured.chatModel);
+  assert.equal(status.options.embeddingModel, measured.embeddingModel);
+  assert.equal(status.options.searchMaxDistance, cutoff);
+  assert.equal(status.options.privacy, "deny");
+  assert.equal(status.options.vision, true);
+  assert.equal(status.dimensions, measured.width);
+}
 
-async function searchCalibration(path?: string) {
+async function searchCalibration(path?: string, approvalPath?: string) {
   const fixtures = await releaseFixtures();
-  const baseline = [
-    Array.from({ length: calibrationWidth }, (_, i) => (i === 0 ? 1 : 0)),
-    Array.from({ length: calibrationWidth }, (_, i) => (i === 1 ? 1 : 0)),
-  ];
-  const result = path
-    ? savedPairs.parse(JSON.parse(await readFile(path, "utf8")))
-    : {
-        status: "measured",
-        fixtureManifest: { hashes: { search: fixtures.hashes.search } },
-        result: {
-          search: { searchMaxDistance: 0.5 },
-          searchVectors: fixtures.search.map(({ id, expected }) => ({
-            id,
-            expected,
-            query: baseline[0],
-            document: baseline[expected === "related" ? 0 : 1],
-          })),
-        },
-      };
-  assert.equal(result.fixtureManifest.hashes.search, fixtures.hashes.search);
+  if (path || approvalPath) {
+    assert(
+      path && approvalPath,
+      "Measured verification requires the private report and its heading approval",
+    );
+    const [bytes, approval] = await Promise.all([
+      readFile(path),
+      readFile(approvalPath, "utf8"),
+    ]);
+    const { result, measurementCommit, reportSha256 } = validateMeasuredReport(
+      bytes,
+      JSON.parse(approval),
+      fixtures,
+    );
+    const appliedCommit = await command("git", ["rev-parse", "HEAD"]);
+    assert.equal(
+      await command("git", [
+        "status",
+        "--porcelain",
+        "--untracked-files=normal",
+      ]),
+      "",
+      "Use the clean release checkout",
+    );
+    await command("git", [
+      "merge-base",
+      "--is-ancestor",
+      measurementCommit,
+      appliedCommit,
+    ]);
+    await command("git", [
+      "diff",
+      "--quiet",
+      measurementCommit,
+      appliedCommit,
+      "--",
+      "lib/llm",
+      "lib/ai-request-limits.ts",
+      "lib/ask-ai.ts",
+      "lib/jobs/insight-analysis.ts",
+      "queries/get-feedback-corpus.ts",
+      "scripts/ai-*.ts",
+      "scripts/measure-ai.ts",
+      "scripts/fixtures",
+      "package-lock.json",
+      ":(exclude)lib/llm/defaults.ts",
+    ]);
+    return {
+      measured: {
+        measurementCommit,
+        appliedCommit,
+        reportSha256,
+        chatModel: result.chatModel,
+        embeddingModel: result.embeddingModel,
+        width: result.embeddingWidth,
+      },
+      cutoff: result.search.searchMaxDistance,
+      pairs: fixtures.search.map((p, i) => ({
+        ...p,
+        queryVector: result.searchVectors[i].query,
+        document: result.searchVectors[i].document,
+        distance: result.search.distances[i].distance,
+      })),
+    };
+  }
+  const axis = (n: number) =>
+    Array.from({ length: calibrationWidth }, (_, i) => Number(i === n));
   return {
-    cutoff: result.result.search.searchMaxDistance,
-    pairs: fixtures.search.map((pair, i) => {
-      const actual = result.result.searchVectors[i];
-      assert.equal(actual.id, pair.id);
-      assert.equal(actual.expected, pair.expected);
-      return { ...pair, queryVector: actual.query, document: actual.document };
-    }),
+    measured: undefined,
+    cutoff: 0.5,
+    pairs: fixtures.search.map((p) => ({
+      ...p,
+      queryVector: axis(0),
+      document: axis(p.expected === "related" ? 0 : 1),
+      distance: p.expected === "related" ? 0 : 1,
+    })),
   };
 }
 
@@ -117,6 +162,18 @@ async function exerciseCalibratedSearch(
           ].join(",") +
           ") returning id",
       ),
+    );
+  }
+  for (const [i, pair] of entries.entries()) {
+    const distance = await sql(
+      "select embedding <=> " +
+        quote("[" + pair.queryVector.join(",") + "]") +
+        "::vector from feedback where id=" +
+        quote(ids[i]),
+    );
+    assert(
+      distance && Math.abs(Number(distance) - pair.distance) <= 1e-7,
+      "Distance differs for " + pair.id,
     );
   }
   for (const surface of ["getFeedbackPosts", "getActivityFeed"]) {
@@ -201,8 +258,12 @@ function lanRelay(port: number) {
   return { server, lan };
 }
 
-export async function verifyPrimaryCompose(image: string, report?: string) {
-  const calibration = await searchCalibration(report);
+export async function verifyPrimaryCompose(
+  image: string,
+  report?: string,
+  approval?: string,
+) {
+  const calibration = await searchCalibration(report, approval);
   const providerImage = (
     await docker("build", "--quiet", "--target", "dependencies", ".")
   )
@@ -224,6 +285,7 @@ export async function verifyPrimaryCompose(image: string, report?: string) {
   }
   return {
     source: report ? "measured fixture vectors" : "offline synthetic vectors",
+    ...(calibration.measured && { ...calibration.measured, image }),
     passes,
   };
 }
@@ -243,7 +305,6 @@ async function runCompose(
     FEEDBACKLAND_IMAGE: image,
     POSTGRES_PASSWORD: password,
     P12_SETUP: setup,
-    P12_MODEL: defaults.embeddingModel,
   };
   const compose = (...args: string[]) =>
     command(
@@ -331,10 +392,11 @@ async function runCompose(
         ? "      OPENROUTER_API_KEY: " +
           firstKey +
           "\n" +
-          "      OPENROUTER_EMBEDDING_MODEL: \${P12_MODEL}\n" +
-          "      AI_SEARCH_MAX_DISTANCE: " +
-          JSON.stringify(String(calibration.cutoff)) +
-          "\n" +
+          (calibration.measured
+            ? ""
+            : "      AI_SEARCH_MAX_DISTANCE: " +
+              JSON.stringify(String(calibration.cutoff)) +
+              "\n") +
           "      NODE_EXTRA_CA_CERTS: /certs/provider.crt\n    volumes:\n" +
           bind(join(directory, "provider.crt"), "/certs/provider.crt") +
           "  mock:\n    image: " +
@@ -406,6 +468,28 @@ async function runCompose(
       await submitSetup(page, endpoint.base, setup);
       let indexEvidence;
       if (configured) {
+        if (calibration.measured) {
+          const built = JSON.parse(
+            await compose(
+              "exec",
+              "-T",
+              "app",
+              "cat",
+              "/app/build-identity.json",
+            ),
+          );
+          assert.equal(built.sourceCommit, calibration.measured.appliedCommit);
+          const status = await procedure<{
+            options: typeof defaults;
+            dimensions: number;
+            locked: string[];
+          }>(page, endpoint.base, "getAiStatus");
+          verifyAppliedDefaults(
+            status,
+            calibration.measured,
+            calibration.cutoff,
+          );
+        }
         const reports = async () =>
           (await compose("logs", "app"))
             .split(/\r?\n/)
@@ -503,7 +587,21 @@ async function runCompose(
         (count) => count === "0",
         30000,
       );
-      env.P12_MODEL = "openai/text-embedding-3-large";
+      // Rotate only after the unmodified image defaults and both query surfaces passed.
+      const rotated =
+        (calibration.measured?.embeddingModel ?? defaults.embeddingModel) ===
+        "openai/text-embedding-3-large"
+          ? "openai/text-embedding-3-small"
+          : "openai/text-embedding-3-large";
+      await writeFile(
+        join(directory, "check.yml"),
+        override.replace(
+          "      SETUP_CODE:",
+          "      OPENROUTER_EMBEDDING_MODEL: " +
+            rotated +
+            "\n      SETUP_CODE:",
+        ),
+      );
       await compose(
         "up",
         "-d",
