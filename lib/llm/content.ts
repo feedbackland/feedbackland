@@ -39,7 +39,7 @@ export function checkContentRequest(signal?: AbortSignal) {
   if (signal?.aborted)
     throw new DomainError("CLIENT_CLOSED_REQUEST", "REQUEST_CANCELLED");
 }
-export const retryModerationAsText = (reason: AiError["reason"] | undefined) =>
+export const retryModerationAsText = (reason: string | undefined) =>
   reason === "provider-input" || reason === "context-length";
 function contentFailure(error: unknown, signal?: AbortSignal) {
   checkContentRequest(signal);

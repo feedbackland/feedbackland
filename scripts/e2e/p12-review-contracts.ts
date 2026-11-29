@@ -709,6 +709,21 @@ async function calibrationContracts() {
     exhausted.requests.filter((url) => url.endsWith("/embeddings")).length,
     1,
   );
+  // Private acceptance requires an independently reviewed byte-for-byte report.
+  // Manufacture evidence only inside this test to exercise the release validator.
+  const evidenceFor = (report: unknown) => {
+    const raw = Buffer.from(JSON.stringify(report));
+    return validateMeasuredReport(
+      raw,
+      {
+        reviewer: "Independent heading fixture",
+        reviewedAt: new Date().toISOString(),
+        approved: true,
+        reportSha256: sha256(raw),
+      },
+      fixtures,
+    );
+  };
   const wrongVision = await run({ fence: qualified });
   assert.equal(
     (wrongVision.result.result as { chatModel: string }).chatModel,
@@ -737,6 +752,18 @@ async function calibrationContracts() {
         retried.result.candidates.find((c) => c.model === qualified)!
           .averagePostChatUsd! - 0.00023,
       ) < 1e-10,
+    );
+    const reviewed = { ...retried.result, source: "openrouter" };
+    evidenceFor(reviewed);
+    assert.throws(
+      () =>
+        evidenceFor({
+          ...reviewed,
+          attempts: reviewed.attempts.map((a) =>
+            a.reason === retry ? { ...a, reason: "provider-rate" } : a,
+          ),
+        }),
+      /retry sequence/,
     );
   }
   assert.match(
@@ -794,21 +821,6 @@ async function calibrationContracts() {
     ),
   );
 
-  // Private acceptance requires an independently reviewed byte-for-byte report.
-  // Manufacture evidence only inside this test to exercise the release validator.
-  const evidenceFor = (report: unknown) => {
-    const raw = Buffer.from(JSON.stringify(report));
-    return validateMeasuredReport(
-      raw,
-      {
-        reviewer: "Independent heading fixture",
-        reviewedAt: new Date().toISOString(),
-        approved: true,
-        reportSha256: sha256(raw),
-      },
-      fixtures,
-    );
-  };
   assert.throws(() => evidenceFor(measured.result), /unsupported private/);
   const transcript = { ...measured.result, source: "openrouter" };
   const verified = evidenceFor(transcript);
@@ -838,6 +850,23 @@ async function calibrationContracts() {
       verifyAppliedDefaults({ ...active, ...diff }, measuredDefaults, 0.5),
     );
   for (const tamper of [
+    {
+      candidates: transcript.candidates.map((c) =>
+        c.model === expensive ? { ...c, eligible: false } : c,
+      ),
+    },
+    {
+      attempts: transcript.attempts.map((a) =>
+        a.case === fixtures.selection[0].id + "/screen"
+          ? { ...a, servedModel: "fixture/wrong-model" }
+          : a,
+      ),
+    },
+    {
+      attempts: transcript.attempts.map((a) =>
+        a.case.endsWith("/heading-screen") ? { ...a, moderation: "refuse" } : a,
+      ),
+    },
     {
       fixtureManifest: {
         ...transcript.fixtureManifest,
