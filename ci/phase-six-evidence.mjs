@@ -3,14 +3,19 @@ import { appendFile, lstat, readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export async function checkedRunDirectory(root) {
+const browserArtifact =
+  /^(?:auth-|drawer-|failure-|social-)[a-z0-9.-]+\.(?:png|txt)$/;
+const privateBrowserCapture =
+  /^(?:social-(?:errors-)?(?:chromium|firefox|webkit)(?:-\d+)?|failure-(?:navigation|isolation)-[a-z0-9-]+)\.json$/;
+
+export async function checkedRunFiles(root) {
   const entries = await readdir(root, { withFileTypes: true }).catch(
     (error) => {
       if (error.code === "ENOENT") return [];
       throw error;
     },
   );
-  if (!entries.length) return;
+  if (!entries.length) return [];
   assert(
     (await lstat(root)).isDirectory() && entries.length === 1,
     "Expected a fresh, single-run evidence directory",
@@ -21,33 +26,66 @@ export async function checkedRunDirectory(root) {
     "Unexpected evidence location",
   );
   const dir = join(root, entry.name);
-  for (const file of await readdir(dir, { withFileTypes: true })) {
+  const files = await readdir(dir, { withFileTypes: true });
+  assert(
+    files.every((file) => file.isFile()),
+    "Unexpected file in acceptance evidence",
+  );
+  const summary = JSON.parse(await readFile(join(dir, "summary.json"), "utf8"));
+  assert(
+    summary.runId === entry.name &&
+      summary.phase === "6" &&
+      Array.isArray(summary.checks),
+    "Summary belongs to another run",
+  );
+  const upload = [];
+  for (const file of files) {
+    // Raw browser frames and request diagnostics can contain transient identifiers.
+    if (privateBrowserCapture.test(file.name)) continue;
     assert(
-      file.isFile() &&
-        (file.name === "summary.json" || /\.(png|txt)$/.test(file.name)),
+      file.name === "summary.json" ||
+        file.name === "surfaces.json" ||
+        browserArtifact.test(file.name),
       "Unexpected file in acceptance evidence",
     );
+    const path = join(dir, file.name);
+    const bytes = await readFile(path);
     assert(
       !/PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|sk-or-v1-/.test(
-        (await readFile(join(dir, file.name))).toString("latin1"),
+        bytes.toString("latin1"),
       ),
       "Evidence requires private review",
     );
+    if (file.name === "surfaces.json") {
+      const surface = summary.checks.find(
+        (row) =>
+          row.check === "surface/drawer-navigation-isolation-clipboard" &&
+          row.status === "passed",
+      );
+      const data = JSON.parse(bytes.toString("utf8"));
+      assert(
+        surface && data.image === summary.image,
+        "Surface evidence belongs to another run",
+      );
+      assert.deepEqual(
+        data,
+        surface.evidence,
+        "Surface evidence differs from the run summary",
+      );
+    }
+    upload.push(path);
   }
-  const summary = JSON.parse(await readFile(join(dir, "summary.json"), "utf8"));
-  assert(
-    summary.runId === entry.name && summary.phase === "6",
-    "Summary belongs to another run",
-  );
-  return dir;
+  return upload.sort();
 }
 
 async function publish() {
-  const directory = await checkedRunDirectory(process.env.EVIDENCE_ROOT);
-  if (directory)
+  const files = await checkedRunFiles(process.env.EVIDENCE_ROOT);
+  if (files.length)
     await appendFile(
       process.env.GITHUB_OUTPUT,
-      "directory=" + directory + "\n",
+      ["files<<P12_EVIDENCE_FILES", ...files, "P12_EVIDENCE_FILES", ""].join(
+        "\n",
+      ),
     );
 }
 if (

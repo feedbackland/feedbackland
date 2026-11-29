@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkedRunDirectory } from "../../ci/phase-six-evidence.mjs";
+import { checkedRunFiles } from "../../ci/phase-six-evidence.mjs";
 import { setupResponseObserver } from "./setup-browser";
 import { command } from "./run";
 
@@ -35,14 +35,57 @@ async function main() {
       join(tmp, "live-ai", "private-report.json"),
       '{"headings":["private"]}',
     );
+    const image = "sha256:" + "1".repeat(64);
+    const surfaces = { image, engine: "chromium", headers: "passed" };
+    const summary = {
+      runId: id,
+      phase: "6",
+      image,
+      status: "passed",
+      checks: [
+        {
+          check: "surface/drawer-navigation-isolation-clipboard",
+          status: "passed",
+          evidence: surfaces,
+        },
+      ],
+    };
+    const names = [
+      "summary.json",
+      "surfaces.json",
+      "drawer-502.png",
+      "auth-firefox.png",
+    ];
+    const expected = names.map((name) => join(dir, name)).sort();
+    await writeFile(join(dir, "summary.json"), JSON.stringify(summary));
+    await writeFile(join(dir, "surfaces.json"), JSON.stringify(surfaces));
+    for (const name of names.slice(2))
+      await writeFile(join(dir, name), "fixture image");
+    assert.deepEqual(await checkedRunFiles(root), expected);
     await writeFile(
       join(dir, "summary.json"),
-      JSON.stringify({ runId: id, phase: "6", status: "failed" }),
+      JSON.stringify({ ...summary, status: "failed" }),
     );
-    assert.equal(await checkedRunDirectory(root), dir);
+    for (const name of [
+      "social-errors-webkit.json",
+      "failure-navigation-reload.json",
+    ]) {
+      await writeFile(join(dir, name), '{"frames":["private fixture detail"]}');
+    }
+    await writeFile(join(dir, "auth-webkit-failure.txt"), "Fixture failed");
+    assert.deepEqual(
+      await checkedRunFiles(root),
+      [...expected, join(dir, "auth-webkit-failure.txt")].sort(),
+    );
+    await writeFile(
+      join(dir, "surfaces.json"),
+      JSON.stringify({ ...surfaces, headers: "other" }),
+    );
+    await assert.rejects(checkedRunFiles(root), /differs from the run summary/);
+    await writeFile(join(dir, "surfaces.json"), JSON.stringify(surfaces));
     await writeFile(join(dir, "calibration.json"), '{"vectors":[]}');
-    await assert.rejects(checkedRunDirectory(root), /Unexpected file/);
-    await assert.rejects(checkedRunDirectory(tmp), /single-run/);
+    await assert.rejects(checkedRunFiles(root), /Unexpected file/);
+    await assert.rejects(checkedRunFiles(tmp), /single-run/);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

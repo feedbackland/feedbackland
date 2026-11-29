@@ -74,10 +74,10 @@ jobs:
           EVIDENCE_ROOT: ${{ steps.acceptance.outputs.root }}
         run: node ci/phase-six-evidence.mjs
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.directory != '' }}
+        if: ${{ !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.files != '' }}
         with:
           name: self-hosting-phase-6
-          path: ${{ steps.evidence.outputs.directory }}
+          path: ${{ steps.evidence.outputs.files }}
           retention-days: 14
   development-boot:
     runs-on: ubuntu-24.04
