@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const browserArtifact =
-  /^(?:auth-|drawer-|failure-|social-)[a-z0-9.-]+\.(?:png|txt)$/;
+  /^(?:(?:auth-|drawer-|failure-|social-)[a-z0-9.-]+\.(?:png|txt)|attachment-(?:lan|walkthrough)\.png)$/;
 const privateBrowserCapture =
   /^(?:social-(?:errors-)?(?:chromium|firefox|webkit)(?:-\d+)?|failure-(?:navigation|isolation)-[a-z0-9-]+)\.json$/;
 

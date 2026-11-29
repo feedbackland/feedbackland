@@ -54,7 +54,13 @@ async function main() {
       "summary.json",
       "surfaces.json",
       "drawer-502.png",
+      "drawer-mismatch.png",
+      "drawer-reload.png",
+      "auth-chromium.png",
       "auth-firefox.png",
+      "auth-webkit.png",
+      "attachment-walkthrough.png",
+      "attachment-lan.png",
     ];
     const expected = names.map((name) => join(dir, name)).sort();
     await writeFile(join(dir, "summary.json"), JSON.stringify(summary));
