@@ -16,6 +16,7 @@ import { defaults, inputBytes } from "../../lib/llm/defaults";
 import { prepareEmbedding } from "../../lib/llm/model-profiles";
 import { prepareChat } from "../../lib/llm/input-budgets";
 import { MODEL_RESPONSE_BYTES } from "../../lib/llm/constants";
+import { isGeminiHydrogen } from "../../lib/llm/chat-model";
 import { getConfig } from "../../lib/config";
 import { runtimeState } from "../../lib/runtime-state";
 import type { Actor } from "../../lib/auth/authorization";
@@ -36,6 +37,7 @@ const usage = (feature: string) =>
 
 export async function transportRegressions(mock: Mock, actor: Actor) {
   const config = await configuration();
+  const hydrogen = isGeminiHydrogen(config.options.model);
   for (const [source, reason, detail] of [
     ["openrouter_credits", null, "account-credit"],
     ["openrouter_key_limit", null, "key-limit"],
@@ -118,11 +120,12 @@ export async function transportRegressions(mock: Mock, actor: Actor) {
     assert.equal(info.freeTier, data.is_free_tier);
   }
   mock.reset();
+  const quickEffort = hydrogen ? "low" : "minimal";
   for (const [feature, effort] of [
-    ["moderation", "minimal"],
-    ["title", "minimal"],
-    ["rewrite", "minimal"],
-    ["check", "minimal"],
+    ["moderation", quickEffort],
+    ["title", quickEffort],
+    ["rewrite", quickEffort],
+    ["check", quickEffort],
     ["ask-ai", "low"],
   ] as const) {
     await callChat(feature, { ...prompt, system: "Moderate fixture" });
@@ -187,9 +190,12 @@ export async function transportRegressions(mock: Mock, actor: Actor) {
   assert.equal(first[0].role, "system");
   assert.equal(first[1].role, "user");
   const part = first[1].content;
-  assert(Array.isArray(part));
-  assert.equal(part[0].text, "Stable board corpus");
-  assert(part[0].cache_control);
+  if (hydrogen) assert.equal(part, "Stable board corpus");
+  else {
+    assert(Array.isArray(part));
+    assert.equal(part[0].text, "Stable board corpus");
+    assert(part[0].cache_control);
+  }
   assert.notDeepEqual(first.at(-1), second.at(-1));
 
   const health = () =>

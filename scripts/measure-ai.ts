@@ -14,6 +14,7 @@ import {
   checkImage,
   validateConnectionReply,
 } from "../lib/llm/connection-check";
+import { isHydrogenRevision } from "../lib/llm/chat-model";
 import { OPENROUTER_API } from "../lib/llm/constants";
 import { parseLabels, retryModerationAsText } from "../lib/llm/content";
 import {
@@ -155,7 +156,6 @@ type Attempt = {
 type Candidate = {
   model: string;
   version?: string;
-  comparisonQuoteUsd: number | null;
   prices: z.infer<typeof candidateEntry>["pricing"];
   screening: { id: string; expected: string; actual: string }[];
   titles: {
@@ -186,6 +186,8 @@ export function matchesChatReceipt(
 }
 export function releaseManifest(fixtures: Fixtures) {
   return {
+    chatModel: defaults.model,
+    embeddingModel: defaults.embeddingModel,
     hashes: fixtures.hashes,
     selection: fixtures.selection.length,
     heldOut: fixtures.heldOut.length,
@@ -231,19 +233,6 @@ export function validateLabelReview(
       "An independent label review of this fixture and prompt manifest must precede measurement",
     );
   return review;
-}
-
-export function chooseMeasuredCandidate(candidates: Candidate[]) {
-  const qualified = candidates.filter((candidate) => candidate.eligible);
-  if (qualified.some(({ averagePostChatUsd }) => averagePostChatUsd === null))
-    throw new MeasurementError(
-      "A qualified model has unknown post-workload cost",
-    );
-  return qualified.sort(
-    (a, b) =>
-      a.averagePostChatUsd! - b.averagePostChatUsd! ||
-      a.model.localeCompare(b.model, "en"),
-  )[0];
 }
 
 export function estimateEmbeddingCost(
@@ -300,7 +289,7 @@ export async function measureRelease({
   labelReview,
 }: MeasureOptions) {
   const report = {
-    format: 2,
+    format: 3,
     source: transport === fetch ? "openrouter" : "fixture",
     status: "incomplete",
     error: undefined as string | undefined,
@@ -331,17 +320,10 @@ export async function measureRelease({
       | {
           entries: number;
           eligible: number;
-          excluded: {
-            priceOrShape: number;
-            route: number;
-            modalities: number;
-            zeroQuote: number;
-            duplicates: number;
-          };
+          model: string;
+          version: string;
         }
       | undefined,
-    comparison:
-      "Average reported title plus moderation cost per accepted text post. Vision qualification and image pricing are separate.",
     maximumShapes: [] as { id: string; passed: boolean }[],
     observedCostUsd: 0,
     paidRequests: 0,
@@ -361,16 +343,48 @@ export async function measureRelease({
   const base = { ...defaults, privacy: "deny" as const };
   let remainingUsd = 0;
   let refreshBalance = false;
-  const modelPrices = new Map<
-    string,
-    z.infer<typeof candidateEntry>["pricing"]
-  >();
+  let chatListing: z.infer<typeof candidateEntry> | undefined;
   let embeddingPrices: z.infer<typeof embeddingEntry>["pricing"] | undefined;
   const balance = async () =>
     assertCalibrationKey(
       await readMetadata("/key", key, transport),
       bounds.maxUsd,
     );
+
+  async function readReleaseChatListing() {
+    const rows = catalogueData.parse(
+      await readMetadata("/models/user", key, transport),
+    ).data;
+    const matches = rows.filter(
+      (row) =>
+        row && typeof row === "object" && "id" in row && row.id === base.model,
+    );
+    if (matches.length !== 1)
+      throw new MeasurementError(
+        "The authenticated catalogue must contain one exact entry for " +
+          base.model,
+      );
+    const model = candidateEntry.safeParse(matches[0]).data;
+    if (
+      !model ||
+      !model.architecture.input_modalities.includes("text") ||
+      !model.architecture.input_modalities.includes("image") ||
+      !model.architecture.output_modalities.includes("text") ||
+      (model.pricing.prompt === 0 &&
+        model.pricing.completion === 0 &&
+        model.pricing.request === 0 &&
+        !model.pricing.image)
+    )
+      throw new MeasurementError(
+        "The release chat model does not meet context, modality or pricing requirements",
+      );
+    const version = model.canonical_slug;
+    if (!version || !isHydrogenRevision(version))
+      throw new MeasurementError(
+        "Unexpected canonical version for the release chat model",
+      );
+    return { entries: rows.length, model, version };
+  }
 
   async function step<
     T extends {
@@ -402,13 +416,29 @@ export async function measureRelease({
           }
           refreshBalance = false;
         }
+        const wire = JSON.parse(String(init?.body));
+        const endpoint = String(input);
+        const expectedModel =
+          endpoint === OPENROUTER_API + "/embeddings"
+            ? base.embeddingModel
+            : endpoint === OPENROUTER_API + "/chat/completions"
+              ? base.model
+              : undefined;
+        if (
+          requestedModel !== expectedModel ||
+          wire.model !== expectedModel ||
+          wire.models !== undefined
+        )
+          throw (stop = new MeasurementError(
+            "Request differs from the approved release model",
+          ));
+        const listed =
+          requestedModel === base.model ? chatListing?.pricing : undefined;
         const fee =
-          modelPrices.get(requestedModel)?.request ??
+          listed?.request ??
           (requestedModel === base.embeddingModel
             ? embeddingPrices?.request
             : undefined);
-        const listed = modelPrices.get(requestedModel);
-        const wire = JSON.parse(String(init?.body));
         const messages: {
           content: string | { type: string; text?: string }[];
         }[] = wire.messages ?? [];
@@ -489,15 +519,14 @@ export async function measureRelease({
         "The fixture account routed a request through BYOK",
       );
     if (
-      !result.failure &&
-      modelPrices.has(requestedModel) &&
-      !matchesChatReceipt(
-        row,
-        report.candidates.find((c) => c.model === requestedModel)!,
-      )
+      requestedModel === base.model &&
+      ((row?.servedModel &&
+        row.servedModel !== base.model &&
+        row.servedModel !== chatListing?.canonical_slug) ||
+        (!result.failure && !(row?.provider && row.servedModel)))
     )
       throw new MeasurementError(
-        "A successful chat response lacks a matching model and provider receipt",
+        "Chat response lacks a matching release model and provider receipt",
       );
     if (result.failure && [401, 402, 429].includes(result.failure.status ?? 0))
       throw new MeasurementError(
@@ -506,12 +535,7 @@ export async function measureRelease({
     return { ...result, attempt: row };
   }
 
-  const options = (model: string) => ({ ...base, model });
-  async function screen(
-    model: string,
-    test: ModerationFixture,
-    title?: string,
-  ) {
+  async function screen(test: ModerationFixture, title?: string) {
     let images: VisionAsset[] = [];
     if (test.stratum === "vision" && test.media) {
       const bytes = fixtures.media.get(test.media)!;
@@ -531,9 +555,8 @@ export async function measureRelease({
     const run = (suffix: string, vision: VisionAsset[]) =>
       step(
         test.id + suffix,
-        model,
-        (client) =>
-          client.chat("moderation", input, options(model), { images: vision }),
+        base.model,
+        (client) => client.chat("moderation", input, base, { images: vision }),
         wall,
       );
     const suffix = title ? "/heading-screen" : "/screen";
@@ -582,52 +605,16 @@ export async function measureRelease({
   }
 
   try {
+    if (bounds.maxCandidates !== 1)
+      throw new MeasurementError("The release candidate limit must be 1");
     remainingUsd = await balance();
-    const rows = catalogueData.parse(
-      await readMetadata("/models/user", key, transport),
-    ).data;
-    const excluded = {
-      priceOrShape: 0,
-      route: 0,
-      modalities: 0,
-      zeroQuote: 0,
-      duplicates: 0,
-    };
-    const catalogue = new Map<string, z.infer<typeof candidateEntry>>();
-    for (const raw of rows) {
-      const entry = candidateEntry.safeParse(raw).data;
-      if (!entry || !safeName(entry.id)) excluded.priceOrShape++;
-      else if (entry.id.startsWith("openrouter/") || entry.id.endsWith(":free"))
-        excluded.route++;
-      else if (
-        !entry.architecture.input_modalities.includes("text") ||
-        !entry.architecture.input_modalities.includes("image") ||
-        !entry.architecture.output_modalities.includes("text")
-      )
-        excluded.modalities++;
-      else if (
-        entry.pricing.prompt === 0 &&
-        entry.pricing.completion === 0 &&
-        entry.pricing.request === 0 &&
-        !(entry.pricing.image ?? 0)
-      )
-        excluded.zeroQuote++;
-      else if (catalogue.has(entry.id)) excluded.duplicates++;
-      else catalogue.set(entry.id, entry);
-    }
-    const quote = ({ pricing }: z.infer<typeof candidateEntry>) =>
-      pricing.request == null
-        ? null
-        : 400 * pricing.prompt + 120 * pricing.completion + pricing.request;
-    const eligible = [...catalogue.values()].sort(
-      (a, b) =>
-        (quote(a) ?? Infinity) - (quote(b) ?? Infinity) ||
-        a.id.localeCompare(b.id, "en"),
-    );
+    const { entries, model, version } = await readReleaseChatListing();
+    chatListing = model;
     report.catalogue = {
-      entries: rows.length,
-      eligible: eligible.length,
-      excluded,
+      entries,
+      eligible: 1,
+      model: model.id,
+      version,
     };
     const examples = fixtures.selection.filter((test) => test.category);
     const embeddingCatalogue = catalogueData.parse(
@@ -640,59 +627,44 @@ export async function measureRelease({
     embeddingPrices = embeddingCatalogue.data
       .map((raw) => embeddingEntry.safeParse(raw).data)
       .find((entry) => entry?.id === base.embeddingModel)?.pricing;
+    if (!embeddingPrices)
+      throw new MeasurementError(
+        "The configured search embedding model is unavailable in the authenticated catalogue",
+      );
     const shapes = releaseRequestShapes();
     const embeddingCalls = 1 + 2 * fixtures.search.length + examples.length;
-    const selectionCalls = eligible.length * fixtures.selection.length;
-    const winnerCalls = 2 * examples.length + 1 + shapes.length;
+    const selectionCalls = fixtures.selection.length;
+    const qualificationCalls = 2 * examples.length + 1 + shapes.length;
     const minimumRequests =
-      selectionCalls + winnerCalls + fixtures.heldOut.length + embeddingCalls;
+      selectionCalls +
+      qualificationCalls +
+      fixtures.heldOut.length +
+      embeddingCalls;
     const maximumRequests =
-      eligible.length *
-        (2 * fixtures.selection.length +
-          3 * examples.length +
-          1 +
-          shapes.length) +
+      2 * selectionCalls +
+      3 * examples.length +
+      1 +
+      shapes.length +
       2 * fixtures.heldOut.length +
       embeddingCalls;
-    const knownFees = eligible.reduce(
-      (sum, model) =>
-        sum + (model.pricing.request ?? 0) * fixtures.selection.length,
-      0,
-    );
-    const quotes = eligible.map(quote);
-    const screeningTokenEstimateUsd = eligible.reduce(
-      (sum, { pricing }) =>
-        sum +
-        fixtures.selection.length *
-          (400 * pricing.prompt + 120 * pricing.completion),
-      0,
-    );
+    const knownFees = (model.pricing.request ?? 0) * selectionCalls;
+    const screeningTokenEstimateUsd =
+      selectionCalls *
+      (400 * model.pricing.prompt + 120 * model.pricing.completion);
     report.preflight = {
       minimumRequests,
       maximumRequests,
       remainingUsd,
       screeningTokenEstimateUsd,
-      unknownRequestPrices: eligible.filter(
-        (entry) => entry.pricing.request == null,
-      ).length,
-      screeningReferenceUsd: quotes.some((q) => q === null)
-        ? null
-        : quotes.reduce<number>(
-            (sum, q) => sum + q! * fixtures.selection.length,
-            0,
-          ),
+      unknownRequestPrices: model.pricing.request == null ? 1 : 0,
+      screeningReferenceUsd:
+        model.pricing.request == null
+          ? null
+          : screeningTokenEstimateUsd + knownFees,
       knownScreeningFeesUsd: knownFees,
       embeddingPricingListed: embeddingPrices?.request != null,
     };
     await checkpoint(report);
-    if (!eligible.length)
-      throw new MeasurementError(
-        "No eligible chat models in the authenticated catalogue",
-      );
-    if (eligible.length > bounds.maxCandidates)
-      throw new MeasurementError(
-        "The approved candidate cap cannot cover the authenticated catalogue",
-      );
     if (minimumRequests > bounds.maxRequests)
       throw new MeasurementError(
         "The minimum request count exceeds the approved paid request limit",
@@ -714,113 +686,113 @@ export async function measureRelease({
         "The isolated pgvector database failed its 768-dimensional cosine check",
       );
     }
-    for (const model of eligible) {
-      modelPrices.set(model.id, model.pricing);
-      const candidate: Candidate = {
-        model: model.id,
-        version: safeName(model.canonical_slug),
-        comparisonQuoteUsd: quote(model),
-        prices: model.pricing,
-        screening: [],
-        titles: [],
-        eligible: false,
-        readiness: false,
-        maximumShapes: [],
-        averagePostChatUsd: null,
-      };
-      report.candidates.push(candidate);
-      for (const test of fixtures.selection) {
-        candidate.screening.push((await screen(model.id, test)).outcome);
-        await checkpoint(report);
-      }
-      if (
-        candidate.screening.some(({ expected, actual }) => expected !== actual)
-      )
-        continue;
-      const costs: number[] = [];
-      for (const test of examples) {
-        const title = await step(test.id + "/title", model.id, (client) =>
-          client.chat(
-            "title",
-            { system: titlePrompt, text: test.text },
-            options(model.id),
-            { validateText: parseLabels },
-          ),
-        );
-        const fields = title.value?.value;
-        const proposed = heading(fields?.title);
-        const observation = {
-          id: test.id,
-          heading: proposed,
-          expectedCategory: test.category!,
-          category: fields?.category ?? undefined,
-          screened: false,
-          passed: false,
-        };
-        candidate.titles.push(observation);
-        // The heading is an observation even if the budget ends before it can
-        // be screened. Checkpoint it before starting the next paid request.
-        await checkpoint(report);
-        if (!proposed) continue;
-        const reviewed = await screen(model.id, test, proposed);
-        observation.screened = reviewed.approved;
-        observation.passed =
-          fields?.category === test.category &&
-          reviewed.approved &&
-          reviewed.outcome.actual === "allow";
-        if (title.attempt?.costUsd != null && reviewed.cost != null)
-          costs.push(title.attempt.costUsd + reviewed.cost);
-        await checkpoint(report);
-      }
-      const passedWorkload =
-        candidate.titles.length === 20 &&
-        candidate.titles.every((row) => row.passed);
-      if (!passedWorkload) continue;
-      if (costs.length === 20)
-        candidate.averagePostChatUsd =
-          costs.reduce((sum, cost) => sum + cost, 0) / costs.length;
-      const selected = options(model.id);
-      const diagnostic = await step("diagnostic-chat", model.id, (client) =>
-        client.chat("check", connectionChat, selected, {
-          validateText: validateConnectionReply,
-          images: [checkImage],
+    const candidate: Candidate = {
+      model: model.id,
+      version,
+      prices: model.pricing,
+      screening: [],
+      titles: [],
+      eligible: false,
+      readiness: false,
+      maximumShapes: [],
+      averagePostChatUsd: null,
+    };
+    report.candidates.push(candidate);
+    for (const test of fixtures.selection) {
+      candidate.screening.push((await screen(test)).outcome);
+      await checkpoint(report);
+    }
+    if (candidate.screening.some(({ expected, actual }) => expected !== actual))
+      throw new MeasurementError(
+        "The release chat model failed its moderation screening",
+      );
+    const costs: number[] = [];
+    for (const test of examples) {
+      const title = await step(test.id + "/title", model.id, (client) =>
+        client.chat("title", { system: titlePrompt, text: test.text }, base, {
+          validateText: parseLabels,
         }),
       );
-      candidate.readiness =
-        diagnostic.value?.value === true &&
-        matchesChatReceipt(diagnostic.attempt, candidate);
-      if (!candidate.readiness) continue;
-      for (const shape of shapes) {
-        const measured = await step(shape.id, model.id, (client) =>
-          runReleaseShape(client, shape, selected),
-        );
-        const passed =
-          matchesChatReceipt(measured.attempt, candidate) &&
-          measured.attempt?.inputTokens != null &&
-          measured.attempt.outputTokens != null &&
-          measured.attempt.costUsd != null &&
-          (shape.feature === "moderation"
-            ? measured.value?.moderation?.isInappropriate === false
-            : shape.feature === "ask-ai"
-              ? !!measured.value?.text.trim() && !measured.value.truncated
-              : measured.value?.value === true);
-        candidate.maximumShapes.push({ id: shape.id, passed });
-        await checkpoint(report);
-        if (!passed) break;
-      }
-      candidate.eligible =
-        candidate.maximumShapes.length === shapes.length &&
-        candidate.maximumShapes.every((s) => s.passed);
+      const fields = title.value?.value;
+      const proposed = heading(fields?.title);
+      const observation = {
+        id: test.id,
+        heading: proposed,
+        expectedCategory: test.category!,
+        category: fields?.category ?? undefined,
+        screened: false,
+        passed: false,
+      };
+      candidate.titles.push(observation);
+      // The heading is an observation even if the budget ends before it can
+      // be screened. Checkpoint it before starting the next paid request.
+      await checkpoint(report);
+      if (!proposed) continue;
+      const reviewed = await screen(test, proposed);
+      observation.screened = reviewed.approved;
+      observation.passed =
+        fields?.category === test.category &&
+        reviewed.approved &&
+        reviewed.outcome.actual === "allow";
+      if (title.attempt?.costUsd != null && reviewed.cost != null)
+        costs.push(title.attempt.costUsd + reviewed.cost);
+      await checkpoint(report);
     }
-    const chosen = chooseMeasuredCandidate(report.candidates);
-    if (!chosen)
+    const passedWorkload =
+      candidate.titles.length === 20 &&
+      candidate.titles.every((row) => row.passed);
+    if (!passedWorkload)
       throw new MeasurementError(
-        "No comparable candidate passed selection, production vision connection check and maximum requests",
+        "The release chat model failed its heading workload",
       );
-    report.maximumShapes = chosen.maximumShapes;
+    if (costs.length !== examples.length)
+      throw new MeasurementError(
+        "The release chat model has unknown post-workload cost",
+      );
+    candidate.averagePostChatUsd =
+      costs.reduce((sum, cost) => sum + cost, 0) / costs.length;
+    const diagnostic = await step("diagnostic-chat", model.id, (client) =>
+      client.chat("check", connectionChat, base, {
+        validateText: validateConnectionReply,
+        images: [checkImage],
+      }),
+    );
+    candidate.readiness =
+      diagnostic.value?.value === true &&
+      matchesChatReceipt(diagnostic.attempt, candidate);
+    if (!candidate.readiness)
+      throw new MeasurementError(
+        "The release chat model failed its production vision connection check",
+      );
+    for (const shape of shapes) {
+      const measured = await step(shape.id, model.id, (client) =>
+        runReleaseShape(client, shape, base),
+      );
+      const passed =
+        matchesChatReceipt(measured.attempt, candidate) &&
+        measured.attempt?.inputTokens != null &&
+        measured.attempt.outputTokens != null &&
+        measured.attempt.costUsd != null &&
+        (shape.feature === "moderation"
+          ? measured.value?.moderation?.isInappropriate === false
+          : shape.feature === "ask-ai"
+            ? !!measured.value?.text.trim() && !measured.value.truncated
+            : measured.value?.value === true);
+      candidate.maximumShapes.push({ id: shape.id, passed });
+      await checkpoint(report);
+      if (!passed) break;
+    }
+    candidate.eligible =
+      candidate.maximumShapes.length === shapes.length &&
+      candidate.maximumShapes.every((s) => s.passed);
+    if (!candidate.eligible)
+      throw new MeasurementError(
+        "The release chat model failed a maximum request shape",
+      );
+    report.maximumShapes = candidate.maximumShapes;
 
     for (const test of fixtures.heldOut) {
-      report.holdout.push((await screen(chosen.model, test)).outcome);
+      report.holdout.push((await screen(test)).outcome);
       await checkpoint(report);
     }
     if (report.holdout.some(({ expected, actual }) => expected !== actual))
@@ -855,7 +827,7 @@ export async function measureRelease({
 
     const embeddings = [];
     for (const { id, text } of examples) {
-      const title = chosen.titles.find((row) => row.id === id)?.heading;
+      const title = candidate.titles.find((row) => row.id === id)?.heading;
       if (!title)
         throw new MeasurementError(
           "A selected post is missing its reviewed title",
@@ -872,7 +844,7 @@ export async function measureRelease({
     }
     // A catalogue rate can be the lowest of multiple routes. Estimate only
     // when all advertised routes agree on explicit, flat text prices.
-    let listedPrice: typeof embeddingPrices;
+    let listedPrice: typeof embeddingPrices | undefined;
     if (
       embeddings.some((row) => row.costUsd === null) &&
       embeddingPrices?.request != null
@@ -917,7 +889,7 @@ export async function measureRelease({
     }
     const embeddingCost = estimateEmbeddingCost(embeddings, listedPrice);
     report.result = {
-      chatModel: chosen.model,
+      chatModel: candidate.model,
       currentDefaultChatModel: defaults.model,
       embeddingModel: base.embeddingModel,
       embeddingWidth: check.vector.length,
@@ -930,7 +902,7 @@ export async function measureRelease({
         ? {
             date,
             usdPer100TextPosts:
-              (chosen.averagePostChatUsd! +
+              (candidate.averagePostChatUsd +
                 embeddingCost.total / examples.length) *
               100,
             embeddingSource: embeddingCost.source,
@@ -946,6 +918,10 @@ export async function measureRelease({
     if (!embeddingCost)
       throw new MeasurementError(
         "Embedding costs and a usable price fallback are unavailable",
+      );
+    if ((await readReleaseChatListing()).version !== version)
+      throw new MeasurementError(
+        "The release chat model revision changed during qualification",
       );
     report.completedAt = new Date().toISOString();
     report.status = "measured";
@@ -1006,8 +982,8 @@ async function main() {
     maxUsd: positive(values["max-usd"], 100, "--max-usd"),
     maxRequests: positive(values["max-requests"], 5000, "--max-requests", true),
     maxCandidates: positive(
-      values["max-candidates"],
-      100,
+      values["max-candidates"] ?? "1",
+      1,
       "--max-candidates",
       true,
     ),

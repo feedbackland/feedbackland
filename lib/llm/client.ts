@@ -2,6 +2,7 @@ import "server-only";
 import { embeddingRequestLimit } from "../ai-request-limits";
 export { embeddingRequestLimit };
 import { z } from "zod";
+import { isGeminiHydrogen } from "./chat-model";
 import { getConfig } from "../config";
 import { deadline, checkDeadline, type Deadline } from "./deadline";
 import { setTimeout as pause } from "node:timers/promises";
@@ -348,6 +349,7 @@ async function runChat<T>(
     }
     messages[messages.length - 1] = { role: "user", content: parts };
   }
+  const hydrogen = isGeminiHydrogen(options.model);
   const args = {
     model: engine.chatModel(options.model),
     system: prepared.system,
@@ -360,17 +362,17 @@ async function runChat<T>(
         provider: privacyRouting(options.privacy),
         reasoning: {
           effort:
-            feature === "ask-ai"
-              ? "low"
-              : feature === "insights"
-                ? "medium"
+            feature === "insights"
+              ? "medium"
+              : feature === "ask-ai" || hydrogen
+                ? "low"
                 : "minimal",
           ...(feature === "insights" ? { exclude: true } : {}),
         },
         ...(["moderation", "title", "insights", "check"].includes(feature)
           ? { response_format: { type: "json_object" } }
           : {}),
-        ...(feature === "ask-ai"
+        ...(feature === "ask-ai" && !hydrogen
           ? { feedbackland_cache: prepared.cacheCorpus ? "corpus" : "system" }
           : {}),
       },

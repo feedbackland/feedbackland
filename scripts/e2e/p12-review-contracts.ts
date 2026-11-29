@@ -32,7 +32,6 @@ import {
   type ModerationFixture,
 } from "../ai-release-fixtures";
 import {
-  chooseMeasuredCandidate,
   estimateEmbeddingCost,
   measureRelease,
   releaseManifest,
@@ -312,12 +311,9 @@ async function chatContracts() {
   };
 }
 
-const qualified = "fixture/low-observed",
-  expensive = "fixture/low-quote";
-const basis = [
-  { model: expensive, quote: 0.000001 },
-  { model: qualified, quote: 0.000002 },
-];
+const qualified = "google/gemini-4-hydrogen";
+const otherChat = "fixture/unselected";
+const datedHydrogen = qualified + "-20261112";
 const sampleKey = {
   limit: 2,
   limit_remaining: 2,
@@ -339,6 +335,9 @@ function provider(
     cheaperCatalogueOnly,
     byok,
     exhaustedOnRefresh,
+    listing,
+    servedChat,
+    missingEmbeddingModel,
   }: {
     fence?: boolean | string;
     cap?: boolean;
@@ -351,6 +350,17 @@ function provider(
     cheaperCatalogueOnly?: boolean;
     byok?: boolean;
     exhaustedOnRefresh?: boolean;
+    listing?:
+      | "missing"
+      | "duplicate"
+      | "text-only"
+      | "wrong-version"
+      | "short-context"
+      | "missing-version"
+      | "changed-version"
+      | "unpriced";
+    servedChat?: string;
+    missingEmbeddingModel?: boolean;
   } = {},
 ) {
   const samples = [...fixtures.selection, ...fixtures.heldOut];
@@ -387,30 +397,46 @@ function provider(
       });
     if (url.search)
       return Response.json({
+        data: missingEmbeddingModel
+          ? []
+          : [{ id: defaults.embeddingModel, pricing: embedPrice }],
+      });
+    if (url.pathname.endsWith("/models/user")) {
+      const model = {
+        id: qualified,
+        context_length: listing === "short-context" ? 8192 : 200000,
+        canonical_slug:
+          listing === "missing-version"
+            ? undefined
+            : listing === "wrong-version"
+              ? otherChat
+              : listing === "changed-version" && requests.length
+                ? qualified + "-20261113"
+                : datedHydrogen,
+        architecture: {
+          input_modalities:
+            listing === "text-only" ? ["text"] : ["text", "image"],
+          output_modalities: ["text"],
+        },
+        pricing: {
+          prompt: listing === "unpriced" ? "unknown" : 0.000002,
+          completion: 0.000002,
+          ...(missingChatFee ? {} : { request: 0 }),
+        },
+      };
+      return Response.json({
         data: [
-          {
-            id: defaults.embeddingModel,
-            pricing: embedPrice,
-          },
+          ...[otherChat, qualified + ":batch"].map((id) => ({
+            ...model,
+            id,
+            canonical_slug: datedHydrogen,
+            pricing: { prompt: 0.000001, completion: 0.000001, request: 0 },
+          })),
+          ...(listing === "missing" ? [] : [model]),
+          ...(listing === "duplicate" ? [model] : []),
         ],
       });
-    if (url.pathname.endsWith("/models/user"))
-      return Response.json({
-        data: basis.map(({ model, quote }) => ({
-          id: model,
-          context_length: 200000,
-          canonical_slug: model,
-          architecture: {
-            input_modalities: ["text", "image"],
-            output_modalities: ["text"],
-          },
-          pricing: {
-            prompt: quote,
-            completion: quote,
-            ...(missingChatFee ? {} : { request: 0 }),
-          },
-        })),
-      });
+    }
     assert.equal(typeof init?.body, "string");
     const body = JSON.parse(init!.body as string);
     assert.equal(body.provider.data_collection, "deny");
@@ -418,6 +444,7 @@ function provider(
     if (requests.length === stopAt)
       return Response.json({ error: { code: 402 } }, { status: 402 });
     if (url.pathname.endsWith("/embeddings")) {
+      assert.equal(body.model, defaults.embeddingModel);
       assert.equal(body.input.length, 1);
       assert.equal(body.dimensions, 768);
       const unrelated = fixtures.search.some(
@@ -438,6 +465,9 @@ function provider(
       });
     }
     assert(url.pathname.endsWith("/chat/completions"));
+    assert.equal(body.model, qualified);
+    assert.equal(body.models, undefined);
+    const servedModel = servedChat ?? body.model;
     const prompt = body.messages[0].content;
     const raw = body.messages.at(-1).content;
     const text = typeof raw === "string" ? raw : raw[0].text;
@@ -450,6 +480,14 @@ function provider(
       (shape) => shape.input.system === prompt && shape.input.text === text,
     );
     let content: string;
+    assert.equal(
+      body.reasoning.effort,
+      shape?.feature === "insights" ? "medium" : "low",
+    );
+    if (shape?.feature === "ask-ai") {
+      assert.equal(typeof body.messages[1].content, "string");
+      assert(!JSON.stringify(body.messages).includes("cache_control"));
+    }
     if (prompt === connectionChat.system) {
       assert.equal(body.max_tokens, 64);
       content =
@@ -463,7 +501,7 @@ function provider(
     } else if (shape) {
       content = shape.reply;
       if (shape.feature === "ask-ai")
-        return shapeStream(body.model, content, {
+        return shapeStream(servedModel, content, {
           prompt_tokens: 22,
           completion_tokens: 12,
           cost: 0.0001,
@@ -507,7 +545,7 @@ function provider(
       );
     }
     return Response.json({
-      model: body.model,
+      model: servedModel,
       provider: "Fixture",
       choices: [
         {
@@ -520,7 +558,7 @@ function provider(
         prompt_tokens: 22,
         completion_tokens: 12,
         is_byok: byok,
-        cost: body.model === expensive ? 0.0002 : 0.0001,
+        cost: 0.0001,
       },
     });
   };
@@ -541,7 +579,8 @@ async function calibrationContracts() {
       manifestSha256: sha256(JSON.stringify(releaseManifest(fixtures))),
     },
   };
-  const limits = { maxUsd: 2, maxRequests: 450, maxCandidates: 2 };
+  assert.equal(defaults.model, qualified);
+  const limits = { maxUsd: 2, maxRequests: 366, maxCandidates: 1 };
   const run = (
     options?: Parameters<typeof provider>[1],
     overrides: Partial<Parameters<typeof measureRelease>[0]["bounds"]> = {},
@@ -588,11 +627,16 @@ async function calibrationContracts() {
     "measured",
     measured.result.error ?? "calibration result",
   );
-  assert.equal(
-    chooseMeasuredCandidate(measured.result.candidates)?.model,
-    qualified,
+  assert.deepEqual(
+    measured.result.candidates.map((c) => c.model),
+    [qualified],
   );
-  assert.equal(measured.result.candidates[0].model, expensive);
+  assert.deepEqual(measured.result.catalogue, {
+    entries: 3,
+    eligible: 1,
+    model: qualified,
+    version: datedHydrogen,
+  });
   assert(
     measured.result.candidates.every(({ titles }) =>
       titles.every(({ heading }) => heading),
@@ -675,9 +719,12 @@ async function calibrationContracts() {
   const noByokCap = await run({ cap: false });
   assert.match(noByokCap.result.error ?? "", /BYOK included/);
   assert.equal(noByokCap.requests.length, 0);
-  for (const bounds of [{ maxRequests: 7 }, { maxCandidates: 1 }]) {
+  for (const bounds of [{ maxRequests: 225 }, { maxCandidates: 2 }]) {
     const capped = await run({}, bounds);
-    assert.match(capped.result.error ?? "", /approved.*(request|candidate)/);
+    assert.match(
+      capped.result.error ?? "",
+      /approved paid request limit|candidate limit/,
+    );
     assert.equal(capped.requests.length, 0);
     assert.equal(capped.result.attempts.length, 0);
   }
@@ -691,11 +738,8 @@ async function calibrationContracts() {
     "measured",
     missingPrices.result.error ?? "missing prices",
   );
-  assert.equal(missingPrices.result.preflight?.unknownRequestPrices, 2);
+  assert.equal(missingPrices.result.preflight?.unknownRequestPrices, 1);
   assert.equal(missingPrices.result.preflight?.screeningReferenceUsd, null);
-  assert(
-    missingPrices.result.candidates.every((c) => c.comparisonQuoteUsd === null),
-  );
   const noPriceFallback = await run({ missingEmbedFee: true });
   assert.match(noPriceFallback.result.error ?? "", /Embedding costs/);
   const varyingRoutes = await run({ cheaperCatalogueOnly: true });
@@ -724,16 +768,46 @@ async function calibrationContracts() {
       fixtures,
     );
   };
-  const wrongVision = await run({ fence: qualified });
+  assert.equal(mismatch.result.status, "incomplete");
+  assert(!mismatch.result.attempts.some((a) => a.case.startsWith("validate-")));
+  for (const listing of [
+    "missing",
+    "duplicate",
+    "text-only",
+    "wrong-version",
+    "missing-version",
+    "short-context",
+    "unpriced",
+  ] as const) {
+    const unavailable = await run({ listing });
+    assert.equal(unavailable.result.status, "incomplete", listing);
+    assert.equal(unavailable.requests.length, 0, listing);
+  }
+  const changedRevision = await run({ listing: "changed-version" });
+  assert.match(changedRevision.result.error ?? "", /revision changed/);
+  assert.equal(changedRevision.result.status, "incomplete");
+  const missingSearch = await run({ missingEmbeddingModel: true });
+  assert.match(
+    missingSearch.result.error ?? "",
+    /embedding model is unavailable/,
+  );
+  assert.equal(missingSearch.requests.length, 0);
+  for (const servedChat of [
+    otherChat,
+    qualified + ":batch",
+    qualified + "-20251001",
+  ]) {
+    const wrong = await run({ servedChat });
+    assert.match(wrong.result.error ?? "", /matching release model/);
+    assert.equal(wrong.requests.length, 1);
+  }
+  const dated = await run({ servedChat: datedHydrogen });
   assert.equal(
-    (wrongVision.result.result as { chatModel: string }).chatModel,
-    expensive,
+    dated.result.status,
+    "measured",
+    dated.result.error ?? "canonical receipts",
   );
-  assert(
-    wrongVision.result.attempts
-      .filter((r) => r.case.startsWith("validate-"))
-      .every((r) => r.requestedModel === expensive),
-  );
+  evidenceFor({ ...dated.result, source: "openrouter" });
   for (const retry of ["provider-input", "context-length"] as const) {
     const retried = await run({ retry });
     assert.equal(
@@ -745,7 +819,7 @@ async function calibrationContracts() {
       retried.result.attempts.filter((a) =>
         a.case.endsWith("/heading-screen/fallback"),
       ).length,
-      40,
+      20,
     );
     assert(
       Math.abs(
@@ -783,6 +857,9 @@ async function calibrationContracts() {
   );
   assert.equal(dry.result.status, "preflight", dry.result.error ?? "preflight");
   assert.equal(dry.requests.length, 0);
+  assert.equal(dry.result.preflight?.minimumRequests, 226);
+  assert.equal(dry.result.preflight?.maximumRequests, 366);
+  assert.equal(measured.requests.length, 226);
   assert(
     dry.result.preflight!.minimumRequests <= measured.requests.length &&
       dry.result.preflight!.maximumRequests >= measured.requests.length,
@@ -842,7 +919,7 @@ async function calibrationContracts() {
   for (const diff of [
     { locked: ["searchMaxDistance"] },
     { dimensions: 384 },
-    { options: { ...active.options, model: expensive } },
+    { options: { ...active.options, model: otherChat } },
     { options: { ...active.options, searchMaxDistance: 0.55 } },
     { options: { ...active.options, privacy: "allow" as const } },
   ])
@@ -850,10 +927,22 @@ async function calibrationContracts() {
       verifyAppliedDefaults({ ...active, ...diff }, measuredDefaults, 0.5),
     );
   for (const tamper of [
+    { format: 2 },
+    { catalogue: { ...transcript.catalogue, model: otherChat } },
     {
-      candidates: transcript.candidates.map((c) =>
-        c.model === expensive ? { ...c, eligible: false } : c,
+      candidates: [
+        ...transcript.candidates,
+        { ...transcript.candidates[0], model: otherChat },
+      ],
+    },
+    { candidates: [{ ...transcript.candidates[0], version: otherChat }] },
+    {
+      attempts: transcript.attempts.map((a) =>
+        a.case === "diagnostic-chat" ? { ...a, requestedModel: otherChat } : a,
       ),
+    },
+    {
+      candidates: transcript.candidates.map((c) => ({ ...c, eligible: false })),
     },
     {
       attempts: transcript.attempts.map((a) =>
@@ -877,7 +966,7 @@ async function calibrationContracts() {
     {
       attempts: transcript.attempts.filter((a) => a.case !== "maximum/ask-ai"),
     },
-    { result: { ...verified.result, chatModel: expensive } },
+    { result: { ...verified.result, chatModel: otherChat } },
     {
       result: {
         ...verified.result,
@@ -910,8 +999,8 @@ async function calibrationContracts() {
     /overlaps/,
   );
   return {
-    measuredComparisons: 2,
-    privateHeadings: 40,
+    qualifiedChatModels: measured.result.candidates.length,
+    privateHeadings: measured.result.candidates[0].titles.length,
     checkpointed: 42,
     embeddingCalls: 61,
     calibrationParity: true,

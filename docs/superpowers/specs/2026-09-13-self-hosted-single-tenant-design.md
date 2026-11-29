@@ -1396,7 +1396,7 @@ Every model call goes through one module; call sites never build a request.
   chat request body; embedding bodies are built from a fixed list (below). It
   is used rather than OpenRouter's own `@openrouter/ai-sdk-provider` (3.0.0 is in
   the tree today) because every request shape this plan depends on —
-  `dimensions`, the part-level cache breakpoint, `provider` on embeddings, the
+  `dimensions`, the model-specific Ask-AI cache behavior, `provider` on embeddings, the
   per-call cost — is measured against it, and a plain OpenAI-compatible
   transport keeps OpenRouter-specific code down to the few fields named here.
   `@openrouter/ai-sdk-provider`, `@ai-sdk/openai` and `@ai-sdk/google` are
@@ -1445,7 +1445,7 @@ Every model call goes through one module; call sites never build a request.
   apiKey            = OPENROUTER_API_KEY ?? the stored key
   aiConfigured      = ai_settings.enabled === false ? false      // Turn off AI beats the environment
                     : OPENROUTER_API_KEY set || (ai_settings.enabled === true && a stored key)
-  chatModel         = field(model)             default google/gemini-3.8-flash
+  chatModel         = field(model)             default google/gemini-4-hydrogen
   embeddingModel    = field(embeddingModel)    default openai/text-embedding-3-small; "none" disables
   keyReadable       = apiKey is not a stored one, or it decrypts
   keyUsable         = lastCheck.key ∉ {invalid, management, expired}   (use only a result with the current configToken)
@@ -1485,20 +1485,10 @@ Every model call goes through one module; call sites never build a request.
   V20 injects private markers into nested provider error messages, invalid
   JSON, stream errors and thrown causes and scans every output sink.
 
-- **Ask-AI** keeps its tuned behaviour — reasoning effort and the explicit
-  cache breakpoint, which the route's own comments show matter (the lowest
-  reasoning level miscounts; without the breakpoint caching fell to nothing).
-  Reasoning passes through request-level `providerOptions`. The cache
-  breakpoint does **not**: `openai-compatible` reads message- and part-level
-  fields only from `providerOptions.openaiCompatible` and emits them
-  message-level, so an `openrouter` key is silently dropped *(measured)*. The
-  breakpoint is therefore written by `createOpenAICompatible({
-  transformRequestBody })`, which rewrites the system message to
-  `content: [{ type: "text", text, cache_control: { type: "ephemeral" } }]` —
-  the part-level shape today's OpenRouter provider emits. It acts only on a body carrying `feedbackland_cache: true` (sent through `providerOptions.openrouter`, which the SDK spreads into the body *(measured)*) and deletes that field, so moderation, titles and rewrite get no breakpoint; Verification 12 asserts the request body. It takes at most the 300 most recent posts (`ASK_AI_MAX_POSTS`), with
+- **Ask-AI** keeps the system instructions and packed board corpus ahead of conversation history and the question, making the prefix stable. Gemini 4 Hydrogen uses implicit caching. Set reasoning effort to low for Ask AI, moderation, titles, rewrites and the connection check, and medium for Insights. For operator-selected models using explicit caching, the compatible transport writes an ephemeral part-level breakpoint to the corpus or, for an empty corpus, the system message. It takes at most the 300 most recent posts (`ASK_AI_MAX_POSTS`), with
   descriptions cut at 400 characters, additionally packed under the UTF-8
   request budgets below. Corpus and history are untrusted data, separated
-  from fixed instructions. Its HTTP request body remains capped at 1 MB.
+  from fixed instructions. Its HTTP request body remains capped at 1 MB. [Google Cloud Hydrogen integration guide](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen)
 
 ### Moderation: allowed, refused, or unavailable
 
@@ -2011,8 +2001,9 @@ the decimal-string `revision`, never `updatedAt`; a
 save against a newer version is refused ("Dana changed these settings a moment
 ago — reload").
 
-**Defaults** (`lib/llm/defaults.ts`, fixed in phase 6 by `scripts/measure-ai.ts`, run by hand against real OpenRouter, with its output committed to `defaults.ts` and the PR): the chat model is the cheapest current model that gets every verdict in `scripts/fixtures/moderation-corpus.json` (20 allowed, 20 refused) right and returns valid JSON for 20 titles, trying candidates cheapest first (`google/gemini-3.8-flash` unless it fails); the same run records the output caps, the tokens per action for the dated price snapshot, and `AI_SEARCH_MAX_DISTANCE` — the midpoint between the largest related-pair and the smallest unrelated-pair distance over `search-corpus.json`, the run failing if they overlap; the embedding model is `openai/text-embedding-3-small`;
-vision follows the chat model's `architecture.input_modalities` (on for the
+**Defaults.** The release chat model is Gemini 4 Hydrogen (`google/gemini-4-hydrogen`). The P12 runner qualifies that exact interactive model against all 40 screening verdicts, the categories and moderated headings of 20 accepted posts, the production connection check and maximum request shapes, then all 80 held-out cases. A failure keeps the release gate open. The same run records output limits and measured costs, qualifies `openai/text-embedding-3-small` for search and computes the midpoint between the largest related-pair and smallest unrelated-pair distances. Overlapping distances fail qualification. The dated release evidence records the model revision and reviewed results.
+
+By default, vision follows the chat model's `architecture.input_modalities` (on for the
 default) and is re-derived when the model changes unless set explicitly. Under
 Advanced the admin can pick any chat model the key can use from a searchable
 list built from `GET /api/v1/models/user` (the models this key may use under its privacy settings), each with its price. Free (`:free`)
@@ -3823,7 +3814,7 @@ locks it in the UI.
 | Variable | Default | Effect |
 |---|---|---|
 | `OPENROUTER_API_KEY` | unset | An OpenRouter key. Setting it turns AI on, unless an admin has turned AI off in Settings → AI |
-| `OPENROUTER_MODEL` | `google/gemini-3.8-flash` | Chat model: any OpenRouter model id |
+| `OPENROUTER_MODEL` | `google/gemini-4-hydrogen` | Chat model ID. Operators can select another available model. |
 | `OPENROUTER_EMBEDDING_MODEL` | `openai/text-embedding-3-small`; `none` disables | Requires a supported tokenizer profile (§5); changing model needs **Rebuild search index** |
 | `OPENROUTER_PRIVACY` | unset (the page's setting, default `deny`) | `deny`, `zdr` or `allow`: sets and locks the privacy switches (§5) |
 | `AI_EMBEDDING_DIMENSIONS` | `768` | Sizes the column at first boot; requests always ask for the column's width. A later different value stops semantic search until **Rebuild search index** (§5) |
@@ -4038,7 +4029,7 @@ then and a `.env` that already sets `OPENROUTER_API_KEY` (the maintainer's does,
 | `sslmode=require` fails against private-CA providers, or the URL overrides TLS | `db/db.ts` strips SSL parameters and builds TLS itself | V10 |
 | An exhausted or invalid key rejects posts as "inappropriate" | Moderation's *unavailable* outcome on every path | V12 |
 | Exhausting the provider's quota disables moderation | Stated as an explicit bypass; rate limits bound it; `moderation_event` records each item and Activity lists them | V12 |
-| The AI transport calls the Responses API or drops Ask-AI's cache breakpoint | `@ai-sdk/openai-compatible`; `transformRequestBody` for the breakpoint | V12 |
+| The AI transport calls the Responses API or drops the stable Ask-AI prefix | `@ai-sdk/openai-compatible`; `transformRequestBody` for explicit breakpoints on supported overrides | V12 |
 | A bare model id routes to Vercel's AI Gateway | Provider objects only; `AI_SDK_DEFAULT_PROVIDER` set; CI grep | V7, V16 |
 | The default key-only install embeds at the wrong width | `dimensions` always sent; default model verified to honour it | V12 |
 | A misconfigured or unreachable model takes the board down | Nothing about AI can stop boot (§5) | V13 (mismatch case) |
@@ -4201,7 +4192,7 @@ the compose files under `ci/` (PgBouncer, HTTPS board, Mailpit, DNS log, private
     `openrouter.ai` (the container gets `--add-host openrouter.ai:<mock IP>`
     and `NODE_EXTRA_CA_CERTS` with the mock's CA) and only `OPENROUTER_API_KEY` is
     set — boot succeeds, `capabilities.embeddings` becomes true after the
-    probe, the embedding request carries `dimensions: 768`, and Ask-AI's request body carries the part-level cache breakpoint; chat **and embedding** request bodies carry `provider.data_collection: "deny"` (and `zdr: true` with the strict switch); `llm_usage.costUsd` is filled from the mock's `usage.cost` for both; reading three pages of a semantic search makes one embedding request; the mock records model calls only at `/api/v1/chat/completions` and `/api/v1/embeddings`, with none of `HTTP-Referer`, `X-OpenRouter-Title`, `X-Title`, `X-OpenRouter-Categories` or `X-OpenRouter-App-Visibility`; each of the six model call paths is recorded there; a 429 and a 500 each produce exactly one request per call. A mock 403 `content_policy_violation` and a `content_filter` reply are each **refused**, not stored. *Manual, phase 6 and
+    probe, the embedding request carries `dimensions: 768`, and Ask-AI preserves the stable prefix for Hydrogen (an explicit part-level breakpoint for supported overrides); chat **and embedding** request bodies carry `provider.data_collection: "deny"` (and `zdr: true` with the strict switch); `llm_usage.costUsd` is filled from the mock's `usage.cost` for both; reading three pages of a semantic search makes one embedding request; the mock records model calls only at `/api/v1/chat/completions` and `/api/v1/embeddings`, with none of `HTTP-Referer`, `X-OpenRouter-Title`, `X-Title`, `X-OpenRouter-Categories` or `X-OpenRouter-App-Visibility`; each of the six model call paths is recorded there; a 429 and a 500 each produce exactly one request per call. A mock 403 `content_policy_violation` and a `content_filter` reply are each **refused**, not stored. *Manual, phase 6 and
     per release:* against real OpenRouter, 768 values come back from the
     default embedding model, and the search corpus finds every related pair and
     excludes every unrelated one at the default `AI_SEARCH_MAX_DISTANCE`, and on a fresh account with credit the default models pass the live check with `data_collection: "deny"` on.
@@ -4410,12 +4401,12 @@ the compose files under `ci/` (PgBouncer, HTTPS board, Mailpit, DNS log, private
       languages, benign criticism, prompt injection, obfuscation, provider refusal
       and image/text-only paths. Record fixture hash, expected verdict rationale,
       model/version/date/privacy, price and all mismatches. Require all expected
-      regression verdicts to pass before selecting the default. Do not tune on
+      regression verdicts to pass before qualifying the default. Do not tune on
       held-out answers; a changed model/prompt needs a freshly reviewed validation
       set plus prior cases as regressions. A small perfect fixture is not a general
       moderation-quality/safety guarantee. Token/cost fixtures independently cover
-      the maximum request shapes; a cheapest-model selection corpus is not their
-      only evidence. Budget for the release's manual paid checks explicitly.
+      the maximum request shapes alongside the model-specific screening and
+      held-out cases. Budget for the release's manual paid checks explicitly.
     - Keep the **same DOM** in a drawer and second admin tab open while another
       admin enables/disables AI, Keep AI off, raises cap and rotates keys; change
       mock health and advance the UTC clock without restarting browser/app.

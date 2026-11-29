@@ -50,7 +50,6 @@ export function shapeStream(
 async function verifyWireMaximums() {
   const options = {
     ...defaults,
-    model: "fixture/maximum",
     privacy: "deny" as const,
   };
   const costs = [];
@@ -73,8 +72,9 @@ async function verifyWireMaximums() {
         assert.equal(body.messages.length, 11);
         const [system, corpus, ...turns] = body.messages;
         assert.equal(system.content, shape.input.system);
-        assert.equal(corpus.content[0].cache_control.type, "ephemeral");
-        const records = corpus.content[0].text.split("\n");
+        assert.equal(typeof corpus.content, "string");
+        assert(!JSON.stringify(body.messages).includes("cache_control"));
+        const records = corpus.content.split("\n");
         assert(
           records.length > 0 &&
             records.length < 300 &&
@@ -83,8 +83,7 @@ async function verifyWireMaximums() {
         assert.equal(textBytes(turns.slice(0, -1)), 16000);
         assert.equal(Buffer.byteLength(turns.at(-1).content), 4000);
         const total =
-          textBytes([system, ...turns]) +
-          Buffer.byteLength(corpus.content[0].text);
+          textBytes([system, ...turns]) + Buffer.byteLength(corpus.content);
         assert(total > 127000 && total <= 128000);
         return shapeStream(options.model, shape.reply, {
           prompt_tokens: 15001,

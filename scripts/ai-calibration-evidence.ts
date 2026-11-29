@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { outputTokens } from "../lib/ai-request-limits";
+import { isHydrogenRevision } from "../lib/llm/chat-model";
+import { defaults } from "../lib/llm/defaults";
 import { retryModerationAsText } from "../lib/llm/content";
 import { validCosineVector } from "../lib/vector-values";
 import { calibrationWidth, searchCutoff } from "./ai-calibration-search";
@@ -88,7 +90,7 @@ function moderationReceipts(
   return rows;
 }
 const evidence = z.object({
-  format: z.literal(2),
+  format: z.literal(3),
   source: z.literal("openrouter"),
   status: z.literal("measured"),
   date: z.iso.datetime(),
@@ -97,32 +99,38 @@ const evidence = z.object({
   labelReview: z.unknown(),
   fixtureManifest: z.unknown(),
   privacy: z.object({ data_collection: z.literal("deny") }).strict(),
-  catalogue: z.object({ eligible: z.number().int().positive() }),
+  catalogue: z.object({
+    eligible: z.literal(1),
+    model: z.literal(defaults.model),
+    version: z.string().refine(isHydrogenRevision),
+  }),
   bounds: z.object({
     maxUsd: money.positive(),
     maxRequests: z.number().int().positive(),
-    maxCandidates: z.number().int().positive(),
+    maxCandidates: z.literal(1),
   }),
-  candidates: z.array(
-    z.object({
-      model: z.string(),
-      version: z.string().optional(),
-      eligible: z.boolean(),
-      readiness: z.boolean(),
-      maximumShapes: shapes,
-      averagePostChatUsd: money.nullable(),
-      screening: z.array(outcome),
-      titles: z.array(
-        z.object({
-          id: z.string(),
-          heading: z.string().optional(),
-          passed: z.boolean(),
-          screened: z.boolean(),
-          category: z.string().optional(),
-        }),
-      ),
-    }),
-  ),
+  candidates: z
+    .array(
+      z.object({
+        model: z.literal(defaults.model),
+        version: z.string().refine(isHydrogenRevision),
+        eligible: z.boolean(),
+        readiness: z.boolean(),
+        maximumShapes: shapes,
+        averagePostChatUsd: money.nullable(),
+        screening: z.array(outcome),
+        titles: z.array(
+          z.object({
+            id: z.string(),
+            heading: z.string().optional(),
+            passed: z.boolean(),
+            screened: z.boolean(),
+            category: z.string().optional(),
+          }),
+        ),
+      }),
+    )
+    .length(1),
   holdout: z.array(outcome),
   maximumShapes: shapes,
   attempts: z.array(receipt),
@@ -130,8 +138,8 @@ const evidence = z.object({
   unpricedRequests: z.number().int().nonnegative(),
   observedCostUsd: money,
   result: z.object({
-    chatModel: z.string(),
-    embeddingModel: z.string(),
+    chatModel: z.literal(defaults.model),
+    embeddingModel: z.literal(defaults.embeddingModel),
     embeddingWidth: z.literal(calibrationWidth),
     outputTokens: z.unknown(),
     priceSnapshot: z.object({
@@ -202,11 +210,11 @@ export function validateMeasuredReport(
       report.observedCostUsd <= report.bounds.maxUsd,
     "Measurement exceeds its bounds",
   );
-  assert.equal(report.candidates.length, report.catalogue.eligible);
-  assert(report.candidates.length <= report.bounds.maxCandidates);
+  const [candidate] = report.candidates;
   assert.equal(
-    new Set(report.candidates.map((c) => c.model)).size,
-    report.candidates.length,
+    candidate.version,
+    report.catalogue.version,
+    "Release catalogue revision differs from candidate receipts",
   );
   const expectedShapes = releaseRequestShapes().map(({ id }) => ({
     id,
@@ -216,83 +224,109 @@ export function validateMeasuredReport(
   const verdicts = (cases: typeof fixtures.selection) =>
     cases.map((f) => ({ id: f.id, expected: f.verdict, actual: f.verdict }));
   const expectedSelection = verdicts(fixtures.selection);
-  for (const c of report.candidates) {
-    assert.equal(c.screening.length, fixtures.selection.length);
-    const attempts = report.attempts.filter(
-      (a) => a.requestedModel === c.model,
-    );
-    for (const [i, f] of fixtures.selection.entries()) {
-      const actual = c.screening[i];
-      assert.equal(actual.id, f.id);
-      assert.equal(actual.expected, f.verdict);
-      moderationReceipts(attempts, c, f.id + "/screen", actual.actual);
-    }
-    assert.equal(
-      c.eligible,
-      c.readiness &&
-        isDeepStrictEqual(c.maximumShapes, expectedShapes) &&
-        isDeepStrictEqual(c.screening, expectedSelection) &&
-        c.titles.length === examples.length &&
-        c.titles.every((t) => t.passed),
-      "Eligibility differs from the measured selection and readiness results",
-    );
-    if (!c.eligible) continue;
-    const checked = (id: string) => {
-      const a = attempts.filter((a) => a.case === id);
-      assert(
-        a.length === 1 &&
-          a[0].state === "passed" &&
-          matchesChatReceipt(a[0], c),
-        "Missing candidate receipt for " + id,
+  const embeddingCases = new Set([
+    "diagnostic-embedding",
+    ...fixtures.search.flatMap((p) => [p.id + "/query", p.id + "/document"]),
+    ...examples.map((f) => f.id + "/post-embedding"),
+  ]);
+  const chatCases = new Set([
+    "diagnostic-chat",
+    ...expectedShapes.map((s) => s.id),
+    ...[...fixtures.selection, ...fixtures.heldOut].flatMap((f) => [
+      f.id + "/screen",
+      f.id + "/screen/fallback",
+    ]),
+    ...examples.flatMap((f) => [
+      f.id + "/title",
+      f.id + "/heading-screen",
+      f.id + "/heading-screen/fallback",
+    ]),
+  ]);
+  for (const a of report.attempts) {
+    if (embeddingCases.has(a.case)) {
+      assert.equal(
+        a.requestedModel,
+        defaults.embeddingModel,
+        "Unexpected embedding request model",
       );
-      return a[0];
-    };
-    checked("diagnostic-chat");
-    for (const { id } of expectedShapes) {
-      const { costUsd, inputTokens, outputTokens } = checked(id);
+    } else {
       assert(
-        costUsd !== null && inputTokens !== null && outputTokens !== null,
-        "Missing maximum request usage",
+        chatCases.has(a.case) && a.requestedModel === candidate.model,
+        "Unexpected release chat request",
+      );
+      assert(
+        !a.servedModel ||
+          a.servedModel === candidate.model ||
+          a.servedModel === candidate.version,
+        "Unexpected served chat model",
       );
     }
-    let total = 0;
-    for (const [i, f] of examples.entries()) {
-      const t = c.titles[i];
-      assert(
-        t.id === f.id &&
-          t.heading &&
-          t.category === f.category &&
-          t.passed &&
-          t.screened,
-        "Missing reviewed heading",
-      );
-      const title = checked(f.id + "/title");
-      const moderation = moderationReceipts(
-        attempts,
-        c,
-        f.id + "/heading-screen",
-        "allow",
-      );
-      assert(
-        title.costUsd !== null && moderation.every((a) => a.costUsd !== null),
-        "Unknown candidate cost",
-      );
-      total += title.costUsd + moderation.reduce((s, a) => s + a.costUsd!, 0);
-    }
-    assert.equal(c.averagePostChatUsd, total / examples.length);
   }
-  const winner = report.candidates
-    .filter((c) => c.eligible)
-    .sort(
-      (a, b) =>
-        a.averagePostChatUsd! - b.averagePostChatUsd! ||
-        a.model.localeCompare(b.model, "en"),
-    )[0];
+  assert.equal(candidate.screening.length, fixtures.selection.length);
+  const attempts = report.attempts.filter(
+    (a) => a.requestedModel === candidate.model,
+  );
+  for (const [i, f] of fixtures.selection.entries()) {
+    const actual = candidate.screening[i];
+    assert.equal(actual.id, f.id);
+    assert.equal(actual.expected, f.verdict);
+    moderationReceipts(attempts, candidate, f.id + "/screen", actual.actual);
+  }
   assert(
-    winner &&
-      winner.model === result.chatModel &&
-      isDeepStrictEqual(report.maximumShapes, expectedShapes),
-    "Selected model differs from measured winner",
+    candidate.eligible &&
+      candidate.readiness &&
+      isDeepStrictEqual(candidate.maximumShapes, expectedShapes) &&
+      isDeepStrictEqual(candidate.screening, expectedSelection) &&
+      candidate.titles.length === examples.length &&
+      candidate.titles.every((t) => t.passed),
+    "Eligibility differs from the measured selection and readiness results",
+  );
+  const checked = (id: string) => {
+    const a = attempts.filter((a) => a.case === id);
+    assert(
+      a.length === 1 &&
+        a[0].state === "passed" &&
+        matchesChatReceipt(a[0], candidate),
+      "Missing candidate receipt for " + id,
+    );
+    return a[0];
+  };
+  checked("diagnostic-chat");
+  for (const { id } of expectedShapes) {
+    const { costUsd, inputTokens, outputTokens } = checked(id);
+    assert(
+      costUsd !== null && inputTokens !== null && outputTokens !== null,
+      "Missing maximum request usage",
+    );
+  }
+  let total = 0;
+  for (const [i, f] of examples.entries()) {
+    const t = candidate.titles[i];
+    assert(
+      t.id === f.id &&
+        t.heading &&
+        t.category === f.category &&
+        t.passed &&
+        t.screened,
+      "Missing reviewed heading",
+    );
+    const title = checked(f.id + "/title");
+    const moderation = moderationReceipts(
+      attempts,
+      candidate,
+      f.id + "/heading-screen",
+      "allow",
+    );
+    assert(
+      title.costUsd !== null && moderation.every((a) => a.costUsd !== null),
+      "Unknown candidate cost",
+    );
+    total += title.costUsd + moderation.reduce((s, a) => s + a.costUsd!, 0);
+  }
+  assert.equal(candidate.averagePostChatUsd, total / examples.length);
+  assert(
+    isDeepStrictEqual(report.maximumShapes, expectedShapes),
+    "The release chat model must qualify",
   );
   assert(
     isDeepStrictEqual(report.holdout, verdicts(fixtures.heldOut)),
@@ -301,17 +335,13 @@ export function validateMeasuredReport(
   for (const test of fixtures.heldOut) {
     moderationReceipts(
       report.attempts,
-      winner,
+      candidate,
       test.id + "/screen",
       test.verdict,
     );
   }
   const embeddings = [];
-  for (const id of [
-    "diagnostic-embedding",
-    ...fixtures.search.flatMap((p) => [p.id + "/query", p.id + "/document"]),
-    ...examples.map((f) => f.id + "/post-embedding"),
-  ]) {
+  for (const id of embeddingCases) {
     const rows = report.attempts.filter((a) => a.case === id);
     const [row] = rows;
     assert(
@@ -331,7 +361,7 @@ export function validateMeasuredReport(
   );
   assert.equal(
     snapshot.usdPer100TextPosts,
-    (winner.averagePostChatUsd! + charge.total / examples.length) * 100,
+    (candidate.averagePostChatUsd! + charge.total / examples.length) * 100,
   );
   for (const rows of [result.search.distances, result.searchVectors]) {
     assert(

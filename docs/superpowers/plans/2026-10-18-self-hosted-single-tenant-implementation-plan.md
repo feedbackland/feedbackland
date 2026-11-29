@@ -635,8 +635,7 @@ sets, manual evidence and the design-to-implementation ledger.
       off and independent positive controls. Exercise application responses,
       persisted state and logs under reflected provider failures.
 - [x] Map the 41 review rows to cumulative checks and operational obligations.
-- [ ] Record real default-model width/search/privacy checks, measured defaults
-      and prices, and real Connect behavior required by phase 6.
+- [ ] Qualify Gemini 4 Hydrogen (`google/gemini-4-hydrogen`) as the sole chat model. Record its served revision, moderation, headings, maximum requests, privacy and measured costs. Verify search width and cutoff with the configured embedding model, then record real Connect behavior.
 - [ ] Complete #10's integration merge after review, passing candidate
       evidence, P00 and release-owner authorization.
 

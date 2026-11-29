@@ -12,6 +12,7 @@ import {
   readProviderMetadata,
 } from "../../lib/llm/client";
 import { AiError, type Reason } from "../../lib/llm/errors";
+import { isGeminiHydrogen } from "../../lib/llm/chat-model";
 import { defaults } from "../../lib/llm/defaults";
 import {
   prepareChat,
@@ -390,13 +391,15 @@ async function wireChecks(mock: Mock) {
   assert(!("feedbackland_cache" in mock.last.body));
   assert.deepEqual(
     (mock.last.body.messages as { content: unknown }[])[0].content,
-    [
-      {
-        type: "text",
-        text: prompt.system,
-        cache_control: { type: "ephemeral" },
-      },
-    ],
+    isGeminiHydrogen(mock.last.body.model)
+      ? prompt.system
+      : [
+          {
+            type: "text",
+            text: prompt.system,
+            cache_control: { type: "ephemeral" },
+          },
+        ],
   );
   assert.equal(Number((await usage("ask-ai")).costUsd), 0.042);
   await saveConfiguration(account, await configuration(), {

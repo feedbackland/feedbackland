@@ -1,3 +1,4 @@
+import { isGeminiHydrogen } from "../../lib/llm/chat-model";
 import { setTimeout as pause } from "node:timers/promises";
 import {
   json,
@@ -24,7 +25,11 @@ export const answerAskAi: Handler = async ({ body, response }) => {
       : message.content.map((part) => part.text ?? "").join("");
   const question = textOf(messages.at(-1)!);
   const corpus = messages[1];
-  const records = corpus && Array.isArray(corpus.content) ? textOf(corpus) : "";
+  const records = corpus && messages.length > 2 ? textOf(corpus) : "";
+  const cacheShape = isGeminiHydrogen(body.model)
+    ? typeof corpus?.content === "string"
+    : Array.isArray(corpus?.content) &&
+      corpus.content[0]?.cache_control?.type === "ephemeral";
   let parsedRecords: { id: string; title: string; feedback: string }[] = [];
   if (records) {
     try {
@@ -39,8 +44,7 @@ export const answerAskAi: Handler = async ({ body, response }) => {
     zdr?: boolean;
   };
   if (
-    !Array.isArray(corpus?.content) ||
-    corpus.content[0]?.cache_control?.type !== "ephemeral" ||
+    !cacheShape ||
     body.feedbackland_cache !== undefined ||
     body.max_tokens !== 4096 ||
     expectedPolicy?.data_collection !== "deny" ||

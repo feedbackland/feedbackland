@@ -294,7 +294,7 @@ A moderation refusal leaves the submission in the editor. A provider outage allo
 | Environment setting | Default | Effect |
 | --- | --- | --- |
 | `OPENROUTER_API_KEY` | Unset | Credential for requests to OpenRouter. Keep it in your server environment. |
-| `OPENROUTER_MODEL` | `google/gemini-3.8-flash` | Chat model ID. |
+| `OPENROUTER_MODEL` | `google/gemini-4-hydrogen` | Chat model ID. |
 | `AI_SEARCH_MAX_DISTANCE` | `0.55` | Inclusive maximum cosine distance for semantic candidates, from 0 to 2. Smaller values narrow the results. |
 | `OPENROUTER_EMBEDDING_MODEL` | `openai/text-embedding-3-small` | The small and large OpenAI text-embedding-3 models have tokenizer profiles. `none` disables embedding calls. |
 | `OPENROUTER_PRIVACY` | `deny` | `deny` requests providers that decline data collection. `zdr` also requires zero data retention. `allow` permits collection. |

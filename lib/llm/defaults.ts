@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { geminiHydrogen } from "./chat-model";
 
 const model = z
   .string()
@@ -20,7 +21,7 @@ export const optionsSchema = z
   .strict();
 export type Options = Required<z.infer<typeof optionsSchema>>;
 export const defaults: Options = {
-  model: "google/gemini-3.8-flash",
+  model: geminiHydrogen,
   embeddingModel: "openai/text-embedding-3-small",
   privacy: "deny",
   vision: true,
