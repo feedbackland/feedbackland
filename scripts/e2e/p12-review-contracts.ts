@@ -18,6 +18,7 @@ import {
   activateStoredThread,
   readStoredThread,
   saveStoredThread,
+  saveFinishedThread,
   clearStoredThread,
 } from "../../components/app/ask-ai/storage";
 import { calibrationClient } from "../../lib/llm/client";
@@ -73,6 +74,41 @@ async function chatContracts() {
     saveStoredThread("first", asked);
     activateStoredThread("first");
     assert.deepEqual(readStoredThread("first"), asked);
+    const partial = {
+      id: "partial",
+      role: "assistant" as const,
+      parts: textPart("unfinished"),
+    };
+    const complete = {
+      id: "complete",
+      role: "assistant" as const,
+      parts: textPart("done"),
+    };
+    const messages = [...asked, partial];
+    const finish = {
+      message: partial,
+      messages,
+      isError: false,
+      isAbort: false,
+      isDisconnect: false,
+      finishReason: "stop" as const,
+    };
+    for (const interruption of [
+      { isAbort: true },
+      { isError: true },
+      { isDisconnect: true },
+      { finishReason: undefined },
+    ]) {
+      const incomplete = new Set<string>();
+      saveFinishedThread("first", incomplete, { ...finish, ...interruption });
+      assert.deepEqual(readStoredThread("first"), asked);
+      saveFinishedThread("first", incomplete, {
+        ...finish,
+        message: complete,
+        messages: [...messages, complete],
+      });
+      assert.deepEqual(readStoredThread("first"), [...asked, complete]);
+    }
     activateStoredThread("second");
     assert.deepEqual(readStoredThread("second"), []);
     assert.deepEqual(readStoredThread("first"), []);
@@ -300,6 +336,9 @@ function provider(
     remaining = 2,
     embeddingCost,
     stopAt,
+    cheaperCatalogueOnly,
+    byok,
+    exhaustedOnRefresh,
   }: {
     fence?: boolean | string;
     cap?: boolean;
@@ -309,6 +348,9 @@ function provider(
     remaining?: number;
     embeddingCost?: number;
     stopAt?: number;
+    cheaperCatalogueOnly?: boolean;
+    byok?: boolean;
+    exhaustedOnRefresh?: boolean;
   } = {},
 ) {
   const samples = [...fixtures.selection, ...fixtures.heldOut];
@@ -326,7 +368,8 @@ function provider(
       return Response.json({
         data: {
           ...sampleKey,
-          limit_remaining: remaining,
+          limit_remaining:
+            exhaustedOnRefresh && requests.length ? 0 : remaining,
           include_byok_in_limit: cap,
         },
       });
@@ -334,7 +377,12 @@ function provider(
       return Response.json({
         data: {
           id: defaults.embeddingModel,
-          endpoints: [{ pricing: embedPrice }],
+          endpoints: [
+            { pricing: embedPrice },
+            ...(cheaperCatalogueOnly
+              ? [{ pricing: { ...embedPrice, request: "0.1" } }]
+              : []),
+          ],
         },
       });
     if (url.search)
@@ -471,6 +519,7 @@ function provider(
       usage: {
         prompt_tokens: 22,
         completion_tokens: 12,
+        is_byok: byok,
         cost: body.model === expensive ? 0.0002 : 0.0001,
       },
     });
@@ -649,6 +698,17 @@ async function calibrationContracts() {
   );
   const noPriceFallback = await run({ missingEmbedFee: true });
   assert.match(noPriceFallback.result.error ?? "", /Embedding costs/);
+  const varyingRoutes = await run({ cheaperCatalogueOnly: true });
+  assert.match(varyingRoutes.result.error ?? "", /Embedding costs/);
+  const privateRoute = await run({ byok: true });
+  assert.match(privateRoute.result.error ?? "", /through BYOK/);
+  assert.equal(privateRoute.requests.length, 1);
+  const exhausted = await run({ exhaustedOnRefresh: true });
+  assert.match(exhausted.result.error ?? "", /remaining provider budget/);
+  assert.equal(
+    exhausted.requests.filter((url) => url.endsWith("/embeddings")).length,
+    1,
+  );
   const wrongVision = await run({ fence: qualified });
   assert.equal(
     (wrongVision.result.result as { chatModel: string }).chatModel,
@@ -789,6 +849,15 @@ async function calibrationContracts() {
       attempts: transcript.attempts.filter((a) => a.case !== "maximum/ask-ai"),
     },
     { result: { ...verified.result, chatModel: expensive } },
+    {
+      result: {
+        ...verified.result,
+        priceSnapshot: {
+          ...verified.result.priceSnapshot,
+          usdPer100TextPosts: 0,
+        },
+      },
+    },
     {
       result: {
         ...verified.result,

@@ -92,6 +92,17 @@ GitHub Actions uses a pinned Playwright runner that matches the lockfile, includ
 | A11  | `schema/pg15-pg18-dimensions-ddl-types`                                                                                                      | P13 release-date upstream PG support-policy check                                           |
 | A12  | P00 local isolation recorded in the [foundations evidence](2026-10-18-p01-foundations-evidence.md)                                           | P00 external record, P17 dated notice, exports, revocations and continuing ownership        |
 
+## Follow-up review of `b5f5b24e`
+
+| Findings | Regression evidence |
+| --- | --- |
+| 1, 2, 18. Catalogue prices, spending limits and database readiness | `p12-review-contracts` exercises absent fixed fees, inconsistent endpoint prices, request and candidate bounds, BYOK, exhausted balances and an unavailable database. The positive run executes the 768-dimensional cosine operator in the pinned pgvector image. |
+| 3. Shipped defaults and evidence identity | The Compose gate checks the running board's unlocked defaults. Measured mode verifies both approvals, the measurement and application commits, the built image, usage receipts, search distances and both query surfaces. The offline contracts reject altered reports, defaults and overrides. |
+| 4–6, 13, 14. Chat, sessions, deadlines and citations | `ask-ai-http` checks a mounted final allowance, visible Stop, interrupted-answer reload and session-bound history. The storage contracts exercise abort, disconnect, incomplete finish and subsequent saves. Socket tests bound time to visible text. Copy tests cover repeated, distinct and removed sources. |
+| 7–9. Production moderation, model readiness and largest requests | Calibration tests price both retry attempts and reject incomplete cost evidence. A cheaper model fails its vision diagnostic before the winner receives any held-out cases. V23 inspects all four serialized shapes, including streamed Ask AI with a full question and history. |
+| 10–12, 16. Persistence and browser behavior | Publication tests examine the disposable tables before cleanup, including original content, revisions and row counts after refusal. Worker tests inspect real failure rows in the Insights database. Both search screens match the submitted browser query, response mode and rendered status. Keyless Insights checks its explanation, Connect action and generation controls. |
+| 15, 17. CI output and setup diagnostics | The runner tests isolate a single run from an adjacent private report, exercise failure artifacts, and reject extra report files. A stalled authentication body leaves the setup status observer immediately available. |
+
 ## Authenticated OpenRouter measurement
 
 Use a new inference key on a funded fixture-only account with no BYOK routes. Require a finite, non-resetting USD spend cap that includes BYOK and is at or below the approved budget. Choose the maximum requests and candidates before starting. Keep the key in the launching shell through the operator's secret manager. The command uses the committed synthetic inputs and checkpoints its dated report under ignored `artifacts/self-hosting/live-ai/`. Keep raw headings and vectors in that private report. Record reviewed aggregates and outcome references in the release evidence.

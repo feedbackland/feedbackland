@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { UI_MESSAGE_STREAM_HEADERS } from "ai";
 import { request as httpRequest } from "node:http";
 import type { Page } from "playwright";
 import { failureText } from "./ask-ai-provider";
@@ -477,7 +478,7 @@ async function lifecycle(
     route.fulfill({
       status: 200,
       contentType: "text/event-stream",
-      headers: { "x-vercel-ai-ui-message-stream": "v1" },
+      headers: UI_MESSAGE_STREAM_HEADERS,
       body:
         [
           { type: "start", messageId: "partial-fixture" },

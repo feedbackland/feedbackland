@@ -7,6 +7,7 @@ import { calibrationWidth, searchCutoff } from "./ai-calibration-search";
 import { releaseFixtures, sha256 } from "./ai-release-fixtures";
 import { releaseRequestShapes } from "./ai-release-shapes";
 import {
+  estimateEmbeddingCost,
   matchesChatReceipt,
   releaseManifest,
   reviewReceipt,
@@ -91,6 +92,11 @@ const evidence = z.object({
     priceSnapshot: z.object({
       date: z.iso.datetime(),
       usdPer100TextPosts: money,
+      embeddingSource: z.enum([
+        "provider-reported",
+        "reported-and-listed-token-prices",
+      ]),
+      embeddingPrices: z.object({ prompt: money, request: money }).optional(),
     }),
     search: z.object({
       searchMaxDistance: z.number().min(0).max(2),
@@ -275,22 +281,33 @@ export function validateMeasuredReport(
       "Held-out evidence must use only the selected model",
     );
   }
+  const embeddings = [];
   for (const id of [
     "diagnostic-embedding",
     ...fixtures.search.flatMap((p) => [p.id + "/query", p.id + "/document"]),
     ...examples.map((f) => f.id + "/post-embedding"),
   ]) {
+    const rows = report.attempts.filter((a) => a.case === id);
+    const [row] = rows;
     assert(
-      report.attempts.some(
-        (a) =>
-          a.case === id &&
-          a.state === "passed" &&
-          a.requestedModel === result.embeddingModel &&
-          a.servedModel === result.embeddingModel,
-      ),
+      rows.length === 1 &&
+        row.state === "passed" &&
+        row.requestedModel === result.embeddingModel &&
+        row.servedModel === result.embeddingModel,
       "Missing embedding receipt for " + id,
     );
+    if (id.endsWith("/post-embedding")) embeddings.push(row);
   }
+  const snapshot = result.priceSnapshot;
+  const charge = estimateEmbeddingCost(embeddings, snapshot.embeddingPrices);
+  assert(
+    charge && charge.source === snapshot.embeddingSource,
+    "Unverified embedding price snapshot",
+  );
+  assert.equal(
+    snapshot.usdPer100TextPosts,
+    (winner.averagePostChatUsd! + charge.total / examples.length) * 100,
+  );
   for (const rows of [result.search.distances, result.searchVectors]) {
     assert(
       isDeepStrictEqual(

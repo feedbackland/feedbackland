@@ -1,4 +1,4 @@
-import type { UIMessage } from "ai";
+import type { ChatOnFinishCallback, UIMessage } from "ai";
 
 const legacyKey = "feedbackland-ask-ai:board";
 const key = "feedbackland-ask-ai:session";
@@ -48,6 +48,32 @@ export function saveStoredThread(sessionId: string, messages: UIMessage[]) {
   } catch {
     // Privacy settings and storage quotas can make persistence unavailable.
   }
+}
+
+export function saveFinishedThread(
+  sessionId: string,
+  incomplete: Set<string>,
+  {
+    message,
+    messages,
+    isError,
+    isAbort,
+    isDisconnect,
+    finishReason,
+  }: Parameters<ChatOnFinishCallback<UIMessage>>[0],
+) {
+  if (
+    isError ||
+    isAbort ||
+    isDisconnect ||
+    (finishReason !== "stop" && finishReason !== "length")
+  )
+    incomplete.add(message.id);
+  else incomplete.delete(message.id);
+  saveStoredThread(
+    sessionId,
+    messages.filter((m) => !incomplete.has(m.id)),
+  );
 }
 
 export function clearStoredThread(sessionId: string) {

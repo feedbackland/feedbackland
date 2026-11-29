@@ -108,7 +108,6 @@ export async function claimSetup(base: string, code: string) {
     try {
       await submitSetup(page, base, code);
     } catch (error) {
-      // A navigation can leave a body unread indefinitely. Use only completed observations.
       // Read session diagnostics through the context's cookie jar. The page
       // may still be navigating, and a diagnostic must preserve the failure.
       const current = await page.request

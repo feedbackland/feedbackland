@@ -143,6 +143,7 @@ export async function publicationErrors(
           })),
         )),
       ];
+      await assertPrivateState(sql);
       for (const [i, response] of responses.entries()) {
         assert(
           ![privateMarker, ...reflectionMarkers].some((marker) =>
@@ -228,7 +229,6 @@ export async function publicationErrors(
       Boolean,
       25_000,
     );
-    await assertPrivateState(sql);
     const summary = await logs();
     for (const [name] of cases)
       assert.equal(

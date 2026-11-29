@@ -118,7 +118,7 @@ async function searchCalibration(path?: string, approvalPath?: string) {
     Array.from({ length: calibrationWidth }, (_, i) => Number(i === n));
   return {
     measured: undefined,
-    cutoff: 0.5,
+    cutoff: defaults.searchMaxDistance,
     pairs: fixtures.search.map((p) => ({
       ...p,
       queryVector: axis(0),
@@ -392,11 +392,6 @@ async function runCompose(
         ? "      OPENROUTER_API_KEY: " +
           firstKey +
           "\n" +
-          (calibration.measured
-            ? ""
-            : "      AI_SEARCH_MAX_DISTANCE: " +
-              JSON.stringify(String(calibration.cutoff)) +
-              "\n") +
           "      NODE_EXTRA_CA_CERTS: /certs/provider.crt\n    volumes:\n" +
           bind(join(directory, "provider.crt"), "/certs/provider.crt") +
           "  mock:\n    image: " +
@@ -479,17 +474,21 @@ async function runCompose(
             ),
           );
           assert.equal(built.sourceCommit, calibration.measured.appliedCommit);
-          const status = await procedure<{
-            options: typeof defaults;
-            dimensions: number;
-            locked: string[];
-          }>(page, endpoint.base, "getAiStatus");
-          verifyAppliedDefaults(
-            status,
-            calibration.measured,
-            calibration.cutoff,
-          );
         }
+        const status = await procedure<{
+          options: typeof defaults;
+          dimensions: number;
+          locked: string[];
+        }>(page, endpoint.base, "getAiStatus");
+        verifyAppliedDefaults(
+          status,
+          calibration.measured ?? {
+            chatModel: defaults.model,
+            embeddingModel: defaults.embeddingModel,
+            width: calibrationWidth,
+          },
+          calibration.cutoff,
+        );
         const reports = async () =>
           (await compose("logs", "app"))
             .split(/\r?\n/)

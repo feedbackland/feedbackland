@@ -196,7 +196,9 @@ export function releaseManifest(fixtures: Fixtures) {
         titlePrompt,
         titleReview,
         rewritePrompt,
-        connectionChat.system,
+        JSON.stringify(connectionChat),
+        connectionText,
+        JSON.stringify(outputTokens),
         ...releaseRequestShapes().map(({ input }) =>
           sha256(JSON.stringify(input)),
         ),

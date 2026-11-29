@@ -23,7 +23,7 @@ import {
   activateStoredThread,
   clearStoredThread,
   readStoredThread,
-  saveStoredThread,
+  saveFinishedThread,
 } from "@/components/app/ask-ai/storage";
 
 import { useAiAdmin, AiNextAction } from "@/components/app/ai-settings/status";
@@ -127,27 +127,8 @@ function AskAiSession({
   const runtime = useChatRuntime({
     transport,
     messages: restoredMessages,
-    onFinish: ({
-      message,
-      messages,
-      isError,
-      isAbort,
-      isDisconnect,
-      finishReason,
-    }) => {
-      if (!active.current) return;
-      if (
-        isError ||
-        isAbort ||
-        isDisconnect ||
-        !["stop", "length"].includes(finishReason ?? "")
-      )
-        incomplete.add(message.id);
-      else incomplete.delete(message.id);
-      saveStoredThread(
-        sessionId,
-        messages.filter((m) => !incomplete.has(m.id)),
-      );
+    onFinish: (finish) => {
+      if (active.current) saveFinishedThread(sessionId, incomplete, finish);
     },
   });
   useEffect(() => {

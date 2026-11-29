@@ -323,11 +323,7 @@ async function rejectionCases(mock: Mock) {
       else await insightAnswer(request);
     };
     const run = await startInsightsRun(admin);
-    const failed = await ended(run.id, "provider-error");
-    assert(
-      !JSON.stringify(failed).includes("P07_PRIVATE_"),
-      "Provider marker in persisted worker report",
-    );
+    await ended(run.id, "provider-error");
     const sinks = await sql<{ clean: boolean }>`select not exists (
       select 1 from (
         select to_jsonb(u)::text as contents from llm_usage u union all
