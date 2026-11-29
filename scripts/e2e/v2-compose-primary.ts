@@ -475,13 +475,16 @@ async function runCompose(
           );
           assert.equal(built.sourceCommit, calibration.measured.appliedCommit);
         }
-        const status = await procedure<{
-          options: typeof defaults;
-          dimensions: number;
-          locked: string[];
-        }>(page, endpoint.base, "getAiStatus");
+        const status = await page.request.get(
+          endpoint.base + "/api/trpc/getAiStatus",
+        );
+        assert.equal(
+          status.status(),
+          200,
+          "Read shipped defaults as the board administrator",
+        );
         verifyAppliedDefaults(
-          status,
+          (await status.json()).result.data.json,
           calibration.measured ?? {
             chatModel: defaults.model,
             embeddingModel: defaults.embeddingModel,
