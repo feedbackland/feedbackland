@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer, request } from "node:http";
+import { boardHttpRelay } from "./board-http-relay";
 import { once } from "node:events";
 import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -232,28 +232,7 @@ function lanRelay(port: number) {
     lan,
     "A private IPv4 interface is required for the HTTP LAN browser leg",
   );
-  const server = createServer((incoming, response) => {
-    const forwarded = request(
-      {
-        hostname: "127.0.0.1",
-        port,
-        method: incoming.method,
-        path: incoming.url,
-        headers: incoming.headers,
-      },
-      (upstream) => {
-        response.writeHead(upstream.statusCode ?? 502, upstream.headers);
-        upstream.pipe(response);
-      },
-    );
-    forwarded.on("error", () => {
-      if (!response.headersSent) response.writeHead(502);
-      response.end();
-    });
-    incoming.on("aborted", () => forwarded.destroy());
-    response.on("close", () => forwarded.destroy());
-    incoming.pipe(forwarded);
-  });
+  const server = boardHttpRelay(port);
   server.listen(0, lan);
   return { server, lan };
 }
