@@ -136,6 +136,8 @@ The tested merge of P11 `7a5dda72` and P12 `9ede38d8` was `898d8d13`. Its Git tr
 
 At 14:57 UTC OpenRouter authenticated the supplied inference key and listed both the requested Hydrogen revision `google/gemini-4-hydrogen-20261112` and the search embedding model. The P12 preflight at `9ede38d8` allowed one chat model, 366 requests and USD 2.00 total. The provider reported no lifetime spending cap on the key. The runner stopped before the first inference request. Its private report records **0 paid requests and USD 0.00 spent**, SHA-256 `9701a1b8722e8b13794060137f0a15b333dc18754687c35155c3ec980828c642`.
 
+The next hosted run reproduced the intermittent Ask AI Send timeout. On a disposable board, search backfill consumed the last ordinary call while the browser was idle. The shared counter went from 3,999 to 4,000 in four seconds, backfill went from three calls to four, and Ask AI stayed at eleven. The test now keeps its synthetic citation and 310 text-only corpus posts outside the embedding queue and waits for earlier writes to finish indexing. It still requires a real browser submission, a visible Stop control while paused, the streamed answer and refusal of the next request. [Failing CI run](https://github.com/feedbackland/feedbackland/actions/runs/46446797817)
+
 ## Live Connect and operator record
 
 Record a UTC date, exact artifact and browser versions, the expected versus observed result, and a sanitized evidence reference for each case. Use a disposable domain, instance and provider keys. Public redirect attribution exposes the callback board address, so use a domain approved for listing. Keep callback codes, full key identifiers, screenshots of account details and customer data private.

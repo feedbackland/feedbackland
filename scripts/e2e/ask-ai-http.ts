@@ -114,9 +114,10 @@ export async function askAiHttp(
   assert.equal(await oversizedStatus(false), 413);
   assert.equal(await usage(), "0/0/0");
 
-  const seeded = await sql(
-    "insert into feedback(title,description,\"plainText\",\"moderationState\") values ('P12 cited result','A cited source','A cited source','disabled') returning id",
-  );
+  const seeded = await sql(`insert into feedback
+    (title,description,"plainText","moderationState","embeddingSkipped")
+    values ('P12 cited result','A cited source','A cited source','disabled',true)
+    returning id`);
   assert.match(seeded, /^[0-9a-f-]{36}$/);
   await page.goto(origin + "/admin/ask-ai");
   const input = page.getByPlaceholder("Ask about your feedback\u2026");
@@ -173,10 +174,16 @@ export async function askAiHttp(
 
   // Overload both the corpus and conversation. Only the newest complete records
   // and the allowed message/byte budgets may reach the provider.
-  await sql(`insert into feedback(title,description,"plainText","createdAt","moderationState")
-    select 'P12 corpus fixture '||n, repeat('界',500), repeat('界',500), now()-n*interval '1 millisecond', 'disabled'
-    from generate_series(1,310) n`);
+  // Ask AI reads the text directly. Enqueuing this corpus for search indexing
+  // would let the background worker consume the final ordinary call under test.
+  const corpusRows = await sql(`with inserted as (
+      insert into feedback(title,description,"plainText","createdAt","moderationState","embeddingSkipped")
+      select 'P12 corpus fixture '||n, repeat('界',500), repeat('界',500),
+        now()-n*interval '1 millisecond', 'disabled', true
+      from generate_series(1,310) n returning "embeddingSkipped"
+    ) select count(*) filter (where "embeddingSkipped") from inserted`);
   try {
+    assert.equal(corpusRows, "310", "Ask AI corpus must stay out of backfill");
     const turn = (role: string, text: string) => ({
       role,
       parts: [{ type: "text", text }],
@@ -345,6 +352,17 @@ async function lifecycle(
   );
   assert.equal(await accounts(), "11/8");
 
+  // The preceding browser journey also created real posts. Let its embeddings
+  // settle before setting the board-wide counter one call below the cutoff.
+  await eventually(
+    () =>
+      sql(`select not exists (
+        select 1 from feedback where embedding is null and not "embeddingSkipped"
+      ) and not exists (
+        select 1 from comment where embedding is null and not "embeddingSkipped"
+      )`),
+    (drained) => drained === "t",
+  );
   const fixedDay = await sql(
     "select 'ai:instance:day:'||to_char(clock_timestamp() at time zone 'UTC','YYYY-MM-DD')",
   );
@@ -354,13 +372,18 @@ async function lifecycle(
   );
   assert.match(original, /^\d+$/);
   try {
-    await sql("update rate_limit set count=3999 where key='" + fixedDay + "'");
+    assert.equal(
+      await sql(
+        `update rate_limit set count=3999 where key='${fixedDay}' returning count`,
+      ),
+      "3999",
+    );
     await page.goto(origin + "/admin/ask-ai");
     await page
       .getByPlaceholder("Ask about your feedback…")
       .fill("P12 lifecycle last");
-    await page.getByRole("button", { name: "Send", exact: true }).click();
     try {
+      await page.getByRole("button", { name: "Send", exact: true }).click();
       await log("entered last");
       await page
         .getByText(/^Paused until /)
