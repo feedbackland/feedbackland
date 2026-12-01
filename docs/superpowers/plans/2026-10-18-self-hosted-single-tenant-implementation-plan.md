@@ -127,8 +127,9 @@ writing this plan.
       least thirty calendar days after notice, and private export handling.
       The release owner deferred the signup freeze on December 1, 2026.
       [Hosted signup decision](../../../deploy/retirement/RECORD.md#before-the-first-release-merge-to-main)
-- [ ] Move hosted-era `.env` credentials out of the implementation checkout
-      into operator-controlled storage; inspect other dotenv variants privately.
+- [x] Move hosted-era `.env` credentials out of the implementation checkout
+      into operator-controlled storage and inspect other dotenv variants privately.
+      Recovery was verified byte for byte on December 1, 2026. [Custody record](../../../deploy/retirement/RECORD.md#before-the-first-release-merge-to-main)
       No build or local Compose boot may inherit the hosted DATABASE_URL.
 - [ ] Record ownership/evidence without copying credentials or exports into git.
 
