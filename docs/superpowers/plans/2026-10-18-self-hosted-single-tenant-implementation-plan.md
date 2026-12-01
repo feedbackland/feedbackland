@@ -120,8 +120,9 @@ writing this plan.
 - [x] Record npm account email and two-factor authentication. The release
       owner confirmed both account settings on December 1, 2026.
       [Owner record](../../../deploy/retirement/RECORD.md#before-the-first-release-merge-to-main)
-- [ ] Record domain auto-renew, payment, backup contact, annual parking check
-      and succession responsibilities.
+- [x] Record domain auto-renew, payment, backup contact, annual parking check
+      and succession responsibilities. The release owner confirmed these on
+      December 1, 2026. [Continuity record](../../../deploy/retirement/RECORD.md#before-the-first-release-merge-to-main)
 - [ ] Record signup freeze, notice date, precise shutdown/export dates at
       least thirty calendar days after notice, and private export handling.
 - [ ] Move hosted-era `.env` credentials out of the implementation checkout
