@@ -114,8 +114,9 @@ writing this plan.
       databases. Operator credential files remain privately protected. This local
       step permits feature-branch implementation. The external checklist below
       is a gate for merging to main. [P01 isolation evidence](../reviews/2026-10-18-p01-foundations-evidence.md#p00-boundary)
-- [ ] Record hosted integration disconnection while retaining the serving
-      deployment; a branch push must no longer create a Vercel status.
+- [x] Record hosted integration disconnection while retaining the serving
+      deployment. The December 1 integration push started GitHub Actions and
+      produced no Vercel status or deployment. [Operator evidence](../../../deploy/retirement/RECORD.md#before-the-first-release-merge-to-main)
 - [ ] Record npm account email/2FA remediation and domain auto-renew, payment,
       backup contact, annual parking check and succession responsibilities.
 - [ ] Record signup freeze, notice date, precise shutdown/export dates at
