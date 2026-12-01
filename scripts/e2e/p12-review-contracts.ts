@@ -1,7 +1,10 @@
 import { releaseRequestShapes } from "../ai-release-shapes";
 import { shapeStream } from "./v23-model-shapes";
 import { validateMeasuredReport } from "../ai-calibration-evidence";
-import { verifyAppliedDefaults } from "./v2-compose-primary";
+import {
+  syntheticSearchPairs,
+  verifyAppliedDefaults,
+} from "./v2-compose-primary";
 import { verifyReviewPacket } from "./p12-review-packet";
 import assert from "node:assert/strict";
 import { DefaultChatTransport } from "ai";
@@ -370,11 +373,11 @@ function provider(
   const samples = [...fixtures.selection, ...fixtures.heldOut];
   const requests: string[] = [];
   const embeddingInputs: string[] = [];
-  const unrelatedDocuments = new Set(
-    fixtures.search
-      .filter((pair) => pair.expected === "unrelated")
-      .map((pair) => postEmbeddingText(pair.title, pair.post)),
-  );
+  const searchVectors = new Map<string, number[]>();
+  for (const pair of syntheticSearchPairs(fixtures.search)) {
+    searchVectors.set(pair.query, pair.queryVector);
+    searchVectors.set(postEmbeddingText(pair.title, pair.post), pair.document);
+  }
   const shapes = releaseRequestShapes();
   const retried = new Set<string>();
   const embedPrice = {
@@ -458,16 +461,15 @@ function provider(
       assert.equal(body.input.length, 1);
       assert.equal(body.dimensions, 768);
       embeddingInputs.push(body.input[0]);
-      const unrelated = unrelatedDocuments.has(body.input[0]);
       return Response.json({
         model: defaults.embeddingModel,
         usage: { prompt_tokens: 12, total_tokens: 12, cost: embeddingCost },
         data: [
           {
             index: 0,
-            embedding: Array.from({ length: 768 }, (_, i) =>
-              i === (unrelated ? 1 : 0) ? 1 : 0,
-            ),
+            embedding:
+              searchVectors.get(body.input[0]) ??
+              Array.from({ length: 768 }, (_, i) => Number(i === 0)),
           },
         ],
       });
@@ -629,7 +631,9 @@ async function calibrationContracts() {
         pairs.map((p) => ({
           id: p.id,
           expected: p.expected,
-          distance: p.query[0] === p.document[0] ? 0 : 1,
+          distance: p.query.every((value, i) => value === p.document[i])
+            ? 0
+            : 1,
         })),
       ...execution,
       checkpoint: async (state) => {
@@ -678,8 +682,21 @@ async function calibrationContracts() {
   type Snapshot = { usdPer100TextPosts: number; embeddingSource: string };
   const evidence = measured.result.result as {
     search: Search;
+    searchVectors: { query: number[]; document: number[] }[];
     priceSnapshot: Snapshot;
   };
+  const axes = evidence.searchVectors.map((row) => row.query.indexOf(1));
+  assert.deepEqual(
+    axes,
+    fixtures.search.map((_, i) => i),
+  );
+  for (const [i, row] of evidence.searchVectors.entries()) {
+    const expectedAxis =
+      fixtures.search[i].expected === "related" ? i : (i + 1) % axes.length;
+    assert.equal(row.document.indexOf(1), expectedAxis);
+    assert.equal(row.document.filter((value) => value !== 0).length, 1);
+    assert.equal(row.query.filter((value) => value !== 0).length, 1);
+  }
   assert.equal(evidence.search.searchMaxDistance, 0.5);
   assert.equal(evidence.search.currentIsMeasuredMidpoint, false);
   assert.equal(evidence.search.currentSeparates, true);
