@@ -125,6 +125,8 @@ writing this plan.
       December 1, 2026. [Continuity record](../../../deploy/retirement/RECORD.md#before-the-first-release-merge-to-main)
 - [ ] Record signup freeze, notice date, precise shutdown/export dates at
       least thirty calendar days after notice, and private export handling.
+      The release owner deferred the signup freeze on December 1, 2026.
+      [Hosted signup decision](../../../deploy/retirement/RECORD.md#before-the-first-release-merge-to-main)
 - [ ] Move hosted-era `.env` credentials out of the implementation checkout
       into operator-controlled storage; inspect other dotenv variants privately.
       No build or local Compose boot may inherit the hosted DATABASE_URL.
