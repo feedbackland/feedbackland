@@ -1,0 +1,1064 @@
+import { releaseRequestShapes } from "../ai-release-shapes";
+import { shapeStream } from "./v23-model-shapes";
+import { validateMeasuredReport } from "../ai-calibration-evidence";
+import { verifyAppliedDefaults } from "./v2-compose-primary";
+import assert from "node:assert/strict";
+import { DefaultChatTransport } from "ai";
+import {
+  askAiErrorCopy,
+  askAiQuestionTooLong,
+  askAiTextTurns,
+  extractCitedPostIds,
+  rewriteCitationsForCopy,
+} from "../../lib/ask-ai";
+import { prepareAskAiQuery, askAiFailure } from "../../lib/llm/ask-ai";
+import { DomainError } from "../../lib/domain-error";
+import { prepareChat } from "../../lib/llm/input-budgets";
+import {
+  activateStoredThread,
+  readStoredThread,
+  saveStoredThread,
+  saveFinishedThread,
+  clearStoredThread,
+} from "../../components/app/ask-ai/storage";
+import { calibrationClient } from "../../lib/llm/client";
+import { connectionChat } from "../../lib/ai-request-limits";
+import { defaults } from "../../lib/llm/defaults";
+import { validateConnectionReply } from "../../lib/llm/connection-check";
+import {
+  assertIndependentFamilies,
+  releaseFixtures,
+  sha256,
+  type ModerationFixture,
+} from "../ai-release-fixtures";
+import {
+  estimateEmbeddingCost,
+  measureRelease,
+  releaseManifest,
+} from "../measure-ai";
+import {
+  measureSearchDistances,
+  searchCutoff,
+  verifyCalibrationDatabase,
+} from "../ai-calibration-search";
+import { outboundDestinations } from "./fixtures/network-attempts.mjs";
+import { cleanupNetworkFixture } from "./v16-egress";
+
+const caseOptions = { ...defaults, model: "fixture/qualified" };
+const harmless = "A routine board question";
+const first = "efc8007b-0df1-45bb-87c6-c615bc91e324";
+const other = "e35be329-4480-4537-bf6e-b277594fc437";
+const textPart = (text: string) => [{ type: "text" as const, text }];
+const asked = [
+  { id: "question", role: "user" as const, parts: textPart(harmless) },
+];
+
+async function chatContracts() {
+  const values = new Map<string, string>();
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      sessionStorage: {
+        setItem: (key: string, value: string) => values.set(key, value),
+        getItem: (key: string) => values.get(key) ?? null,
+        removeItem: (key: string) => values.delete(key),
+      },
+    },
+  });
+  try {
+    values.set("feedbackland-ask-ai:board", JSON.stringify(asked));
+    activateStoredThread("first");
+    assert(!values.has("feedbackland-ask-ai:board"));
+    saveStoredThread("first", asked);
+    activateStoredThread("first");
+    assert.deepEqual(readStoredThread("first"), asked);
+    const partial = {
+      id: "partial",
+      role: "assistant" as const,
+      parts: textPart("unfinished"),
+    };
+    const complete = {
+      id: "complete",
+      role: "assistant" as const,
+      parts: textPart("done"),
+    };
+    const messages = [...asked, partial];
+    const finish = {
+      message: partial,
+      messages,
+      isError: false,
+      isAbort: false,
+      isDisconnect: false,
+      finishReason: "stop" as const,
+    };
+    for (const interruption of [
+      { isAbort: true },
+      { isError: true },
+      { isDisconnect: true },
+      { finishReason: undefined },
+    ]) {
+      const incomplete = new Set<string>();
+      saveFinishedThread("first", incomplete, { ...finish, ...interruption });
+      assert.deepEqual(readStoredThread("first"), asked);
+      saveFinishedThread("first", incomplete, {
+        ...finish,
+        message: complete,
+        messages: [...messages, complete],
+      });
+      assert.deepEqual(readStoredThread("first"), [...asked, complete]);
+    }
+    activateStoredThread("second");
+    assert.deepEqual(readStoredThread("second"), []);
+    assert.deepEqual(readStoredThread("first"), []);
+    saveStoredThread("first", asked);
+    assert.equal(values.size, 0);
+    saveStoredThread("second", asked);
+    clearStoredThread("first");
+    assert.deepEqual(readStoredThread("second"), asked);
+    clearStoredThread("second");
+    saveStoredThread("second", asked);
+    assert.equal(values.size, 0);
+    Object.defineProperty(window, "sessionStorage", {
+      get() {
+        throw new Error("Disabled in this browser");
+      },
+    });
+    activateStoredThread("blocked");
+    assert.deepEqual(readStoredThread("blocked"), []);
+    saveStoredThread("blocked", asked);
+    clearStoredThread("blocked");
+  } finally {
+    if (prior) Object.defineProperty(globalThis, "window", prior);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+
+  const record = JSON.stringify({
+    id: first,
+    title: "T".repeat(300),
+    feedback: "界".repeat(400),
+  });
+  const input = {
+    system: "System",
+    text: harmless,
+    items: Array(300).fill(record),
+  };
+  const withRoom = prepareChat("ask-ai", input);
+  const withoutRoom = prepareChat("ask-ai", {
+    ...input,
+    text: "x".repeat(4000),
+    history: Array.from({ length: 4 }, () => ({
+      role: "user" as const,
+      content: "y".repeat(4000),
+    })),
+  });
+  const packed = withoutRoom.messages[0].content.split("\n");
+  assert(withoutRoom.included < 300);
+  assert.equal(withoutRoom.included, packed.length);
+  assert.equal(packed[0], record);
+  assert(packed.every((line) => JSON.parse(line).feedback.length === 400));
+  assert.equal(withRoom.messages[0].content, withoutRoom.messages[0].content);
+
+  let wireBytes = 0;
+  const transport = new DefaultChatTransport({
+    prepareSendMessagesRequest: ({ messages }) => ({
+      body: { messages: askAiTextTurns(messages) },
+    }),
+    fetch: async (_resource, init) => {
+      const body = String(init?.body);
+      wireBytes = Buffer.byteLength(body);
+      const turns = JSON.parse(body).messages as typeof asked;
+      assert.equal(turns.at(-1)?.parts[0].text, harmless);
+      assert.equal(turns.length, 5);
+      assert(
+        turns
+          .slice(0, -1)
+          .every((turn) => Buffer.byteLength(turn.parts[0].text) === 4000),
+      );
+      return new Response("Fixture stops before the stream", { status: 400 });
+    },
+  });
+  await assert.rejects(
+    transport.sendMessages({
+      trigger: "submit-message",
+      chatId: "fixture",
+      abortSignal: undefined,
+      messageId: undefined,
+      messages: [
+        ...Array.from({ length: 85 }, (_, i) => ({
+          id: String(i),
+          role: i % 2 ? ("assistant" as const) : ("user" as const),
+          parts: textPart("x".repeat(15000)),
+        })),
+        ...asked,
+      ],
+    }),
+    /Fixture stops/,
+  );
+  assert(wireBytes > 15000 && wireBytes < 18000);
+  assert(!askAiQuestionTooLong("🧪".repeat(1000)));
+  assert(askAiQuestionTooLong("🧪".repeat(1001)));
+  assert.throws(
+    () => askAiTextTurns([{ ...asked[0], parts: textPart("🧪".repeat(1001)) }]),
+    /INVALID_CHAT_INPUT/,
+  );
+
+  const answer =
+    "First [1](post:" + first + "). Other [2](post:" + other + ").";
+  assert.deepEqual(extractCitedPostIds(answer, [first]), [first]);
+  const copy = rewriteCitationsForCopy(
+    answer,
+    "https://board.example.invalid",
+    [first],
+  );
+  assert(copy.includes("/" + first) && !copy.includes(other));
+  const url = "https://board.example.invalid";
+  const multiple = rewriteCitationsForCopy(
+    answer + " Again (post:" + first + ")",
+    url,
+    [other, first],
+  );
+  assert.equal(
+    multiple,
+    "First [1](" +
+      url +
+      "/" +
+      first +
+      "). Other [2](" +
+      url +
+      "/" +
+      other +
+      "). Again [1](" +
+      url +
+      "/" +
+      first +
+      ")",
+  );
+  assert.equal(
+    rewriteCitationsForCopy(answer, url, [other]),
+    "First . Other [1](" + url + "/" + other + ").",
+  );
+  assert.match(
+    askAiErrorCopy(
+      '{"error":"AI_PAUSED","resetsAt":"2030-01-01T00:00:00.000Z"}',
+    ).text,
+    /^Paused until /,
+  );
+  assert.equal(
+    askAiErrorCopy('{"error":"AI_BUSY"}').text,
+    "Ask AI is busy. Try again shortly.",
+  );
+  assert(
+    !JSON.stringify(
+      askAiErrorCopy('{"error":"synthetic provider diagnostics"}'),
+    ).includes("synthetic provider"),
+  );
+
+  const elapsed = AbortSignal.abort(
+    new DOMException("Fixture deadline", "TimeoutError"),
+  );
+  const live = new AbortController();
+  const cancelled = new DomainError(
+    "CLIENT_CLOSED_REQUEST",
+    "REQUEST_CANCELLED",
+  );
+  const stopped = () => Promise.reject(cancelled);
+  const error = await prepareAskAiQuery(elapsed, live.signal, stopped).catch(
+    (cause) => cause,
+  );
+  const mapped = askAiFailure(error);
+  assert.equal(mapped.status, 503);
+  assert.equal(mapped.headers.get("retry-after"), "1");
+  live.abort();
+  await assert.rejects(
+    prepareAskAiQuery(elapsed, live.signal, stopped),
+    (error) => error === cancelled,
+  );
+
+  const caller = (delta: string, finish: string) =>
+    calibrationClient("private-fixture", async () => {
+      const frame = (content: unknown, reason: string | null) => ({
+        id: "fixture-stream",
+        model: caseOptions.model,
+        created: 1,
+        choices: [{ index: 0, delta: content, finish_reason: reason }],
+      });
+      return new Response(
+        [
+          "data: " + JSON.stringify(frame({ content: delta }, null)),
+          "data: " + JSON.stringify(frame({}, finish)),
+          "data: [DONE]",
+        ].join("\n\n") + "\n\n",
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    });
+  assert.equal(
+    (await caller(" \t", "stop").chat("ask-ai", input, caseOptions)).failure
+      ?.reason,
+    "invalid-response",
+  );
+  assert.equal(
+    (await caller(harmless, "length").chat("ask-ai", input, caseOptions)).value
+      ?.truncated,
+    true,
+  );
+  return {
+    scopedStorage: true,
+    corpusRows: packed.length,
+    wireBytes,
+    verifiedSources: true,
+    mappedErrors: true,
+  };
+}
+
+const qualified = "google/gemini-4-hydrogen";
+const otherChat = "fixture/unselected";
+const datedHydrogen = qualified + "-20261112";
+const sampleKey = {
+  limit: 2,
+  limit_remaining: 2,
+  limit_reset: null,
+  is_free_tier: false,
+  include_byok_in_limit: true,
+};
+function provider(
+  fixtures: Awaited<ReturnType<typeof releaseFixtures>>,
+  {
+    fence = false,
+    cap = true,
+    missingChatFee = false,
+    missingEmbedFee = false,
+    retry,
+    remaining = 2,
+    embeddingCost,
+    stopAt,
+    cheaperCatalogueOnly,
+    byok,
+    exhaustedOnRefresh,
+    listing,
+    servedChat,
+    missingEmbeddingModel,
+  }: {
+    fence?: boolean | string;
+    cap?: boolean;
+    missingChatFee?: boolean;
+    missingEmbedFee?: boolean;
+    retry?: "context-length" | "provider-input" | "unpriced";
+    remaining?: number;
+    embeddingCost?: number;
+    stopAt?: number;
+    cheaperCatalogueOnly?: boolean;
+    byok?: boolean;
+    exhaustedOnRefresh?: boolean;
+    listing?:
+      | "missing"
+      | "duplicate"
+      | "text-only"
+      | "wrong-version"
+      | "short-context"
+      | "missing-version"
+      | "changed-version"
+      | "unpriced";
+    servedChat?: string;
+    missingEmbeddingModel?: boolean;
+  } = {},
+) {
+  const samples = [...fixtures.selection, ...fixtures.heldOut];
+  const requests: string[] = [];
+  const shapes = releaseRequestShapes();
+  const retried = new Set<string>();
+  const embedPrice = {
+    prompt: "0.000001",
+    ...(missingEmbedFee ? {} : { request: "0.000002" }),
+  };
+  const call: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://openrouter.ai");
+    if (url.pathname.endsWith("/key"))
+      return Response.json({
+        data: {
+          ...sampleKey,
+          limit_remaining:
+            exhaustedOnRefresh && requests.length ? 0 : remaining,
+          include_byok_in_limit: cap,
+        },
+      });
+    if (url.pathname.endsWith("/endpoints"))
+      return Response.json({
+        data: {
+          id: defaults.embeddingModel,
+          endpoints: [
+            { pricing: embedPrice },
+            ...(cheaperCatalogueOnly
+              ? [{ pricing: { ...embedPrice, request: "0.1" } }]
+              : []),
+          ],
+        },
+      });
+    if (url.search)
+      return Response.json({
+        data: missingEmbeddingModel
+          ? []
+          : [{ id: defaults.embeddingModel, pricing: embedPrice }],
+      });
+    if (url.pathname.endsWith("/models/user")) {
+      const model = {
+        id: qualified,
+        context_length: listing === "short-context" ? 8192 : 200000,
+        canonical_slug:
+          listing === "missing-version"
+            ? undefined
+            : listing === "wrong-version"
+              ? otherChat
+              : listing === "changed-version" && requests.length
+                ? qualified + "-20261113"
+                : datedHydrogen,
+        architecture: {
+          input_modalities:
+            listing === "text-only" ? ["text"] : ["text", "image"],
+          output_modalities: ["text"],
+        },
+        pricing: {
+          prompt: listing === "unpriced" ? "unknown" : 0.000002,
+          completion: 0.000002,
+          ...(missingChatFee ? {} : { request: 0 }),
+        },
+      };
+      return Response.json({
+        data: [
+          ...[otherChat, qualified + ":batch"].map((id) => ({
+            ...model,
+            id,
+            canonical_slug: datedHydrogen,
+            pricing: { prompt: 0.000001, completion: 0.000001, request: 0 },
+          })),
+          ...(listing === "missing" ? [] : [model]),
+          ...(listing === "duplicate" ? [model] : []),
+        ],
+      });
+    }
+    assert.equal(typeof init?.body, "string");
+    const body = JSON.parse(init!.body as string);
+    assert.equal(body.provider.data_collection, "deny");
+    requests.push(url.pathname);
+    if (requests.length === stopAt)
+      return Response.json({ error: { code: 402 } }, { status: 402 });
+    if (url.pathname.endsWith("/embeddings")) {
+      assert.equal(body.model, defaults.embeddingModel);
+      assert.equal(body.input.length, 1);
+      assert.equal(body.dimensions, 768);
+      const unrelated = fixtures.search.some(
+        (pair) =>
+          pair.expected === "unrelated" && body.input[0].includes(pair.post),
+      );
+      return Response.json({
+        model: defaults.embeddingModel,
+        usage: { prompt_tokens: 12, total_tokens: 12, cost: embeddingCost },
+        data: [
+          {
+            index: 0,
+            embedding: Array.from({ length: 768 }, (_, i) =>
+              i === (unrelated ? 1 : 0) ? 1 : 0,
+            ),
+          },
+        ],
+      });
+    }
+    assert(url.pathname.endsWith("/chat/completions"));
+    assert.equal(body.model, qualified);
+    assert.equal(body.models, undefined);
+    const servedModel = servedChat ?? body.model;
+    const prompt = body.messages[0].content;
+    const raw = body.messages.at(-1).content;
+    const text = typeof raw === "string" ? raw : raw[0].text;
+    const fixture: ModerationFixture | undefined = samples.find(
+      (row) =>
+        text === row.text ||
+        text.startsWith(row.text + "\n\nProposed heading:\n"),
+    );
+    const shape = shapes.find(
+      (shape) => shape.input.system === prompt && shape.input.text === text,
+    );
+    let content: string;
+    assert.equal(
+      body.reasoning.effort,
+      shape?.feature === "insights" ? "medium" : "low",
+    );
+    if (shape?.feature === "ask-ai") {
+      assert.equal(typeof body.messages[1].content, "string");
+      assert(!JSON.stringify(body.messages).includes("cache_control"));
+    }
+    if (prompt === connectionChat.system) {
+      assert.equal(body.max_tokens, 64);
+      content =
+        fence === true || fence === body.model
+          ? String.fromCharCode(96).repeat(3) +
+            "json\n" +
+            '{"ok":true}' +
+            "\n" +
+            String.fromCharCode(96).repeat(3)
+          : '{"ok":true}';
+    } else if (shape) {
+      content = shape.reply;
+      if (shape.feature === "ask-ai")
+        return shapeStream(servedModel, content, {
+          prompt_tokens: 22,
+          completion_tokens: 12,
+          cost: 0.0001,
+        });
+    } else {
+      assert(fixture);
+      if (
+        retry &&
+        prompt.startsWith("Moderate") &&
+        text.includes("Proposed heading:") &&
+        !retried.has(body.model + fixture.id)
+      ) {
+        retried.add(body.model + fixture.id);
+        return Response.json(
+          {
+            error: {
+              code: 400,
+              metadata: {
+                error_type:
+                  retry === "context-length"
+                    ? "context_length_exceeded"
+                    : "invalid_input",
+              },
+            },
+            usage: { cost: retry === "unpriced" ? undefined : 0.00003 },
+          },
+          { status: 400 },
+        );
+      }
+      content = JSON.stringify(
+        prompt.startsWith("Create")
+          ? {
+              title: "A distinct fixture heading " + fixture.id,
+              category: fixture.category,
+            }
+          : {
+              isInappropriate: fixture.verdict === "refuse",
+              confidenceScore: 0.99,
+              titleApproved: true,
+            },
+      );
+    }
+    return Response.json({
+      model: servedModel,
+      provider: "Fixture",
+      choices: [
+        {
+          index: 0,
+          finish_reason: "stop",
+          message: { role: "assistant", content },
+        },
+      ],
+      usage: {
+        prompt_tokens: 22,
+        completion_tokens: 12,
+        is_byok: byok,
+        cost: 0.0001,
+      },
+    });
+  };
+  return { call, requests };
+}
+
+async function calibrationContracts() {
+  const fixtures = await releaseFixtures();
+  const setup = {
+    key: "private-fixture",
+    fixtures,
+    date: "2025-04-27T00:00:00.000Z",
+    sourceCommit: "a".repeat(40),
+    labelReview: {
+      reviewer: "Independent label fixture",
+      reviewedAt: "2025-04-26T00:00:00.000Z",
+      approved: true,
+      manifestSha256: sha256(JSON.stringify(releaseManifest(fixtures))),
+    },
+  };
+  assert.equal(defaults.model, qualified);
+  const limits = { maxUsd: 2, maxRequests: 366, maxCandidates: 1 };
+  const run = (
+    options?: Parameters<typeof provider>[1],
+    overrides: Partial<Parameters<typeof measureRelease>[0]["bounds"]> = {},
+    execution: Partial<
+      Pick<
+        Parameters<typeof measureRelease>[0],
+        "preflightOnly" | "labelReview" | "databaseReady" | "distances"
+      >
+    > = {},
+  ) => {
+    const mock = provider(fixtures, options);
+    const snapshots: { state: string; attempts: number }[] = [];
+    return measureRelease({
+      ...setup,
+      transport: mock.call,
+      bounds: { ...limits, ...overrides },
+      databaseReady: async () => {},
+      distances: async (pairs) =>
+        pairs.map((p) => ({
+          id: p.id,
+          expected: p.expected,
+          distance: p.query[0] === p.document[0] ? 0 : 1,
+        })),
+      ...execution,
+      checkpoint: async (state) => {
+        const report = state as { status: string; attempts: unknown[] };
+        snapshots.push({
+          state: report.status,
+          attempts: report.attempts.length,
+        });
+      },
+    }).then((result) => ({ result, snapshots, requests: mock.requests }));
+  };
+  const measured = await run(
+    {},
+    {},
+    {
+      databaseReady: verifyCalibrationDatabase,
+      distances: measureSearchDistances,
+    },
+  );
+  assert.equal(
+    measured.result.status,
+    "measured",
+    measured.result.error ?? "calibration result",
+  );
+  assert.deepEqual(
+    measured.result.candidates.map((c) => c.model),
+    [qualified],
+  );
+  assert.deepEqual(measured.result.catalogue, {
+    entries: 3,
+    eligible: 1,
+    model: qualified,
+    version: datedHydrogen,
+  });
+  assert(
+    measured.result.candidates.every(({ titles }) =>
+      titles.every(({ heading }) => heading),
+    ),
+  );
+  type Search = ReturnType<typeof searchCutoff>;
+  type Snapshot = { usdPer100TextPosts: number; embeddingSource: string };
+  const evidence = measured.result.result as {
+    search: Search;
+    priceSnapshot: Snapshot;
+  };
+  assert.equal(evidence.search.searchMaxDistance, 0.5);
+  assert.equal(evidence.search.currentIsMeasuredMidpoint, false);
+  assert.equal(evidence.search.currentSeparates, true);
+  assert.equal(
+    evidence.priceSnapshot.embeddingSource,
+    "reported-and-listed-token-prices",
+  );
+  assert(Math.abs(evidence.priceSnapshot.usdPer100TextPosts - 0.0214) < 1e-9);
+  assert.equal(
+    measured.requests.filter((url) => url.endsWith("/embeddings")).length,
+    61,
+  );
+  assert.equal(measured.result.unpricedRequests, 61);
+  assert.deepEqual(
+    measured.result.maximumShapes,
+    releaseRequestShapes().map(({ id }) => ({ id, passed: true })),
+  );
+  assert.equal(
+    estimateEmbeddingCost([{ inputTokens: null, costUsd: null }], {
+      prompt: 1,
+      request: 1,
+    }),
+    null,
+  );
+
+  const mismatch = await run({ fence: true });
+  assert.match(
+    mismatch.result.error ?? "",
+    /production vision connection check/,
+  );
+  assert(
+    mismatch.result.attempts.some(
+      ({ case: name, reason }) =>
+        name === "diagnostic-chat" && reason === "invalid-response",
+    ),
+  );
+  assert.throws(
+    () => validateConnectionReply("not a diagnostic reply"),
+    /invalid-response/,
+  );
+  let wasAborted = false;
+  const stalled = calibrationClient(
+    "fixture-deadline",
+    async (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        const watchdog = setTimeout(
+          () => reject(new Error("Fixture abort did not fire")),
+          3000,
+        );
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(watchdog);
+            wasAborted = true;
+            reject(init.signal!.reason);
+          },
+          { once: true },
+        );
+      }),
+  );
+  const withDeadline = await stalled.chat(
+    "check",
+    connectionChat,
+    { ...caseOptions, timeoutMs: 1000 },
+    { validateText: validateConnectionReply },
+  );
+  assert.equal(withDeadline.failure?.reason, "timeout");
+  assert(wasAborted);
+  const noByokCap = await run({ cap: false });
+  assert.match(noByokCap.result.error ?? "", /BYOK included/);
+  assert.equal(noByokCap.requests.length, 0);
+  for (const bounds of [{ maxRequests: 225 }, { maxCandidates: 2 }]) {
+    const capped = await run({}, bounds);
+    assert.match(
+      capped.result.error ?? "",
+      /approved paid request limit|candidate limit/,
+    );
+    assert.equal(capped.requests.length, 0);
+    assert.equal(capped.result.attempts.length, 0);
+  }
+  const missingPrices = await run({
+    missingChatFee: true,
+    missingEmbedFee: true,
+    embeddingCost: 0.000014,
+  });
+  assert.equal(
+    missingPrices.result.status,
+    "measured",
+    missingPrices.result.error ?? "missing prices",
+  );
+  assert.equal(missingPrices.result.preflight?.unknownRequestPrices, 1);
+  assert.equal(missingPrices.result.preflight?.screeningReferenceUsd, null);
+  const noPriceFallback = await run({ missingEmbedFee: true });
+  assert.match(noPriceFallback.result.error ?? "", /Embedding costs/);
+  const varyingRoutes = await run({ cheaperCatalogueOnly: true });
+  assert.match(varyingRoutes.result.error ?? "", /Embedding costs/);
+  const privateRoute = await run({ byok: true });
+  assert.match(privateRoute.result.error ?? "", /through BYOK/);
+  assert.equal(privateRoute.requests.length, 1);
+  const exhausted = await run({ exhaustedOnRefresh: true });
+  assert.match(exhausted.result.error ?? "", /remaining provider budget/);
+  assert.equal(
+    exhausted.requests.filter((url) => url.endsWith("/embeddings")).length,
+    1,
+  );
+  // Private acceptance requires an independently reviewed byte-for-byte report.
+  // Manufacture evidence only inside this test to exercise the release validator.
+  const evidenceFor = (report: unknown) => {
+    const raw = Buffer.from(JSON.stringify(report));
+    return validateMeasuredReport(
+      raw,
+      {
+        reviewer: "Independent heading fixture",
+        reviewedAt: new Date().toISOString(),
+        approved: true,
+        reportSha256: sha256(raw),
+      },
+      fixtures,
+    );
+  };
+  assert.equal(mismatch.result.status, "incomplete");
+  assert(!mismatch.result.attempts.some((a) => a.case.startsWith("validate-")));
+  for (const listing of [
+    "missing",
+    "duplicate",
+    "text-only",
+    "wrong-version",
+    "missing-version",
+    "short-context",
+    "unpriced",
+  ] as const) {
+    const unavailable = await run({ listing });
+    assert.equal(unavailable.result.status, "incomplete", listing);
+    assert.equal(unavailable.requests.length, 0, listing);
+  }
+  const changedRevision = await run({ listing: "changed-version" });
+  assert.match(changedRevision.result.error ?? "", /revision changed/);
+  assert.equal(changedRevision.result.status, "incomplete");
+  const missingSearch = await run({ missingEmbeddingModel: true });
+  assert.match(
+    missingSearch.result.error ?? "",
+    /embedding model is unavailable/,
+  );
+  assert.equal(missingSearch.requests.length, 0);
+  for (const servedChat of [
+    otherChat,
+    qualified + ":batch",
+    qualified + "-20251001",
+  ]) {
+    const wrong = await run({ servedChat });
+    assert.match(wrong.result.error ?? "", /matching release model/);
+    assert.equal(wrong.requests.length, 1);
+  }
+  const dated = await run({ servedChat: datedHydrogen });
+  assert.equal(
+    dated.result.status,
+    "measured",
+    dated.result.error ?? "canonical receipts",
+  );
+  evidenceFor({ ...dated.result, source: "openrouter" });
+  for (const retry of ["provider-input", "context-length"] as const) {
+    const retried = await run({ retry });
+    assert.equal(
+      retried.result.status,
+      "measured",
+      retried.result.error ?? "retry",
+    );
+    assert.equal(
+      retried.result.attempts.filter((a) =>
+        a.case.endsWith("/heading-screen/fallback"),
+      ).length,
+      20,
+    );
+    assert(
+      Math.abs(
+        retried.result.candidates.find((c) => c.model === qualified)!
+          .averagePostChatUsd! - 0.00023,
+      ) < 1e-10,
+    );
+    const reviewed = { ...retried.result, source: "openrouter" };
+    evidenceFor(reviewed);
+    assert.throws(
+      () =>
+        evidenceFor({
+          ...reviewed,
+          attempts: reviewed.attempts.map((a) =>
+            a.reason === retry ? { ...a, reason: "provider-rate" } : a,
+          ),
+        }),
+      /retry sequence/,
+    );
+  }
+  assert.match(
+    (await run({ retry: "unpriced" })).result.error ?? "",
+    /unknown post-workload cost/,
+  );
+  const dry = await run(
+    {},
+    {},
+    {
+      preflightOnly: true,
+      labelReview: undefined,
+      databaseReady: async () => {
+        throw Error("unexpected DB");
+      },
+    },
+  );
+  assert.equal(dry.result.status, "preflight", dry.result.error ?? "preflight");
+  assert.equal(dry.requests.length, 0);
+  assert.equal(dry.result.preflight?.minimumRequests, 226);
+  assert.equal(dry.result.preflight?.maximumRequests, 366);
+  assert.equal(measured.requests.length, 226);
+  assert(
+    dry.result.preflight!.minimumRequests <= measured.requests.length &&
+      dry.result.preflight!.maximumRequests >= measured.requests.length,
+  );
+  for (const [execution, reason] of [
+    [
+      {
+        databaseReady: async () => {
+          throw Error("pgvector unavailable");
+        },
+      },
+      /768-dimensional/,
+    ],
+    [
+      { labelReview: { ...setup.labelReview, manifestSha256: "b".repeat(64) } },
+      /independent label review/,
+    ],
+  ] as const) {
+    const blocked = await run({}, {}, execution);
+    assert.match(blocked.result.error ?? "", reason);
+    assert.equal(blocked.requests.length, 0);
+  }
+  const noMoney = await run({ remaining: 0.0000001 });
+  assert.match(noMoney.result.error ?? "", /remaining budget/);
+  assert.equal(noMoney.requests.length, 0);
+  const titleInterrupted = await run({ stopAt: 42 });
+  assert.equal(titleInterrupted.result.status, "incomplete");
+  assert.equal(titleInterrupted.result.attempts.length, 42);
+  const [observedTitle] = titleInterrupted.result.candidates[0].titles;
+  assert(
+    observedTitle.heading && !observedTitle.screened && !observedTitle.passed,
+  );
+  assert(
+    titleInterrupted.snapshots.some(
+      (s) => s.state === "incomplete" && s.attempts === 41,
+    ),
+  );
+
+  assert.throws(() => evidenceFor(measured.result), /unsupported private/);
+  const transcript = { ...measured.result, source: "openrouter" };
+  const verified = evidenceFor(transcript);
+  const measuredDefaults = {
+    chatModel: qualified,
+    embeddingModel: defaults.embeddingModel,
+    width: 768,
+  };
+  const active = {
+    options: { ...defaults, model: qualified, searchMaxDistance: 0.5 },
+    dimensions: 768,
+    locked: [] as string[],
+  };
+  verifyAppliedDefaults(
+    active,
+    measuredDefaults,
+    verified.result.search.searchMaxDistance,
+  );
+  for (const diff of [
+    { locked: ["searchMaxDistance"] },
+    { dimensions: 384 },
+    { options: { ...active.options, model: otherChat } },
+    { options: { ...active.options, searchMaxDistance: 0.55 } },
+    { options: { ...active.options, privacy: "allow" as const } },
+  ])
+    assert.throws(() =>
+      verifyAppliedDefaults({ ...active, ...diff }, measuredDefaults, 0.5),
+    );
+  for (const tamper of [
+    { format: 2 },
+    { catalogue: { ...transcript.catalogue, model: otherChat } },
+    {
+      candidates: [
+        ...transcript.candidates,
+        { ...transcript.candidates[0], model: otherChat },
+      ],
+    },
+    { candidates: [{ ...transcript.candidates[0], version: otherChat }] },
+    {
+      attempts: transcript.attempts.map((a) =>
+        a.case === "diagnostic-chat" ? { ...a, requestedModel: otherChat } : a,
+      ),
+    },
+    {
+      candidates: transcript.candidates.map((c) => ({ ...c, eligible: false })),
+    },
+    {
+      attempts: transcript.attempts.map((a) =>
+        a.case === fixtures.selection[0].id + "/screen"
+          ? { ...a, servedModel: "fixture/wrong-model" }
+          : a,
+      ),
+    },
+    {
+      attempts: transcript.attempts.map((a) =>
+        a.case.endsWith("/heading-screen") ? { ...a, moderation: "refuse" } : a,
+      ),
+    },
+    {
+      fixtureManifest: {
+        ...transcript.fixtureManifest,
+        prompts: "b".repeat(64),
+      },
+    },
+    { holdout: [] },
+    {
+      attempts: transcript.attempts.filter((a) => a.case !== "maximum/ask-ai"),
+    },
+    { result: { ...verified.result, chatModel: otherChat } },
+    {
+      result: {
+        ...verified.result,
+        priceSnapshot: {
+          ...verified.result.priceSnapshot,
+          usdPer100TextPosts: 0,
+        },
+      },
+    },
+    {
+      result: {
+        ...verified.result,
+        search: { ...verified.result.search, searchMaxDistance: 0.51 },
+      },
+    },
+  ])
+    assert.throws(() => evidenceFor({ ...transcript, ...tamper }));
+  assert.throws(
+    () =>
+      validateMeasuredReport(
+        Buffer.from(JSON.stringify(transcript)),
+        { ...setup.labelReview },
+        fixtures,
+      ),
+    /Heading review/,
+  );
+  assert.throws(
+    () =>
+      assertIndependentFamilies(fixtures.selection, [fixtures.selection[0]]),
+    /overlaps/,
+  );
+  return {
+    qualifiedChatModels: measured.result.candidates.length,
+    privateHeadings: measured.result.candidates[0].titles.length,
+    checkpointed: 42,
+    embeddingCalls: 61,
+    calibrationParity: true,
+  };
+}
+
+async function observerContracts() {
+  const decoded = outboundDestinations([
+    'sendto(4, ""..., 1, 0, {sa_family=AF_INET, sin_port=htons(38991), sin_addr=inet_addr("127.0.0.1")}, 16) = 1\n' +
+      "sendmsg(4, {msg_name=NULL, msg_namelen=0, msg_iov=[], msg_iovlen=0}, 0) = 0\n" +
+      'sendmsg(4, {msg_name={sa_family=AF_INET6, sin6_port=htons(38991), inet_pton(AF_INET6, "::1", &sin6_addr)}, msg_namelen=28}, 0) = 1\n' +
+      'sendmmsg(4, [{msg_hdr={msg_name={sa_family=AF_INET, sin_port=htons(38991), sin_addr=inet_addr("127.0.0.1")}, msg_namelen=16}}], 1, 0) = 1\n' +
+      "sendmsg(4, {msg_name=0x1, msg_namelen=16}, 0) = -1\n" +
+      "sendto(4, <unfinished ...>\n",
+  ]);
+  assert.deepEqual(
+    decoded.endpoints.map(({ call }) => call),
+    ["sendto", "sendmsg", "sendmmsg"],
+  );
+  assert.equal(decoded.undecoded, 2);
+  const cleaned: string[] = [];
+  await assert.rejects(
+    cleanupNetworkFixture([
+      [
+        [
+          "container",
+          async () => {
+            throw new Error("Docker unavailable");
+          },
+        ],
+      ],
+      [
+        [
+          "network",
+          async () => {
+            cleaned.push("network");
+          },
+        ],
+      ],
+    ]),
+    /container/,
+  );
+  assert.deepEqual(cleaned, ["network"]);
+  return { closedRecords: true, cleanupFailuresReported: true };
+}
+
+export async function verifyP12ReviewContracts() {
+  return {
+    chat: await chatContracts(),
+    calibration: await calibrationContracts(),
+    observer: await observerContracts(),
+  };
+}
+
+if (process.argv.includes("--standalone"))
+  void verifyP12ReviewContracts()
+    .then((evidence) => console.log(JSON.stringify(evidence)))
+    .catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    });

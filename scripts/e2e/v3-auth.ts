@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
+import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
@@ -15,6 +16,7 @@ import { randomBytes } from "node:crypto";
 import { command, eventually, toolEnvironment } from "./run";
 import { submitSetup, fixturePassword } from "./setup-browser";
 import { createAuthWidgetHost } from "./widget-host";
+import { boardHttpRelay } from "./board-http-relay";
 
 type Check = (name: string, action: () => Promise<unknown>) => Promise<void>;
 type Calls = { url: string; credentials: string; authorization: boolean }[];
@@ -249,12 +251,28 @@ export async function openWidget(page: Page, base: string) {
 async function widgetEmailFlow(
   browser: Browser,
   context: Awaited<ReturnType<typeof observe>>,
-  base: string,
+  board: string,
   hostPort: number,
   targetId: string,
   artifact: string,
 ) {
+  // A dedicated port isolates this page's traffic. Cookies are scoped to the
+  // same localhost host as the signed-in board, independently of that port.
+  const relay = boardHttpRelay(Number(new URL(board).port));
+  const wire = { requests: 0, auth: 0, trpc: 0, cookies: 0 };
+  relay.on("request", (incoming) => {
+    if (!incoming.url?.startsWith("/api/")) return;
+    wire.requests++;
+    if (incoming.url.startsWith("/api/auth/")) wire.auth++;
+    if (incoming.url.startsWith("/api/trpc/")) wire.trpc++;
+    if (incoming.headers.cookie !== undefined) wire.cookies++;
+  });
   const page = await context.newPage();
+  relay.listen(0, "127.0.0.1");
+  await once(relay, "listening");
+  const address = relay.address();
+  assert(address && typeof address !== "string");
+  const base = "http://localhost:" + address.port;
   const errors: string[] = [];
   let webkitFrameDiagnostics = 0;
   const host = `http://127.0.0.1:${hostPort}`;
@@ -270,22 +288,6 @@ async function widgetEmailFlow(
       webkitFrameDiagnostics++;
     else errors.push(error.message);
   });
-  const cookies: boolean[] = [];
-  const pending: Promise<void>[] = [];
-  const observationErrors: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().startsWith(base + "/api/"))
-      pending.push(
-        request
-          .allHeaders()
-          .then((h) => {
-            cookies.push(!!h.cookie);
-          })
-          .catch((error: unknown) => {
-            observationErrors.push(String(error));
-          }),
-      );
-  });
   const signedIn = (frame: Frame) =>
     frame.getByText("Signed in as Fixture visitor", { exact: true }).waitFor();
   const signedOut = (frame: Frame) =>
@@ -293,6 +295,13 @@ async function widgetEmailFlow(
       .getByRole("button", { name: "Sign in to manage feedback", exact: true })
       .waitFor();
   try {
+    const control = await page.goto(base + "/api/auth/get-session");
+    assert.equal(control?.status(), 200);
+    assert.equal((await control!.json()).user?.role, "admin");
+    assert.deepEqual(wire, { requests: 1, auth: 1, trpc: 0, cookies: 1 });
+    wire.requests = 0;
+    wire.auth = 0;
+    wire.cookies = 0;
     let frame = await frameOn(page, host, base);
     await signIn(frame, "embedded@fixture.invalid", true);
     await signedIn(frame);
@@ -381,18 +390,11 @@ async function widgetEmailFlow(
     await frame.getByRole("button", { name: "Go back", exact: true }).click();
     await frame.getByRole("button", { name: "Sign out", exact: true }).click();
     await signedOut(frame);
-    page.removeAllListeners("request");
-    await Promise.all(pending);
-    assert.deepEqual(
-      observationErrors,
-      [],
-      "Widget request headers unavailable",
-    );
-    assert(cookies.length > 0);
     assert(
-      cookies.every((cookie) => !cookie),
-      "Widget auth/tRPC requests sent an ambient cookie",
+      wire.auth > 0 && wire.trpc > 0,
+      "Expected widget auth and tRPC traffic",
     );
+    assert.equal(wire.cookies, 0, "Widget API requests sent an ambient cookie");
     assert.deepEqual(errors, []);
     for (const frame of page.frames())
       assert.deepEqual(
@@ -409,7 +411,7 @@ async function widgetEmailFlow(
       reloadPersistence,
       clearedToken: "signed out with no cookie fallback",
       voteAndComment: "passed",
-      cookieFreeRequests: cookies.length,
+      cookieFreeRequests: wire.requests,
       webkitFrameDiagnostics,
     };
   } catch (error) {
@@ -433,9 +435,14 @@ async function widgetEmailFlow(
     );
     throw error;
   } finally {
-    page.removeAllListeners("request");
-    await page.close();
-    await Promise.all(pending);
+    try {
+      await page.close();
+    } finally {
+      const closed = once(relay, "close");
+      relay.close();
+      relay.closeAllConnections();
+      await closed;
+    }
   }
 }
 async function browserContracts(

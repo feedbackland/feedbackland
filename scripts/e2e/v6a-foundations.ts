@@ -10,10 +10,21 @@ import { insightsBrowser } from "./insights-browser";
 import { replicaSearch } from "./replica-search";
 import { coldSearchRecovery } from "./search-browser-regressions";
 import { contentBrowser } from "./content-ai-browser";
+import { askAiHttp } from "./ask-ai-http";
+import { primaryJourney } from "./v2-primary";
+import {
+  assertPrivateState,
+  publicationErrors,
+  publicationFixture,
+} from "./v12-publication-errors";
 
 const pgImage =
   "pgvector/pgvector@sha256:2358fcba361ed2233a5ed81b5fe4ca779ccb304120ce531a3bf51c0ed7e2bc11";
-export async function aiFoundations(runId: string, productionImage: string) {
+export async function aiFoundations(
+  runId: string,
+  productionImage: string,
+  phaseSix = false,
+) {
   assert.match(runId, /^p07-\d+-[a-f0-9]+$/);
   const project = runId + "-ai",
     pg = project + "-pg",
@@ -527,8 +538,42 @@ export async function aiFoundations(runId: string, productionImage: string) {
       (s) => s === 200,
     );
     const bootReadyAt = Date.now();
-    const browserResult = await contentBrowser(base, setup, (page) =>
-      coldSearchRecovery(page, base, project, docker, bootReadyAt),
+    const queryContent = (statement: string) =>
+      docker(
+        "exec",
+        pg,
+        "psql",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-U",
+        "postgres",
+        "-d",
+        "board_content",
+        "-Atqc",
+        statement,
+      );
+    const browserResult = await contentBrowser(
+      base,
+      setup,
+      (page) => coldSearchRecovery(page, base, project, docker, bootReadyAt),
+      phaseSix
+        ? async (page) => ({
+            askAi: await askAiHttp(
+              page,
+              base,
+              queryContent,
+              () => docker("logs", provider),
+              () => docker("kill", "-s", "SIGWINCH", provider),
+            ),
+            primary: await primaryJourney(page, base, "semantic", queryContent),
+            brokenProvider: await publicationErrors(
+              page,
+              base,
+              queryContent,
+              () => docker("logs", provider),
+            ),
+          })
+        : undefined,
     );
     const vision = await productionVision(base, project, docker);
     await startWeb(peer, "board-peer");
@@ -551,11 +596,18 @@ export async function aiFoundations(runId: string, productionImage: string) {
     const logs = (await docker("logs", web)) + (await docker("logs", peer));
     assert(
       !logs.includes("P07_PRIVATE_") &&
+        (!phaseSix || !logs.includes(publicationFixture)) &&
         !logs.includes(password) &&
         !logs.includes(setup),
       "Private marker in production logs",
     );
+    if (phaseSix) {
+      await assertPrivateState(queryContent);
+    }
     return {
+      ...(phaseSix
+        ? { phaseSix: browserResult.phaseSix, privateStateScan: "passed" }
+        : {}),
       browser: browserResult.content,
       coldProviderRecovery: browserResult.search,
       legacyPgvector: "0.7.4 HNSW on both tables, ordered 400 and exact tail",

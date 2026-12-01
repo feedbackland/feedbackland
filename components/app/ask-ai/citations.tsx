@@ -77,6 +77,7 @@ function PostLink({
 }
 
 const CitationsContext = createContext<Citations | null>(null);
+export const useCitations = () => useContext(CitationsContext);
 
 const EMPTY_IDS: string[] = [];
 

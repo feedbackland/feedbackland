@@ -1,11 +1,17 @@
 "use client";
 
-import { AssistantRuntimeProvider } from "@assistant-ui/react";
+import { AssistantRuntimeProvider, AuiIf } from "@assistant-ui/react";
 import {
   AssistantChatTransport,
   useChatRuntime,
 } from "@assistant-ui/react-ai-sdk";
-import { useCallback, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { cn } from "@/lib/utils";
 import { useFeedbackPostCount } from "@/hooks/use-feedback-post-count";
 import { AskAiHeader } from "@/components/app/ask-ai/header";
@@ -14,14 +20,15 @@ import {
   AskAiThread,
 } from "@/components/app/ask-ai/thread";
 import {
+  activateStoredThread,
   clearStoredThread,
   readStoredThread,
-  saveStoredThread,
+  saveFinishedThread,
 } from "@/components/app/ask-ai/storage";
 
 import { useAiAdmin, AiNextAction } from "@/components/app/ai-settings/status";
 import { issueText } from "@/lib/ai-onboarding-copy";
-const authHeaders = async () => ({});
+import { ASK_AI_SESSION_HEADER, askAiTextTurns } from "@/lib/ask-ai";
 
 /**
  * The admin's own time zone, so "what came in today" means their day and not
@@ -31,7 +38,7 @@ const requestBody = () => ({
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 });
 
-export default function AskAi() {
+export default function AskAi({ sessionId }: { sessionId: string }) {
   // Bumped to start over. Remounting the session is what guarantees the thread,
   // the composer draft and the restored history all go at once — a reset that
   // leaves one of the three behind is worse than none.
@@ -46,9 +53,9 @@ export default function AskAi() {
   const postCount = isError ? null : data;
 
   const startNewChat = useCallback(() => {
-    clearStoredThread();
+    clearStoredThread(sessionId);
     setSession((current) => current + 1);
-  }, []);
+  }, [sessionId]);
 
   const available = !!status?.chatAvailable && !unavailable;
   return (
@@ -73,39 +80,65 @@ export default function AskAi() {
           {!unavailable && <AiNextAction />}
         </section>
       )}
-      <div hidden={!available} inert={!available}>
-        <AskAiSession
-          key={session}
-          postCount={postCount}
-          onNewChat={startNewChat}
-        />
-      </div>
+      <AskAiSession
+        key={session}
+        available={available}
+        sessionId={sessionId}
+        postCount={postCount}
+        onNewChat={startNewChat}
+      />
     </>
   );
 }
 
 function AskAiSession({
+  available,
+  sessionId,
   postCount,
   onNewChat,
 }: {
+  available: boolean;
+  sessionId: string;
   postCount: number | null | undefined;
   onNewChat: () => void;
 }) {
-  const [restoredMessages] = useState(readStoredThread);
+  const [restoredMessages] = useState(() => readStoredThread(sessionId));
+  const active = useRef(false);
+  // The SDK keeps partial assistant messages after an error or Stop. Keep the
+  // user's question editable and exclude incomplete answers from future turns.
+  const [incomplete] = useState(() => new Set<string>());
 
   const [transport] = useState(
     () =>
       new AssistantChatTransport({
-        headers: authHeaders,
         body: requestBody,
+        headers: { [ASK_AI_SESSION_HEADER]: sessionId },
+        prepareSendMessagesRequest: ({ body, messages }) => ({
+          body: {
+            ...body,
+            messages: askAiTextTurns(
+              messages.filter((m) => !incomplete.has(m.id)),
+            ),
+          },
+        }),
       }),
   );
 
   const runtime = useChatRuntime({
     transport,
     messages: restoredMessages,
-    onFinish: ({ messages }) => saveStoredThread(messages),
+    onFinish: (finish) => {
+      if (active.current) saveFinishedThread(sessionId, incomplete, finish);
+    },
   });
+  useEffect(() => {
+    active.current = true;
+    activateStoredThread(sessionId);
+    return () => {
+      active.current = false;
+      if (runtime.thread.getState().isRunning) runtime.thread.cancelRun();
+    };
+  }, [runtime, sessionId]);
 
   // The restored thread comes out of sessionStorage, which the server cannot
   // read — so rendering it on the first pass would make the server's HTML and
@@ -120,11 +153,17 @@ function AskAiSession({
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <AskAiHeader onNewChat={onNewChat} />
+      {available && <AskAiHeader onNewChat={onNewChat} />}
       {mounted ? (
-        <AskAiThread postCount={postCount} />
+        <AuiIf
+          condition={(s) =>
+            available || s.thread.messages.length > 0 || s.thread.isRunning
+          }
+        >
+          <AskAiThread postCount={postCount} available={available} />
+        </AuiIf>
       ) : (
-        <AskAiThreadPlaceholder />
+        available && <AskAiThreadPlaceholder />
       )}
     </AssistantRuntimeProvider>
   );

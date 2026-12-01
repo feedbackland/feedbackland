@@ -45,6 +45,10 @@ export async function ended(id: string, reason?: string) {
     (r) => r.status !== "running",
     15000,
   );
+  assert(
+    !JSON.stringify(row).includes("P07_PRIVATE_"),
+    "Provider marker in persisted worker report",
+  );
   assert.equal(row.status, reason ? "failed" : "succeeded", String(row.error));
   assert.equal(row.error, reason ?? null);
   assert.equal(row.inputSnapshot, null);
