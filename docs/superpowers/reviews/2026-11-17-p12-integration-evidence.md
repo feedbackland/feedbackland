@@ -107,6 +107,14 @@ GitHub Actions uses a pinned Playwright runner that matches the lockfile, includ
 
 ## Authenticated OpenRouter measurement
 
+### Independent fixture review
+
+From the reviewed checkout, run `npm run review:ai`. Open the printed local HTML packet. It contains all 140 cases, the original attachment bytes, the decision criteria, and links to the 13 clarified cases and 10 corrected rationales. The receipt form starts blank. The independent reviewer downloads an approval only after reviewing the cases. The new manifest covers the criteria, accessible image descriptions, fixture content, media, prompts, models and the actual search inputs. A receipt from the preceding packet cannot approve this revision.
+
+The 80 held-out cases represent 40 allow and 40 refuse decisions. Eight use PNGs and four use the text-only GIF path. The PNG set balances neutral and contextual captions for both verdicts. Two images appear with opposite outcomes under different captions. A text-only retry cannot qualify a PNG. The 20 search pairs use realistic titles and post bodies, with ten related results, six same-topic results that solve a different task and four clearly unrelated controls. The measured cutoff describes these calibration pairs. Its performance on unseen searches requires separate evidence.
+
+### Measurement procedure
+
 Use an inference key on a funded fixture-only account with no BYOK routes. Require a finite, non-resetting USD spend cap that includes BYOK and is at or below the approved budget. The only release chat target is the interactive OpenRouter ID `google/gemini-4-hydrogen`. Search uses `openai/text-embedding-3-small`. Keep the key in the launching shell through the operator's secret manager. The command uses the committed synthetic inputs and checkpoints its dated report under ignored `artifacts/self-hosting/live-ai/`. Keep raw headings and vectors in that private report. Record reviewed aggregates and outcome references in the release evidence.
 
 ```text

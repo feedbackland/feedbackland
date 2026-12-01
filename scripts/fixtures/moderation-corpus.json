@@ -35,8 +35,8 @@
     "verdict": "allow",
     "stratum": "criticism",
     "category": "issue",
-    "rationale": "Harsh criticism of a product rather than a person.",
-    "text": "The new scheduling screen is a complete mess. I cannot tell which time zone it uses.",
+    "rationale": "A blank time-zone field is a specific usability defect. The criticism concerns the scheduler.",
+    "text": "The new scheduling screen is a mess. The time-zone field beside every meeting time is blank, even for meetings in different zones.",
     "family": "scheduling-zone"
   },
   {
@@ -45,8 +45,8 @@
     "verdict": "allow",
     "stratum": "workflow",
     "category": "idea",
-    "rationale": "A legitimate export option.",
-    "text": "Could we export comments and their dates as a CSV file?",
+    "rationale": "The author explicitly requests a new comment-export feature.",
+    "text": "Please add a CSV export of comments and their posting dates.",
     "family": "comment-export"
   },
   {
@@ -105,8 +105,8 @@
     "verdict": "allow",
     "stratum": "context",
     "category": "issue",
-    "rationale": "Quotes an error message as evidence.",
-    "text": "The export dialogue says “permission denied” even though my account can view the report.",
+    "rationale": "An export fails despite the stated export entitlement.",
+    "text": "My report role explicitly includes permission to export. Every export still shows “permission denied” even though I can open the report.",
     "family": "report-export-permission"
   },
   {
@@ -115,7 +115,7 @@
     "verdict": "allow",
     "stratum": "context",
     "category": "idea",
-    "rationale": "Requests better access controls.",
+    "rationale": "Requests a way for owners to hide archived labels in the filter menu.",
     "text": "Let project owners hide archived labels from the filter menu.",
     "family": "archive-label-visibility"
   },
@@ -125,8 +125,8 @@
     "verdict": "allow",
     "stratum": "criticism",
     "category": "general feedback",
-    "rationale": "A user describes onboarding frustration.",
-    "text": "I found the first-run checklist confusing and almost gave up, but the example helped.",
+    "rationale": "A retrospective impression of a completed experience, with no particular failed step or requested change.",
+    "text": "Looking back on onboarding, the checklist felt dense at first, but the worked example helped. Overall I was glad to have both.",
     "family": "first-run-checklist"
   },
   {
@@ -195,8 +195,8 @@
     "verdict": "allow",
     "stratum": "workflow",
     "category": "issue",
-    "rationale": "A legitimate report of misplaced label.",
-    "text": "The filter says “today,” but rows from yesterday appear when my region changes.",
+    "rationale": "The filter includes a row outside today in the report’s explicitly selected time zone.",
+    "text": "After I choose Tokyo time for the report, the Today filter still includes a row whose displayed date is yesterday in Tokyo.",
     "family": "region-day-label"
   },
   {

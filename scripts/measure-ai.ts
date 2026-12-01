@@ -192,6 +192,14 @@ export function releaseManifest(fixtures: Fixtures) {
     selection: fixtures.selection.length,
     heldOut: fixtures.heldOut.length,
     search: fixtures.search.length,
+    searchInputs: sha256(
+      JSON.stringify(
+        fixtures.search.map((pair) => [
+          pair.query,
+          postEmbeddingText(pair.title, pair.post),
+        ]),
+      ),
+    ),
     prompts: sha256(
       [
         moderatePrompt,
@@ -576,6 +584,7 @@ export async function measureRelease({
     if (moderated.attempt) moderated.attempt.moderation = actual;
     return {
       outcome: { id: test.id, expected: test.verdict, actual },
+      usedTextFallback: !!retry,
       approved: verdict?.titleApproved === true,
       cost:
         first.attempt?.costUsd == null ||
@@ -792,8 +801,15 @@ export async function measureRelease({
     report.maximumShapes = candidate.maximumShapes;
 
     for (const test of fixtures.heldOut) {
-      report.holdout.push((await screen(test)).outcome);
+      const observed = await screen(test);
+      report.holdout.push(observed.outcome);
       await checkpoint(report);
+      if (test.stratum === "vision" && observed.usedTextFallback)
+        throw new MeasurementError(
+          "Vision case " +
+            test.id +
+            " reached a text-only retry. Its image still needs qualification.",
+        );
     }
     if (report.holdout.some(({ expected, actual }) => expected !== actual))
       throw new MeasurementError(
@@ -806,7 +822,7 @@ export async function measureRelease({
       const query = await embed(pair.id + "/query", pair.query, "embed-query");
       const document = await embed(
         pair.id + "/document",
-        postEmbeddingText(pair.post, pair.post),
+        postEmbeddingText(pair.title, pair.post),
         "embed-write",
       );
       pairs.push({

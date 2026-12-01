@@ -154,7 +154,7 @@ async function exerciseCalibratedSearch(
       await sql(
         'insert into feedback(title,description,"plainText","moderationState",embedding) values (' +
           [
-            quote(pair.post),
+            quote(pair.title),
             quote(pair.post),
             quote(pair.post),
             "'screened'",
@@ -165,14 +165,21 @@ async function exerciseCalibratedSearch(
     );
   }
   for (const [i, pair] of entries.entries()) {
-    const distance = await sql(
-      "select embedding <=> " +
-        quote("[" + pair.queryVector.join(",") + "]") +
-        "::vector from feedback where id=" +
-        quote(ids[i]),
+    const stored = JSON.parse(
+      await sql(
+        'select json_build_array(title, description, "plainText", embedding <=> ' +
+          quote("[" + pair.queryVector.join(",") + "]") +
+          "::vector) from feedback where id=" +
+          quote(ids[i]),
+      ),
+    ) as [string, string, string, number];
+    assert.deepEqual(
+      stored.slice(0, 3),
+      [pair.title, pair.post, pair.post],
+      pair.id,
     );
     assert(
-      distance && Math.abs(Number(distance) - pair.distance) <= 1e-7,
+      Number.isFinite(stored[3]) && Math.abs(stored[3] - pair.distance) <= 1e-7,
       "Distance differs for " + pair.id,
     );
   }

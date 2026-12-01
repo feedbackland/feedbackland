@@ -333,12 +333,18 @@ export function validateMeasuredReport(
     "Held-out validation is incomplete",
   );
   for (const test of fixtures.heldOut) {
-    moderationReceipts(
+    const receipts = moderationReceipts(
       report.attempts,
       candidate,
       test.id + "/screen",
       test.verdict,
     );
+    if (test.stratum === "vision")
+      assert.equal(
+        receipts.length,
+        1,
+        "Vision case reached a text-only retry: " + test.id,
+      );
   }
   const embeddings = [];
   for (const id of embeddingCases) {
