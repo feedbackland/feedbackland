@@ -21,7 +21,7 @@ export function CommentUpvoteButton({
   hasUserUpvote: boolean;
   className?: React.ComponentProps<"div">["className"];
 }) {
-  const { session } = useAuth();
+  const { session, isLoaded } = useAuth();
   const trpc = useTRPC();
   const queryClient = useQueryClient();
 
@@ -63,7 +63,7 @@ export function CommentUpvoteButton({
     session: Session;
     allowUndo?: boolean;
   }) => {
-    if (isUpvotePending) {
+    if (!isLoaded || isUpvotePending) {
       return;
     }
 
@@ -80,6 +80,9 @@ export function CommentUpvoteButton({
   return (
     <>
       <Button
+        disabled={!isLoaded}
+        aria-label={isLoaded ? "Upvote comment" : "Checking sign-in…"}
+        title={isLoaded ? undefined : "Checking sign-in…"}
         variant={hasUserUpvote ? "link" : "link"}
         size="sm"
         className={cn(

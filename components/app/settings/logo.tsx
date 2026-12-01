@@ -1,152 +1,156 @@
 "use client";
-
-import React, { useEffect, useState } from "react";
-import { FileWithPath, useDropzone } from "react-dropzone";
-import { cn, uploadImage } from "@/lib/utils";
-import { Label } from "@/components/ui/label";
-import { PenIcon, TrashIcon, UploadIcon } from "lucide-react";
+import { useEffect, useState, useRef } from "react";
 import { ImageCropper } from "@/components/ui/image-cropper";
-import Image from "next/image";
-import { useUpdateOrg } from "@/hooks/use-update-org";
-import { useOrg } from "@/hooks/use-org";
+import { useAdminSettings } from "@/hooks/use-admin-settings";
+import { useSettings } from "@/hooks/use-settings";
+import { useUpdateSettings } from "@/hooks/use-update-settings";
+import {
+  checkImageSource,
+  uploadEditorImage,
+  uploadHelp,
+} from "@/components/ui/minimal-tiptap/upload";
 import { Button } from "@/components/ui/button";
-
-export type FileWithPreview = FileWithPath & {
-  preview: string;
-};
-
-export function Logo({
-  className,
-}: {
-  className?: React.ComponentProps<"div">["className"];
-}) {
-  const [isDialogOpen, setDialogOpen] = useState(false);
-  const [remoteImageUrl, setRemoteImageUrl] = useState<string | null>(null);
-  const [localImage, setLocalImage] = useState<string | null>(null);
-
-  const {
-    query: { data },
-  } = useOrg();
-
-  useEffect(() => {
-    if (data?.logo) {
-      setRemoteImageUrl(data?.logo);
-    }
-  }, [data]);
-
-  const updateOrg = useUpdateOrg();
-
-  const fileToBase64 = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-  };
-
-  // react-dropzone types onDrop as <T extends File>(files: T[], …), so the
-  // parameter has to be File[] — FileWithPath[] is narrower than the generic's
-  // constraint and will not assign. Nothing here reads `path` anyway.
-  const onDrop = async (acceptedFiles: File[]) => {
-    const file = acceptedFiles[0];
-    const base64Image = await fileToBase64(file);
-    setLocalImage(base64Image);
-    setDialogOpen(true);
-  };
-
-  const { getRootProps, getInputProps } = useDropzone({
-    onDrop,
-    accept: {
-      "image/jpeg": [],
-      "image/png": [],
+import Image from "next/image";
+export function Logo() {
+  const { query } = useAdminSettings(),
+    { capabilities } = useSettings(),
+    update = useUpdateSettings();
+  const [draft, setDraft] = useState<{
+    url: string;
+    revision: string;
+    controller: AbortController;
+  } | null>(null);
+  const selection = useRef(0);
+  const committing = useRef(false);
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [savingSettings, setSavingSettings] = useState(false);
+  useEffect(
+    () => () => {
+      if (draft) {
+        draft.controller.abort();
+        URL.revokeObjectURL(draft.url);
+      }
     },
-    multiple: false,
-    maxFiles: 1,
-  });
-
-  const onSave = async (image: string) => {
-    const { publicUrl } = await uploadImage(image);
-
-    setRemoteImageUrl(publicUrl);
-
-    await updateOrg.mutateAsync({
-      logo: publicUrl,
-    });
-
-    setLocalImage(null);
-
-    return true;
-  };
-
-  const onRemove = async () => {
-    await updateOrg.mutateAsync({
-      logo: null,
-    });
-
-    setRemoteImageUrl(null);
-  };
-
+    [draft],
+  );
+  useEffect(
+    () => () => {
+      selection.current++;
+    },
+    [],
+  );
+  if (!query.data) return null;
+  const { logoImageId, revision } = query.data;
+  async function save(file: Blob) {
+    if (!draft || draft.controller.signal.aborted) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { id } = await uploadEditorImage(
+        new File([file], "logo.png", { type: "image/png" }),
+        capabilities.maxImageBytes,
+        draft.controller.signal,
+      );
+      draft.controller.signal.throwIfAborted();
+      committing.current = true;
+      setSavingSettings(true);
+      await update.mutateAsync({
+        logoImageId: id,
+        expectedRevision: draft.revision,
+      });
+    } catch {
+      if (draft.controller.signal.aborted) return;
+      setError(
+        "Could not save the logo. Check the upload limit and current settings, then try again.",
+      );
+    } finally {
+      if (!draft.controller.signal.aborted) {
+        setDraft(null);
+        setBusy(false);
+        committing.current = false;
+        setSavingSettings(false);
+      }
+    }
+  }
   return (
-    <>
-      <ImageCropper
-        open={isDialogOpen}
-        imageSrc={localImage}
-        onClose={() => setDialogOpen(false)}
-        onCrop={async (image) => {
-          await onSave(image);
-          setDialogOpen(false);
-        }}
-      />
-      <div className={cn("", className)}>
-        <div className="flex items-start gap-6">
-          <div className="flex flex-1 flex-col items-stretch gap-2">
-            <Label>Logo</Label>
-            <div
-              {...getRootProps()}
-              className="hover:border-primary flex size-[100px] cursor-pointer items-center justify-center overflow-hidden rounded-md border-2 border-dashed"
-            >
-              {remoteImageUrl ? (
-                <Image
-                  src={remoteImageUrl}
-                  alt="logo"
-                  width={96}
-                  height={96}
-                  className="size-[96px] object-contain"
-                />
-              ) : (
-                <UploadIcon className="text-muted-foreground" />
-              )}
-
-              <input {...getInputProps()} />
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {remoteImageUrl && (
-              <Button
-                className=""
-                size="sm"
-                variant="outline"
-                onClick={onRemove}
-              >
-                <TrashIcon className="size-3" />
-                Remove
-              </Button>
-            )}
-            <Button
-              className=""
-              size="sm"
-              variant="outline"
-              onClick={() => setDialogOpen(true)}
-              {...getRootProps()}
-            >
-              <PenIcon className="size-3" />
-              Edit
-              <input {...getInputProps()} />
-            </Button>
-          </div>
-        </div>
-      </div>
-    </>
+    <section className="my-6 space-y-2">
+      <h3 className="font-medium">Board logo</h3>
+      {logoImageId && (
+        <Image
+          src={"/api/images/" + logoImageId}
+          alt="Current board logo"
+          width={60}
+          height={60}
+        />
+      )}
+      <label className="block">
+        Choose a logo{" "}
+        <input
+          type="file"
+          accept="image/*"
+          disabled={busy || update.isPending}
+          onChange={async (event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            const current = ++selection.current;
+            try {
+              await checkImageSource(file);
+              if (current === selection.current) {
+                setError("");
+                setDraft({
+                  url: URL.createObjectURL(file),
+                  revision,
+                  controller: new AbortController(),
+                });
+              }
+            } catch (error) {
+              if (current === selection.current)
+                setError(
+                  error instanceof Error
+                    ? error.message
+                    : "Unable to read image.",
+                );
+            }
+          }}
+        />
+      </label>
+      {logoImageId && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy || update.isPending}
+          onClick={() => {
+            setError("");
+            update.mutate(
+              { logoImageId: null, expectedRevision: revision },
+              {
+                onError: () =>
+                  setError("Could not remove the logo. Refresh and try again."),
+              },
+            );
+          }}
+        >
+          Remove logo
+        </Button>
+      )}
+      <p className="text-muted-foreground text-xs">{uploadHelp}</p>
+      {error && <p role="alert">{error}</p>}
+      {draft && (
+        <ImageCropper
+          open
+          imageSrc={draft.url}
+          committing={savingSettings}
+          onClose={() => {
+            if (committing.current) return;
+            draft.controller.abort();
+            setBusy(false);
+            setDraft(null);
+          }}
+          onCrop={save}
+        />
+      )}
+    </section>
   );
 }

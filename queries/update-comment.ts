@@ -1,71 +1,44 @@
-"server-only";
-
-import { db } from "@/db/db";
-import {
-  clean,
-  generateSQLEmbedding,
-  getImageUrls,
-  getPlainText,
-  isInappropriateCheck,
-} from "@/lib/utils-server";
-
-export const updateCommentQuery = async ({
-  commentId,
-  orgId,
-  userId,
-  content,
-}: {
-  commentId: string;
-  orgId: string;
-  userId: string;
-  content: string;
-}) => {
-  try {
-    return await db.transaction().execute(async (trx) => {
-      const { role } = await trx
-        .selectFrom("user_org")
-        .select("role")
-        .where("userId", "=", userId)
-        .where("orgId", "=", orgId)
-        .select("user_org.role")
-        .executeTakeFirstOrThrow();
-
-      const { authorId } = await trx
-        .selectFrom("comment")
-        .where("id", "=", commentId)
-        .select("comment.authorId")
-        .executeTakeFirstOrThrow();
-
-      if (role === "admin" || authorId === userId) {
-        const imageUrls = getImageUrls(content);
-        const plainText = getPlainText(content);
-
-        const isInappropriate = await isInappropriateCheck({
-          orgId,
-          plainText,
-          imageUrls,
-        });
-
-        if (isInappropriate) {
-          throw new Error("inappropriate-content");
-        }
-
-        const embedding = await generateSQLEmbedding(plainText);
-
-        return await trx
-          .updateTable("comment")
-          .set({
-            content: clean(content),
-            ...(embedding !== null && { embedding }),
-          })
-          .where("id", "=", commentId)
-          .returningAll()
-          .executeTakeFirstOrThrow();
-      } else {
-        throw new Error("Not authorized to update this comment");
-      }
-    });
-  } catch (error) {
-    throw error;
-  }
-};
+import "server-only";
+import { sql } from "kysely";
+import type { Actor } from "@/lib/auth/authorization";
+import { textContent } from "@/lib/utils-server";
+import { prepareContent, commitContent } from "./content-write";
+export async function updateCommentQuery(
+  input: Actor & {
+    commentId: string;
+    content: string;
+    expectedRevision: string;
+    signal?: AbortSignal;
+  },
+) {
+  const text = textContent(input.content);
+  const write = await prepareContent({
+    actor: input,
+    target: {
+      kind: "edit",
+      table: "comment",
+      id: input.commentId,
+      expectedRevision: input.expectedRevision,
+    },
+    text: text.plainText,
+    imageIds: text.imageIds,
+    signal: input.signal,
+  });
+  return commitContent(write, "comment", (trx) =>
+    trx
+      .updateTable("comment")
+      .set({
+        content: text.content,
+        plainText: text.plainText,
+        revision: sql`revision+1`,
+        updatedAt: sql`clock_timestamp()`,
+        embedding: null,
+        embeddingSkipped: false,
+        moderationState: write.coverage.state,
+      })
+      .where("id", "=", input.commentId)
+      .where("revision", "=", input.expectedRevision)
+      .returningAll()
+      .executeTakeFirstOrThrow(),
+  );
+}

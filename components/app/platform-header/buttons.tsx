@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,7 +20,7 @@ import {
 import { SignUpInDialog } from "@/components/app/sign-up-in/dialog";
 import { useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
-import { usePlatformUrl } from "@/hooks/use-platform-url";
+import { useBoardHref } from "@/hooks/use-board-href";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { usePathname } from "next/navigation";
 import { AccountSettings } from "@/components/app/account-settings";
@@ -37,12 +38,17 @@ export function PlatformHeaderButtons() {
   const [isSignUpInDialogOpen, setIsSignUpInDialogOpen] = useState(false);
   const [isAccountSettingsDialogOpen, setIsAccountSettingsDialogOpen] =
     useState(false);
-  const { session, signOut, isAdmin } = useAuth();
+  const { session, signOut, isAdmin, isLoaded } = useAuth();
   const isAdminPage = pathname.includes("/admin");
-  const platformUrl = usePlatformUrl();
+  const href = useBoardHref();
+  const boardRoot = href("/");
 
   const handleSignOut = async () => {
-    await signOut();
+    try {
+      await signOut();
+    } catch {
+      toast.error("Could not sign out. Try again.");
+    }
   };
 
   return (
@@ -59,10 +65,10 @@ export function PlatformHeaderButtons() {
       />
 
       <div className="flex items-center gap-1">
-        {isAdmin && platformUrl && (
+        {!isDrawerEmbed && isAdmin && boardRoot && (
           <Link
             className="xs:block hidden"
-            href={isAdminPage ? platformUrl : `${platformUrl}/admin`}
+            href={isAdminPage ? boardRoot : href(`/admin`)}
             target={isDrawerEmbed ? "_blank" : "_self"}
           >
             <Button variant="ghost" size="sm">
@@ -76,13 +82,14 @@ export function PlatformHeaderButtons() {
           </Link>
         )}
 
-        {!session && (
+        {isLoaded && !session && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 size="icon-sm"
                 variant="ghost"
                 className="text-muted-foreground hover:text-foreground"
+                aria-label="Sign in"
                 onClick={() => setIsSignUpInDialogOpen(true)}
               >
                 <LogInIcon className="size-4!" />
@@ -92,7 +99,7 @@ export function PlatformHeaderButtons() {
           </Tooltip>
         )}
 
-        {session && (
+        {!isDrawerEmbed && session && (
           <DropdownMenu>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -101,10 +108,11 @@ export function PlatformHeaderButtons() {
                     variant="ghost"
                     size="icon-sm"
                     className="rounded-full"
+                    aria-label="Account"
                   >
                     <Avatar className="size-6!">
                       <AvatarImage
-                        src={session?.user?.photoURL || undefined}
+                        src={session?.user?.image || undefined}
                         alt="User avatar image"
                       />
                       <AvatarFallback className="text-xs">
@@ -138,10 +146,10 @@ export function PlatformHeaderButtons() {
                 )}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              {session?.userOrg?.role === "admin" && (
+              {isAdmin && (
                 <DropdownMenuItem asChild>
                   <Link
-                    href={`${platformUrl}/admin`}
+                    href={href(`/admin`)}
                     className="flex items-center gap-2"
                   >
                     <ShieldIcon className="size-3.5!" />
