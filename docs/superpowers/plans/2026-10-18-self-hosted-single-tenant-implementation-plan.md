@@ -1,12 +1,12 @@
 # Self-hosted single-tenant implementation PR sequence
 
-**Date:** 2026-10-18. **Execution update (2026-11-02):** P01–P03 and their
-review fixes are merged into `single-tenant-self-hosting` (through PR #14).
-P04 is implemented in [PR #15](https://github.com/feedbackland/feedbackland/pull/15):
-all 21 cumulative phase-3 groups and the interactive keyless walkthrough pass
-locally and on CI. P05 is implemented in
-[PR #16](https://github.com/feedbackland/feedbackland/pull/16), stacked on P04's
-reviewed tip `2014cc3`. Merge P04 before merging P05.
+Originally dated October 18, 2026.
+
+**Execution update for December 1, 2026.** P01–P12 implementation landed on
+`single-tenant-self-hosting` through PR #23. All 45 automated phase-6 groups
+passed on the merged commit `cc03d757`. The P00 owner record and the P12 live
+checks remain open. P13 starts after PR #10 merges into `main`.
+[Acceptance run](https://github.com/feedbackland/feedbackland/actions/runs/46610605285) · [P00 owner record](../../../deploy/retirement/RECORD.md) · [P12 evidence](../reviews/2026-11-17-p12-integration-evidence.md)
 **Baseline:** `e159987a9d15d09c0b08c505cf644f34b8470f14`, branch
 `single-tenant-self-hosting`. **Integration PR:** [#10](https://github.com/feedbackland/feedbackland/pull/10).
 
@@ -109,11 +109,11 @@ itself authorize that external action.
 These are separately authorized external operations, not actions performed by
 writing this plan.
 
-- [ ] **Before P01 executes locally:** establish an isolated implementation
+- [x] **Before P01 executes locally:** establish an isolated implementation
       checkout/test environment with no hosted dotenv input and owned disposable
       databases. Operator credential files remain privately protected. This local
-      step permits feature-branch implementation; the external checklist below
-      is a gate for merging to main, not a prerequisite for writing code.
+      step permits feature-branch implementation. The external checklist below
+      is a gate for merging to main. [P01 isolation evidence](../reviews/2026-10-18-p01-foundations-evidence.md#p00-boundary)
 - [ ] Record hosted integration disconnection while retaining the serving
       deployment; a branch push must no longer create a Vercel status.
 - [ ] Record npm account email/2FA remediation and domain auto-renew, payment,
@@ -625,10 +625,11 @@ another admin's newer revision. **Next:** P12.
 **Entry:** P11. **Files:** complete CI matrix/harnesses, independent fixture
 sets, manual evidence and the design-to-implementation ledger.
 
-- [ ] Run cumulative exact-image V1–V23 legs due through phase 6: primary,
-      keyless, broken provider, search/index states, authorization, body/memory,
-      concurrency and active-client behavior. No future phase-7/8/9 check is
-      misreported as passed.
+- [x] Run the automated phase-6 checks on the exact integration image for
+      primary and keyless flows, broken providers, search/index states,
+      authorization, body/memory limits, concurrency and active clients.
+      All 45 groups passed on `cc03d757`. Paid and operator checks are tracked
+      separately below. [Post-merge acceptance archive](https://github.com/feedbackland/feedbackland/actions/runs/46610605285/artifacts/15470829195)
 - [x] Add independent selection/held-out moderation fixtures and maximum
       request/cost fixtures. Validate and hash them in the cumulative gate.
 - [x] Observe keyless DNS and outbound network attempts with optional auth/mail
