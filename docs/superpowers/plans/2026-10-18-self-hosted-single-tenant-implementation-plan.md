@@ -117,8 +117,11 @@ writing this plan.
 - [x] Record hosted integration disconnection while retaining the serving
       deployment. The December 1 integration push started GitHub Actions and
       produced no Vercel status or deployment. [Operator evidence](../../../deploy/retirement/RECORD.md#before-the-first-release-merge-to-main)
-- [ ] Record npm account email/2FA remediation and domain auto-renew, payment,
-      backup contact, annual parking check and succession responsibilities.
+- [x] Record npm account email and two-factor authentication. The release
+      owner confirmed both account settings on December 1, 2026.
+      [Owner record](../../../deploy/retirement/RECORD.md#before-the-first-release-merge-to-main)
+- [ ] Record domain auto-renew, payment, backup contact, annual parking check
+      and succession responsibilities.
 - [ ] Record signup freeze, notice date, precise shutdown/export dates at
       least thirty calendar days after notice, and private export handling.
 - [ ] Move hosted-era `.env` credentials out of the implementation checkout
