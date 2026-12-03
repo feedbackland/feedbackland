@@ -186,6 +186,12 @@ export async function verifySearchRelevance(
     mock.handler = normal;
     await db.deleteFrom("feedback").execute();
     await enable(false);
+    const saved = await db
+      .selectFrom("ai_settings")
+      .select("options")
+      .where("id", "=", 1)
+      .executeTakeFirstOrThrow();
+    assert(!Object.hasOwn(saved.options as object, "checkSearchRelevance"));
     // The alternate model invalidated the previous chat check. Restore fixture
     // readiness without consuming the administrator's manual diagnostic quota.
     const ticket = await beginCheck(await configuration());

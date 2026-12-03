@@ -660,6 +660,10 @@ async function writeConfiguration(
     (change.apiKey != null && !keySchema.safeParse(change.apiKey).success)
   )
     throw new AiError("invalid-input");
+  // An explicit opt-out must also be readable by replicas with the previous
+  // strict options schema. Absence and false have the same effective identity.
+  if (options.data.checkSearchRelevance === false)
+    delete options.data.checkSearchRelevance;
   const key = change.apiKey;
   if (
     change.enabled === true &&
