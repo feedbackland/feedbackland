@@ -55,11 +55,11 @@ const price = z
 const name = z.string().regex(/^[A-Za-z0-9._:/ -]{1,128}$/);
 const keyInfo = z.object({
   data: z.object({
-    limit: z.number().positive(),
-    limit_remaining: z.number().positive(),
-    limit_reset: z.null(),
+    limit: z.number().positive().nullable(),
+    limit_remaining: z.number().positive().nullable(),
+    limit_reset: z.enum(["daily", "weekly", "monthly"]).nullable(),
     is_free_tier: z.literal(false),
-    include_byok_in_limit: z.literal(true),
+    include_byok_in_limit: z.boolean(),
     is_management_key: z.boolean().optional(),
     is_provisioning_key: z.boolean().optional(),
   }),
@@ -91,20 +91,34 @@ const tokenCount = (value: unknown) =>
     ? value
     : null;
 
-export function assertCalibrationKey(value: unknown, maxUsd: number) {
-  const info = keyInfo.safeParse(value);
+type SpendingLimit = number | "unlimited";
+
+export function assertCalibrationKey(value: unknown, maxUsd: SpendingLimit) {
+  const info = keyInfo.safeParse(value).data?.data;
+  if (!info || info.is_management_key || info.is_provisioning_key)
+    throw new MeasurementError(
+      "Use a funded inference key with available credit",
+    );
   if (
-    !info.success ||
-    info.data.data.limit > maxUsd ||
-    info.data.data.is_management_key ||
-    info.data.data.is_provisioning_key
+    maxUsd !== "unlimited" &&
+    (!Number.isFinite(maxUsd) ||
+      maxUsd <= 0 ||
+      info.limit === null ||
+      info.limit > maxUsd ||
+      info.limit_reset !== null ||
+      !info.include_byok_in_limit)
   )
     throw new MeasurementError(
       "Use a funded inference key with a non-resetting limit at or below --max-usd and BYOK included in the limit",
     );
-  if (info.data.data.limit_remaining > info.data.data.limit)
+  if (
+    (info.limit === null) !== (info.limit_remaining === null) ||
+    (info.limit !== null &&
+      info.limit_remaining !== null &&
+      info.limit_remaining > info.limit)
+  )
     throw new MeasurementError("Invalid remaining OpenRouter key limit");
-  return info.data.data.limit_remaining;
+  return info.limit_remaining;
 }
 
 async function readMetadata(
@@ -268,7 +282,11 @@ export function estimateEmbeddingCost(
   return null;
 }
 
-type Bounds = { maxUsd: number; maxRequests: number; maxCandidates: number };
+type Bounds = {
+  maxUsd: SpendingLimit;
+  maxRequests: number;
+  maxCandidates: number;
+};
 type MeasureOptions = {
   key: string;
   sourceCommit: string;
@@ -313,7 +331,7 @@ export async function measureRelease({
       | {
           minimumRequests: number;
           maximumRequests: number;
-          remainingUsd: number;
+          remainingUsd: number | null;
           unknownRequestPrices: number;
           screeningReferenceUsd: number | null;
           screeningTokenEstimateUsd: number;
@@ -357,7 +375,7 @@ export async function measureRelease({
     assertCalibrationKey(
       await readMetadata("/key", key, transport),
       bounds.maxUsd,
-    );
+    ) ?? Number.POSITIVE_INFINITY;
 
   async function readReleaseChatListing() {
     const rows = catalogueData.parse(
@@ -514,7 +532,7 @@ export async function measureRelease({
         report.observedCostUsd += row.costUsd;
         remainingUsd -= row.costUsd;
         report.unpricedRequests--;
-      } else refreshBalance = true;
+      } else refreshBalance = Number.isFinite(remainingUsd);
       await checkpoint(report);
       if (remainingUsd < -1e-10)
         throw new MeasurementError(
@@ -663,7 +681,7 @@ export async function measureRelease({
     report.preflight = {
       minimumRequests,
       maximumRequests,
-      remainingUsd,
+      remainingUsd: Number.isFinite(remainingUsd) ? remainingUsd : null,
       screeningTokenEstimateUsd,
       unknownRequestPrices: model.pricing.request == null ? 1 : 0,
       screeningReferenceUsd:
@@ -994,8 +1012,11 @@ async function main() {
     );
     return;
   }
-  const bounds = {
-    maxUsd: positive(values["max-usd"], 100, "--max-usd"),
+  const bounds: Bounds = {
+    maxUsd:
+      values["max-usd"] === "unlimited"
+        ? "unlimited"
+        : positive(values["max-usd"], 100, "--max-usd"),
     maxRequests: positive(values["max-requests"], 5000, "--max-requests", true),
     maxCandidates: positive(
       values["max-candidates"] ?? "1",
@@ -1007,7 +1028,7 @@ async function main() {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   if (!key)
     throw new MeasurementError(
-      "Supply a dedicated capped OPENROUTER_API_KEY from your secret manager",
+      "Supply the authorized OPENROUTER_API_KEY from your secret manager",
     );
   if (
     await command("git", ["status", "--porcelain", "--untracked-files=normal"])

@@ -37,6 +37,7 @@ import {
   type ModerationFixture,
 } from "../ai-release-fixtures";
 import {
+  assertCalibrationKey,
   estimateEmbeddingCost,
   measureRelease,
   releaseManifest,
@@ -331,6 +332,7 @@ function provider(
   {
     fence = false,
     cap = true,
+    uncappedKey = false,
     missingChatFee = false,
     missingEmbedFee = false,
     retry,
@@ -347,6 +349,7 @@ function provider(
   }: {
     fence?: boolean | string;
     cap?: boolean;
+    uncappedKey?: boolean;
     missingChatFee?: boolean;
     missingEmbedFee?: boolean;
     retry?: "context-length" | "provider-input" | "unpriced";
@@ -391,8 +394,12 @@ function provider(
       return Response.json({
         data: {
           ...sampleKey,
-          limit_remaining:
-            exhaustedOnRefresh && requests.length ? 0 : remaining,
+          limit: uncappedKey ? null : sampleKey.limit,
+          limit_remaining: uncappedKey
+            ? null
+            : exhaustedOnRefresh && requests.length
+              ? 0
+              : remaining,
           include_byok_in_limit: cap,
         },
       });
@@ -786,6 +793,47 @@ async function calibrationContracts() {
   const noByokCap = await run({ cap: false });
   assert.match(noByokCap.result.error ?? "", /BYOK included/);
   assert.equal(noByokCap.requests.length, 0);
+  const accountKey = {
+    data: {
+      ...sampleKey,
+      limit: null,
+      limit_remaining: null,
+      include_byok_in_limit: false,
+    },
+  };
+  assert.equal(assertCalibrationKey(accountKey, "unlimited"), null);
+  assert.throws(() => assertCalibrationKey(accountKey, 2), /non-resetting/);
+  for (const diff of [
+    { is_management_key: true },
+    { is_provisioning_key: true },
+    { limit_remaining: 2 },
+  ])
+    assert.throws(() =>
+      assertCalibrationKey(
+        { data: { ...accountKey.data, ...diff } },
+        "unlimited",
+      ),
+    );
+  const unlimited = await run(
+    { uncappedKey: true, cap: false },
+    { maxUsd: "unlimited" },
+  );
+  assert.equal(
+    unlimited.result.status,
+    "measured",
+    unlimited.result.error ?? "uncapped measurement",
+  );
+  assert.equal(unlimited.result.paidRequests, 226);
+  assert.equal(unlimited.result.preflight?.remainingUsd, null);
+  assert.equal(unlimited.result.bounds.maxUsd, "unlimited");
+  assert(unlimited.result.observedCostUsd > 0);
+  assert(unlimited.result.unpricedRequests > 0);
+  const limitedRequests = await run(
+    { uncappedKey: true },
+    { maxUsd: "unlimited", maxRequests: 225 },
+  );
+  assert.equal(limitedRequests.requests.length, 0);
+  assert.match(limitedRequests.result.error ?? "", /request limit/);
   for (const bounds of [{ maxRequests: 225 }, { maxCandidates: 2 }]) {
     const capped = await run({}, bounds);
     assert.match(
@@ -974,6 +1022,13 @@ async function calibrationContracts() {
   assert.throws(() => evidenceFor(measured.result), /unsupported private/);
   const transcript = { ...measured.result, source: "openrouter" };
   const verified = evidenceFor(transcript);
+  evidenceFor({ ...unlimited.result, source: "openrouter" });
+  assert.throws(() =>
+    evidenceFor({
+      ...transcript,
+      bounds: { ...transcript.bounds, maxUsd: null },
+    }),
+  );
   // A correct text-only guess cannot certify an image, even in an otherwise valid report.
   const visionFallback = lostImage.result.attempts.filter((a) =>
     a.case.startsWith("validate-029/screen"),

@@ -105,7 +105,7 @@ const evidence = z.object({
     version: z.string().refine(isHydrogenRevision),
   }),
   bounds: z.object({
-    maxUsd: money.positive(),
+    maxUsd: z.union([money.positive(), z.literal("unlimited")]),
     maxRequests: z.number().int().positive(),
     maxCandidates: z.literal(1),
   }),
@@ -207,7 +207,8 @@ export function validateMeasuredReport(
   );
   assert(
     report.paidRequests <= report.bounds.maxRequests &&
-      report.observedCostUsd <= report.bounds.maxUsd,
+      (report.bounds.maxUsd === "unlimited" ||
+        report.observedCostUsd <= report.bounds.maxUsd),
     "Measurement exceeds its bounds",
   );
   const [candidate] = report.candidates;
