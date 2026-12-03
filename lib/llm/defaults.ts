@@ -27,7 +27,7 @@ export const defaults: Options = {
   privacy: "deny",
   vision: true,
   searchMaxDistance: 0.55,
-  checkSearchRelevance: false,
+  checkSearchRelevance: true,
   timeoutMs: 15000,
   dailyCallLimit: 5000,
 };

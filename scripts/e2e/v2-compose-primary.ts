@@ -43,7 +43,7 @@ export function verifyAppliedDefaults(
   assert.equal(status.options.model, measured.chatModel);
   assert.equal(status.options.embeddingModel, measured.embeddingModel);
   assert.equal(status.options.searchMaxDistance, cutoff);
-  assert.equal(status.options.checkSearchRelevance, false);
+  assert.equal(status.options.checkSearchRelevance, true);
   assert.equal(status.options.privacy, "deny");
   assert.equal(status.options.vision, true);
   assert.equal(status.dimensions, measured.width);
@@ -61,6 +61,7 @@ export function syntheticSearchPairs(
     queryVector: axis(i),
     document: axis(pair.expected === "related" ? i : (i + 1) % pairs.length),
     distance: pair.expected === "related" ? 0 : 1,
+    intent: null as string | null,
   }));
 }
 
@@ -123,12 +124,13 @@ async function searchCalibration(path?: string, approvalPath?: string) {
         embeddingModel: result.embeddingModel,
         width: result.embeddingWidth,
       },
-      cutoff: result.search.searchMaxDistance,
+      cutoff: result.search.appliedRadius,
       pairs: fixtures.search.map((p, i) => ({
         ...p,
         queryVector: result.searchVectors[i].query,
         document: result.searchVectors[i].document,
         distance: result.search.distances[i].distance,
+        intent: result.search.queryPlans[i].text,
       })),
     };
   }
@@ -224,7 +226,7 @@ async function exerciseCalibratedSearch(
           : {
               pageSize: 100,
               categories: null,
-              excludeComments: true,
+              excludeComments: false,
               excludeFeedback: false,
               unseenOnly: false,
             }),
@@ -374,6 +376,7 @@ async function runCompose(
           calibration.pairs.map((pair) => ({
             text: pair.query,
             query: pair.queryVector,
+            intent: pair.intent,
           })),
         ),
       );

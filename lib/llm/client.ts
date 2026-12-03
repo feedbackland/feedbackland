@@ -3,6 +3,11 @@ import { embeddingRequestLimit } from "../ai-request-limits";
 export { embeddingRequestLimit };
 import { z } from "zod";
 import { isGeminiHydrogen } from "./chat-model";
+import {
+  queryIntentFormat,
+  queryIntentPrompt,
+} from "../search/query-intent-input";
+import { canonicalSearchText } from "../search/text";
 import { getConfig } from "../config";
 import { deadline, checkDeadline, type Deadline } from "./deadline";
 import { setTimeout as pause } from "node:timers/promises";
@@ -367,6 +372,7 @@ async function runChat<T>(
     messages,
     maxRetries: 0,
     maxOutputTokens: outputTokens[feature],
+    ...(feature === "search-relevance" ? { temperature: 0 } : {}),
     abortSignal: ctx.signal,
     providerOptions: {
       openrouter: {
@@ -387,7 +393,13 @@ async function runChat<T>(
           "check",
           "search-relevance",
         ].includes(feature)
-          ? { response_format: moderationFormat ?? { type: "json_object" } }
+          ? {
+              response_format:
+                moderationFormat ??
+                (feature === "search-relevance" && hydrogen
+                  ? queryIntentFormat
+                  : { type: "json_object" }),
+            }
           : {}),
         ...(feature === "ask-ai" && !hydrogen
           ? { feedbackland_cache: prepared.cacheCorpus ? "corpus" : "system" }
@@ -476,6 +488,16 @@ function prepareChatCall(
   input: ChatInput,
   controls: ChatControls<unknown>,
 ) {
+  if (
+    feature === "search-relevance" &&
+    (input.system !== queryIntentPrompt ||
+      !input.text ||
+      canonicalSearchText(input.text) !== input.text ||
+      input.history?.length ||
+      input.items?.length ||
+      input.reviewHeading !== undefined)
+  )
+    throw new AiError("invalid-input");
   const prepared = prepareChat(feature, input);
   const vision = planVision(controls.images ?? []);
   if (

@@ -202,14 +202,13 @@ export function Advanced({ status: s }: { status: AiStatus }) {
               }
               onChange={(e) => edit("checkSearchRelevance", e.target.checked)}
             />{" "}
-            Check search relevance with Gemini Hydrogen
+            Refine search queries with Gemini Hydrogen
           </label>
           <p className="text-sm">
-            When enabled and Hydrogen is selected, a new semantic search can
-            send the query and excerpts from up to 20 screened posts visible in
-            the results to OpenRouter. This adds up to one paid request per
-            search. Comments, images and unscreened posts stay out of this
-            request.
+            When results are near the distance limit, Hydrogen can suggest words
+            for the action you searched for. This sends only your search query
+            and adds up to one paid request per new search. Feedbackland checks
+            posts and comments against those words on this board.
           </p>
           {(
             [

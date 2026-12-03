@@ -22,12 +22,15 @@ import { matchesIndexGeneration } from "../llm/settings-store";
 import { enforceSearchEmbeddingLimit, enforceSearchLimit } from "../rate-limit";
 import {
   materialize,
-  screenedSearchExcerpts,
-  searchExcerptsForCheck,
+  needsQueryIntent,
   type SearchScope,
   type StoredResult,
 } from "./candidates";
-import { relevanceInput, relevantPositions } from "./relevance";
+import {
+  compileQueryIntent,
+  parseQueryIntent,
+  queryIntentInput,
+} from "./query-intent";
 
 export type SearchCursor = { capability: string; nextOrdinal: number };
 type Request = SearchScope & {
@@ -258,7 +261,7 @@ export async function searchPage(request: Request) {
           maxDistance: semantic.index.config.options.searchMaxDistance,
         }
       : undefined;
-    const rejected = new Map<string, string>();
+    let match: ReturnType<typeof compileQueryIntent> | undefined;
     if (
       semantic &&
       scan &&
@@ -267,31 +270,26 @@ export async function searchPage(request: Request) {
     ) {
       const { index, wall } = semantic;
       try {
-        const excerpts = await contentTransaction(
+        const needed = await contentTransaction(
           wall.signal,
           async (trx) => {
             await admin(trx, request, true);
             await guardIndex(trx, index);
-            return searchExcerptsForCheck(trx, scope, scan);
+            return needsQueryIntent(trx, scope, scan);
           },
           "repeatable read",
         );
-        if (excerpts.length) {
+        if (needed) {
           const checked = await callChat(
             "search-relevance",
-            relevanceInput(text, excerpts),
+            queryIntentInput(text),
             {
               content: { config: index.config, wall },
               actor: scope.surface === "activity" ? request.actor : undefined,
-              validateText: (value) =>
-                relevantPositions(value, excerpts.length),
+              validateText: parseQueryIntent,
             },
           );
-          const matches = checked.value;
-          if (matches)
-            excerpts.forEach((row, i) => {
-              if (!matches.has(i + 1)) rejected.set(row.id, row.revision);
-            });
+          if (checked.value) match = compileQueryIntent(text, checked.value);
         }
       } catch {
         // The extra check is best effort. Re-authorize and materialize the ordinary
@@ -304,22 +302,15 @@ export async function searchPage(request: Request) {
       async (trx) => {
         await admin(trx, request, true);
         if (semantic) await guardIndex(trx, semantic.index);
-        const materialized = await materialize(trx, scope, text, scan);
-        const { truncated } = materialized;
-        let results = materialized.results;
-        if (rejected.size) {
-          // A concurrent edit, moderation change, deletion or a shifted window
-          // must never let a verdict about an old excerpt hide a different row.
-          const fresh = await screenedSearchExcerpts(trx, results);
-          const hidden = new Set(
-            fresh
-              .filter((row) => rejected.get(row.id) === row.revision)
-              .map((row) => row.id),
-          );
-          results = results.filter(
-            ([kind, id]) => kind !== "post" || !hidden.has(id),
-          );
-        }
+        // Match the current, authorized rows in the materialization snapshot.
+        // The provider response depends exclusively on the query.
+        const { results, truncated } = await materialize(
+          trx,
+          scope,
+          text,
+          scan,
+          match,
+        );
         request.signal?.throwIfAborted();
         const row = await trx
           .updateTable("search_session")

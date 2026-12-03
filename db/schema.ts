@@ -86,6 +86,7 @@ export interface AiSettings {
   keyUndo: Json | null;
   lastCheck: Json | null;
   options: Generated<Json>;
+  querySearchEnabled: boolean | null;
   revision: Generated<Int8>;
   updatedAt: Generated<Timestamp>;
   updatedBy: string | null;

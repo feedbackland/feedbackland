@@ -10,7 +10,13 @@ import {
   outputTokens,
 } from "../lib/ai-request-limits";
 import { calibrationClient } from "../lib/llm/client";
-import { relevanceInput, relevanceLimits } from "../lib/search/relevance";
+import {
+  compileQueryIntent,
+  corroborationDistance,
+  parseQueryIntent,
+  queryIntentFormat,
+  queryIntentInput,
+} from "../lib/search/query-intent";
 import {
   checkImage,
   validateConnectionReply,
@@ -237,10 +243,8 @@ export function releaseManifest(fixtures: Fixtures) {
         titleReview,
         rewritePrompt,
         JSON.stringify(connectionChat),
-        JSON.stringify(relevanceLimits),
-        JSON.stringify(
-          relevanceInput("Query", [{ title: "Title", body: "Body" }]),
-        ),
+        JSON.stringify(queryIntentInput("Query")),
+        JSON.stringify(queryIntentFormat),
         connectionText,
         JSON.stringify(outputTokens),
         ...releaseRequestShapes().map(({ input }) =>
@@ -682,7 +686,8 @@ export async function measureRelease({
     const shapes = releaseRequestShapes();
     const embeddingCalls = 1 + 2 * fixtures.search.length + examples.length;
     const selectionCalls = fixtures.selection.length;
-    const qualificationCalls = 2 * examples.length + 1 + shapes.length;
+    const qualificationCalls =
+      2 * examples.length + 1 + shapes.length + fixtures.search.length;
     const minimumRequests =
       selectionCalls +
       qualificationCalls +
@@ -693,6 +698,7 @@ export async function measureRelease({
       3 * examples.length +
       1 +
       shapes.length +
+      fixtures.search.length +
       2 * fixtures.heldOut.length +
       embeddingCalls;
     const knownFees = (model.pricing.request ?? 0) * selectionCalls;
@@ -871,16 +877,49 @@ export async function measureRelease({
         document: document.vector,
       });
     }
-    const search = searchCutoff(
+    const raw = searchCutoff(
       await distances(pairs),
       defaults.searchMaxDistance,
     );
-    report.searchDiagnostic = search;
+    report.searchDiagnostic = raw;
     await checkpoint(report);
-    if (search.searchMaxDistance === null)
-      throw new MeasurementError(
-        "Related and unrelated pgvector distances overlap",
+    const queryPlans = [];
+    for (const [i, pair] of fixtures.search.entries()) {
+      // Fetch each query plan even if its own labelled post is outside the
+      // radius. Another post on the exact-image board can require refinement.
+      const observed = await step(pair.id + "/intent", base.model, (client) =>
+        client.chat("search-relevance", queryIntentInput(pair.query), base, {
+          validateText: parseQueryIntent,
+        }),
       );
+      if (!observed.value?.value)
+        throw new MeasurementError("Invalid search query plan for " + pair.id);
+      const { distance } = raw.distances[i];
+      const returned =
+        distance <= defaults.searchMaxDistance &&
+        (distance <= corroborationDistance(defaults.searchMaxDistance) ||
+          compileQueryIntent(pair.query, observed.value.value)(
+            pair.title,
+            pair.post,
+            distance,
+            defaults.searchMaxDistance,
+          ));
+      queryPlans.push({ id: pair.id, text: observed.value.text, returned });
+    }
+    if (
+      queryPlans.some(
+        (row, i) =>
+          row.returned !== (fixtures.search[i].expected === "related"),
+      )
+    )
+      throw new MeasurementError(
+        "Default search verdicts differ from the signed pairs",
+      );
+    const search = {
+      ...raw,
+      appliedRadius: defaults.searchMaxDistance,
+      queryPlans,
+    };
 
     const embeddings = [];
     for (const { id, text } of examples) {
@@ -968,7 +1007,7 @@ export async function measureRelease({
         : null,
       operatorReview: [
         "independent headings",
-        "apply model and measured midpoint",
+        "verify selected model and qualified retrieval radius",
         "exact-image board search",
       ],
     };

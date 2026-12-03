@@ -3,7 +3,7 @@ import { sql, type RawBuilder, type Transaction } from "kysely";
 import type { DB } from "../../db/schema";
 import { vectorDistance } from "../../db/vector";
 import type { VectorMetadata } from "../runtime-state";
-import { relevanceLimits } from "./relevance";
+import { corroborationDistance, localSearchTextLimit } from "./query-intent";
 import type {
   FeedbackStatus,
   FeedbackCategories,
@@ -31,31 +31,6 @@ export type Candidate = {
 };
 export type StoredResult = [Candidate["kind"], string, number | null];
 export const resultLimit = 1000;
-export async function screenedSearchExcerpts(
-  trx: Transaction<DB>,
-  results: readonly StoredResult[],
-) {
-  const ids = results
-    .slice(0, relevanceLimits.candidates)
-    .filter(([kind, , distance]) => kind === "post" && distance !== null)
-    .map(([, id]) => id);
-  if (!ids.length) return [];
-  // The caller materialized this viewer's filtered results in the same snapshot.
-  // Only fully screened, published feedback can enter the extra provider call.
-  const rows = await trx
-    .selectFrom("feedback")
-    .select([
-      "id",
-      "revision",
-      sql<string>`left(title, ${relevanceLimits.titleBytes})`.as("title"),
-      sql<string>`left("plainText", ${relevanceLimits.bodyBytes})`.as("body"),
-    ])
-    .where("id", "in", ids)
-    .where("moderationState", "=", "screened")
-    .execute();
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  return ids.flatMap((id) => byId.get(id) ?? []);
-}
 export async function prepareSemanticScan(
   trx: Transaction<DB>,
   version: string,
@@ -125,25 +100,61 @@ export function semanticCandidates(
   return sql<Candidate>`select * from (${sql.join(queries, sql` union all `)}) candidates where distance<=${semantic.maxDistance}
     order by distance,kind,id limit ${resultCount}`;
 }
-export async function searchExcerptsForCheck(
+export async function needsQueryIntent(
   trx: Transaction<DB>,
   scope: SearchScope,
   semantic: Semantic,
 ) {
   const cap = await prepareSemanticScan(trx, semantic.physical.version);
-  // Use the ordinary HNSW candidate pool and tie-breaks. The relevance request
-  // needs only the semantic prefix, so it never scans the unindexed ILIKE tail.
-  const query = semanticCandidates(
-    scope,
-    semantic,
-    cap + 1,
-    relevanceLimits.candidates,
-  );
-  if (!query) return [];
-  const { rows } = await query.execute(trx);
-  return screenedSearchExcerpts(
-    trx,
-    rows.map((row) => [row.kind, row.id, row.distance]),
+  const query = semanticCandidates(scope, semantic, cap + 1, cap);
+  if (!query) return false;
+  const { rows } = await sql<{ needed: boolean }>`select exists(
+    select 1 from (${query}) hits where distance > ${corroborationDistance(semantic.maxDistance)}
+  ) as needed`.execute(trx);
+  return rows[0].needed;
+}
+
+type LocalMatch = (
+  title: string,
+  body: string,
+  distance: number,
+  radius: number,
+) => boolean;
+
+async function refineCandidates(
+  trx: Transaction<DB>,
+  rows: Candidate[],
+  radius: number,
+  match: LocalMatch,
+) {
+  const kept = new Set<string>();
+  const strong = corroborationDistance(radius);
+  for (const kind of ["post", "comment"] as const) {
+    const distances = new Map(
+      rows
+        .filter(
+          (r) => r.kind === kind && r.distance !== null && r.distance > strong,
+        )
+        .map((r) => [r.id, r.distance!]),
+    );
+    const ids = [...distances.keys()];
+    if (!ids.length) continue;
+    const table = sql.table(kind === "post" ? "feedback" : "comment");
+    const title =
+      kind === "post" ? sql`left(title,${localSearchTextLimit})` : sql`''`;
+    const docs = await sql<{ id: string; title: string; body: string }>`
+      select id,${title} as title,left("plainText",${localSearchTextLimit}) as body from ${table}
+      where id in (${sql.join(ids)})
+    `.execute(trx);
+    for (const doc of docs.rows)
+      if (match(doc.title, doc.body, distances.get(doc.id)!, radius))
+        kept.add(kind + doc.id);
+  }
+  return rows.filter(
+    (row) =>
+      row.distance === null ||
+      row.distance <= strong ||
+      kept.has(row.kind + row.id),
   );
 }
 export async function materialize(
@@ -151,6 +162,7 @@ export async function materialize(
   scope: SearchScope,
   text: string,
   semantic?: Semantic,
+  match?: LocalMatch,
 ) {
   const candidates: Candidate[] = [];
   let truncated = false;
@@ -161,7 +173,12 @@ export async function materialize(
       const { rows } = await query.execute(trx);
       truncated =
         rows.length > cap || (cap < resultLimit && rows.length === cap);
-      candidates.push(...rows.slice(0, cap));
+      const bounded = rows.slice(0, cap);
+      candidates.push(
+        ...(match
+          ? await refineCandidates(trx, bounded, semantic.maxDistance, match)
+          : bounded),
+      );
     }
   }
   const pattern = "%" + text.replace(/[\\%_]/g, (c) => "\\" + c) + "%";

@@ -296,6 +296,7 @@ export async function phaseOne(image: string, runId: string, check: Check) {
             "0005_insight_members",
             "0006_ai_onboarding",
             "0007_search_relevance",
+            "0008_query_search",
           ],
         );
         assert.equal(

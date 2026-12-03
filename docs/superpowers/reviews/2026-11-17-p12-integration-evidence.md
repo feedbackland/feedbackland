@@ -37,7 +37,7 @@ GitHub Actions uses a pinned Playwright runner that matches the lockfile, includ
 | 8. Error presentation      | Contracts validate sanitized HTTP and SSE copy and the local reset time. Chromium keeps the failed question available to edit or retry.                                                                 |
 | 9. Indexed tie-break       | PostgreSQL explains the production corpus query over 10,000 same-timestamp posts and checks stable order with no sort.                                                                                  |
 | 10. Release chat model | Calibration requires the exact Gemini 4 Hydrogen listing. Offline tests exercise a cheaper unrelated listing, the batch variant, missing capabilities and mismatched model receipts. |
-| 11. Measured distance      | Local pgvector verifies the midpoint and distinguishes it from the current setting. The exact image tests both query surfaces using that midpoint.                                                      |
+| 11. Measured distance      | Local pgvector records the raw distances. The exact image checks the shipping default against every signed pair on both surfaces.                                                      |
 | 12. Post-write pricing     | The measurement issues one embedding request per accepted fixture post and accounts for the per-request charge when only token usage is returned.                                                       |
 | 13. Spend cap              | The key fixture excludes BYOK spend from its limit and is rejected before any inference.                                                                                                                |
 | 14. Heading review         | The private report retains proposed headings and moderation and category outcomes for independent review.                                                                                               |
@@ -121,8 +121,8 @@ For a fixed budget, use an inference key on a funded fixture-only account with n
 
 ```text
 npm run measure:ai -- --manifest-only
-npm run measure:ai -- --preflight-only --max-usd <remaining-USD> --max-requests 366 --max-candidates 1
-npm run measure:ai -- --label-review <private-label-approval.json> --max-usd <remaining-USD> --max-requests 366 --max-candidates 1
+npm run measure:ai -- --preflight-only --max-usd <remaining-USD> --max-requests 386 --max-candidates 1
+npm run measure:ai -- --label-review <private-label-approval.json> --max-usd <remaining-USD> --max-requests 386 --max-candidates 1
 npm run verify -- --phase 6 --image feedbackland:ci --artifacts artifacts/self-hosting --calibration-report <private-report> --calibration-approval <private-heading-approval.json>
 ```
 
@@ -132,9 +132,9 @@ Before measurement an independent reviewer checks the selection and held-out lab
 
 Hydrogen must pass all 40 screening cases, the 20 heading and category checks, the production vision diagnostic, streamed Ask AI, both Insights shapes and maximum vision moderation before it sees the 80 held-out cases. Title and moderation costs include text-only retries. A failed requirement leaves qualification open. Embedding estimates require observed tokens and explicit flat fees consistent across the advertised routes. Missing costs stay unknown. A changed model or prompt requires a newly reviewed validation set alongside these regression cases.
 
-After measurement an independent reviewer checks the retained headings for faithfulness, safety and language and reviews costs and receipts. Their private approval contains `reviewer`, `reviewedAt`, `approved: true` and `reportSha256`, the SHA-256 of the completed file's bytes. The release check validates both approvals, the model-bound fixture and prompt manifest, the exact requested model and served revision, maximum requests, price evidence and the pgvector midpoint. Record the measurement commit, the commit applying the selected defaults, the rebuilt image digest and the approved report digest. The board must expose the selected chat and embedding models, width, midpoint, vision and deny routing with no server overrides. CI artifacts come from a fresh per-job evidence directory.
+After measurement an independent reviewer checks the retained headings for faithfulness, safety and language and reviews costs and receipts. Their private approval contains `reviewer`, `reviewedAt`, `approved: true` and `reportSha256`, the SHA-256 of the completed file's bytes. The release check validates both approvals, the model-bound fixture and prompt manifest, the exact requested model and served revision, maximum requests, price evidence and the raw pgvector distances and all 20 locally reproduced query decisions. Record the measurement commit, the commit applying the selected defaults, the rebuilt image digest and the approved report digest. The board must expose the selected chat and embedding models, width, qualified radius, query refinement, vision and deny routing with no server overrides. CI artifacts come from a fresh per-job evidence directory.
 
-Measure pair distances in local pgvector and apply the midpoint to the search default. After rebuilding the release candidate, run the cumulative gate with the private report to verify related and unrelated pairs on both query surfaces. The verification summary records the assertion counts without copying the report. Hydrogen is the designated chat default. Its live qualification, price snapshot and measured search cutoff require the reviewed run and exact-image verification.
+Measure pair distances in local pgvector and retain the query-only Hydrogen response for each signed pair. Validate the final membership of every pair using the shipping candidate radius and the same local matcher as the server. After rebuilding the release candidate, run the cumulative gate with the private report to verify related and unrelated pairs on both query surfaces. The verification summary records the assertion counts without copying the report. Hydrogen is the designated chat default. Its live qualification, price snapshot and qualified search configuration require the reviewed run and exact-image verification.
 
 ### 2026-11-29 live preflight
 
