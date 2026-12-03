@@ -508,7 +508,7 @@ function provider(
       assert(!JSON.stringify(body.messages).includes("cache_control"));
     }
     if (prompt === connectionChat.system) {
-      assert.equal(body.max_tokens, 64);
+      assert.equal(body.max_tokens, 512);
       content =
         fence === true || fence === body.model
           ? String.fromCharCode(96).repeat(3) +

@@ -184,7 +184,7 @@ export async function verifyModelShapes() {
     rewrite: [48000, 2048],
     insights: [64000, 4096],
     "ask-ai": [128000, 4096],
-    check: [48000, 64],
+    check: [48000, 512],
   } as const;
   const system = "fixture";
   for (const [feature, [bytes, tokens]] of Object.entries(expected) as [
