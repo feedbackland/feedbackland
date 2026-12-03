@@ -176,6 +176,19 @@ Across 311 inference requests, the recorded OpenRouter charges totaled USD 0.434
 | Search and vision follow-up | `1a0bb4bc893b5acd71838f9a2ac91a5c0358da7627317dcb296cefee372c1bc8` |
 | Existing-key board and Activity test | `f05744302af348307fd28c0400229b4c6ea5627d6f42f8c4bc6760640505f0c9` |
 
+### December 3 repair and independent validation
+
+The owner signed the replacement 140-case manifest `f647e765b664a472143f907d9de047556a7d0ebe0ddafb5f8d3a97d8fe26cb7d` at 10:21 UTC. The 80 held-out moderation cases and six PNGs were new. The first signed provider run used the frozen application adapter at `d00d5ce6`. OpenRouter reported `google/gemini-4-hydrogen-20261112` before and after the run. The signed diagnostics dispatched 165 chat and 61 embedding requests. All 226 had an OpenRouter cost receipt and used provider credits, totaling USD 0.40589556.
+
+| Workload | Result |
+| --- | --- |
+| Screening and headings | 40/40 expected screening verdicts and 20/20 automated category and heading checks. Independent heading approval is a separate release step. |
+| Independent moderation | 79/80. For `validate-158`, a Ukrainian refusal case, the provider returned HTTP 200 and the application could not parse a valid verdict. All eight PNG cases passed with their images. All four unsupported GIF cases passed on text alone. |
+| Readiness and maximum requests | The standard connection chat passed with its image. All four maximum workloads passed with usage and price receipts, including the revised four-image workload. Embeddings returned 768 components. |
+| Search on the 20 established pairs | The ordinary distance filter matched 17/20. The optional production relevance adapter matched 20/20 on the same candidate windows. Five queries had no candidates. The other 15 used one additional Hydrogen call each, totaling USD 0.017871. |
+
+The provider report SHA-256 is `292df80aab5be3ec2178b4603d16d5db73dd15d90ffefb6ccca94543e0d9ee01`. The candidate-window comparison SHA-256 is `16f66c7fd6a05de1f6fe2927f700306f1aba1bd7fe34a0bb0ab518ec06122007`. The independent moderation and the default search criteria remain open. The board and Activity checks for the repair image are tracked in [PR #25](https://github.com/feedbackland/feedbackland/pull/25).
+
 ## Live Connect and operator record
 
 Record a UTC date, exact artifact and browser versions, the expected versus observed result, and a sanitized evidence reference for each case. Use a disposable domain, instance and provider keys. Public redirect attribution exposes the callback board address, so use a domain approved for listing. Keep callback codes, full key identifiers, screenshots of account details and customer data private.

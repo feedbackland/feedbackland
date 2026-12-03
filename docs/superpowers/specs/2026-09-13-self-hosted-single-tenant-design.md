@@ -1650,6 +1650,12 @@ storage to 128 KiB per session with SQL/application checks.
 
 The unique capability hash is also the initial request's idempotency key:
 one process claims `pending` and spends at most one query embedding call.
+An administrator may also enable a Gemini Hydrogen relevance check. The
+claimant can send the query and bounded title and body excerpts from fully
+screened posts among the viewer's first 20 semantic results. Comments, images
+and exact-match tail entries are excluded. The call shares the embedding
+deadline and ordinary daily allowance. A failed check preserves the original
+results. A successful exclusion applies only to the same eligible post revision.
 Concurrent attempts return pending status; they never start a second call.
 Failure/crash leaves a failed/expired session requiring a **new search**, not
 an automatic paid retry. Do not hold a connection or transaction during HTTP.
@@ -1866,7 +1872,7 @@ in phase 8.
 | Moderation | the text, and up to 4 stored images if vision is on | every post, comment and edit |
 | Title and category | the post text | every post |
 | Search index | title and text | every post, comment and edit, and the backfill |
-| Search | the query | each search |
+| Search | the query for embedding, plus up to 20 screened post excerpts if the administrator enables the Hydrogen relevance check | once per new semantic search for each eligible operation |
 | Insights | every post title and body | when an admin runs insights |
 | Ask-AI | the board's posts and the question | each question |
 | Improve draft | the draft text | only when the author asks |
@@ -2254,6 +2260,8 @@ resolves on the server so they are right on first paint. The tab labels "Insight
   remains (`limit`, `limit_remaining`), recommends setting one when there is
   none, and links to the key's page.
 - **Search-session creation costs at most one query embedding attempt.** All
+  boards start with the optional chat relevance check off. Enabling it adds
+  up to one `search-relevance` attempt to the initial search. All
   page reads use the durable shared result snapshot (§ *Search sessions*).
   A new query/session or explicit restart may cost another call. Initial exact
   mode costs none; there is no hidden re-embedding on cache expiry or another

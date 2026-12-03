@@ -107,6 +107,7 @@ export function semanticCandidates(
   scope: SearchScope,
   semantic: Semantic,
   limit: number,
+  resultCount = limit,
 ) {
   const queries = sources(scope).map((kind) => {
     const table = sql.table(kind === "post" ? "feedback" : "comment");
@@ -122,7 +123,28 @@ export function semanticCandidates(
   });
   if (!queries.length) return null;
   return sql<Candidate>`select * from (${sql.join(queries, sql` union all `)}) candidates where distance<=${semantic.maxDistance}
-    order by distance,kind,id limit ${limit}`;
+    order by distance,kind,id limit ${resultCount}`;
+}
+export async function searchExcerptsForCheck(
+  trx: Transaction<DB>,
+  scope: SearchScope,
+  semantic: Semantic,
+) {
+  const cap = await prepareSemanticScan(trx, semantic.physical.version);
+  // Use the ordinary HNSW candidate pool and tie-breaks. The relevance request
+  // needs only the semantic prefix, so it never scans the unindexed ILIKE tail.
+  const query = semanticCandidates(
+    scope,
+    semantic,
+    cap + 1,
+    relevanceLimits.candidates,
+  );
+  if (!query) return [];
+  const { rows } = await query.execute(trx);
+  return screenedSearchExcerpts(
+    trx,
+    rows.map((row) => [row.kind, row.id, row.distance]),
+  );
 }
 export async function materialize(
   trx: Transaction<DB>,

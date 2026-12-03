@@ -23,6 +23,7 @@ import { enforceSearchEmbeddingLimit, enforceSearchLimit } from "../rate-limit";
 import {
   materialize,
   screenedSearchExcerpts,
+  searchExcerptsForCheck,
   type SearchScope,
   type StoredResult,
 } from "./candidates";
@@ -271,8 +272,7 @@ export async function searchPage(request: Request) {
           async (trx) => {
             await admin(trx, request, true);
             await guardIndex(trx, index);
-            const { results } = await materialize(trx, scope, text, scan);
-            return screenedSearchExcerpts(trx, results);
+            return searchExcerptsForCheck(trx, scope, scan);
           },
           "repeatable read",
         );
