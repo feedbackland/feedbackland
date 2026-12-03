@@ -105,6 +105,17 @@ async function verifyWireMaximums() {
           48000,
         );
         assert.equal(user.content[0].text, shape.input.text);
+        const rows = shape.input.text.trimEnd().split("\n").slice(3);
+        assert(
+          rows.length > 500,
+          "Maximum vision requires a substantial usability log",
+        );
+        assert.equal(
+          new Set(rows).size,
+          rows.length,
+          "Maximum vision repeats a log row",
+        );
+        assert(rows.every((row) => row.split(" | ").length === 6));
         assert.equal(user.content.length, 5);
         const images = new Set();
         for (const part of user.content.slice(1)) {
