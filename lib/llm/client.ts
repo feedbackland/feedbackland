@@ -247,6 +247,12 @@ async function execute<T>(
       snapshot ?? (await ready(feature, capability, controls));
     signal = wall.signal;
     signal.throwIfAborted();
+    if (
+      feature === "search-relevance" &&
+      (!config.options.checkSearchRelevance ||
+        !isGeminiHydrogen(config.options.model))
+    )
+      throw new AiError("invalid-input");
     if (vision && !config.options.vision) throw new AiError("invalid-input");
     for (let attempt = 0; ; attempt++) {
       const ctx: Dispatch = {
@@ -369,7 +375,13 @@ async function runChat<T>(
                 : "minimal",
           ...(feature === "insights" ? { exclude: true } : {}),
         },
-        ...(["moderation", "title", "insights", "check"].includes(feature)
+        ...([
+          "moderation",
+          "title",
+          "insights",
+          "check",
+          "search-relevance",
+        ].includes(feature)
           ? { response_format: { type: "json_object" } }
           : {}),
         ...(feature === "ask-ai" && !hydrogen
@@ -438,7 +450,7 @@ async function runChat<T>(
   setUsage(ctx, result.steps[0].usage);
   checkFinish(result.rawFinishReason, result.finishReason);
   if (
-    (feature === "title" || feature === "rewrite" || feature === "insights") &&
+    ["title", "rewrite", "insights", "search-relevance"].includes(feature) &&
     result.finishReason !== "stop"
   )
     throw new AiError("invalid-response");

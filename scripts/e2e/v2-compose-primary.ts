@@ -32,6 +32,7 @@ export function verifyAppliedDefaults(
     "model",
     "embeddingModel",
     "searchMaxDistance",
+    "checkSearchRelevance",
     "privacy",
     "vision",
   ])
@@ -42,6 +43,7 @@ export function verifyAppliedDefaults(
   assert.equal(status.options.model, measured.chatModel);
   assert.equal(status.options.embeddingModel, measured.embeddingModel);
   assert.equal(status.options.searchMaxDistance, cutoff);
+  assert.equal(status.options.checkSearchRelevance, false);
   assert.equal(status.options.privacy, "deny");
   assert.equal(status.options.vision, true);
   assert.equal(status.dimensions, measured.width);
@@ -101,6 +103,7 @@ async function searchCalibration(path?: string, approvalPath?: string) {
       appliedCommit,
       "--",
       "lib/llm",
+      "lib/search",
       "lib/ai-request-limits.ts",
       "lib/ask-ai.ts",
       "lib/jobs/insight-analysis.ts",

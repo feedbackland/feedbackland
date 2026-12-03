@@ -14,6 +14,7 @@ export const optionsSchema = z
     privacy: z.enum(["deny", "zdr", "allow"]),
     vision: z.boolean(),
     searchMaxDistance: z.number().finite().min(0).max(2),
+    checkSearchRelevance: z.boolean(),
     timeoutMs: z.number().int().min(1000).max(120000),
     dailyCallLimit: z.number().int().min(10).max(1_000_000),
   })
@@ -26,6 +27,7 @@ export const defaults: Options = {
   privacy: "deny",
   vision: true,
   searchMaxDistance: 0.55,
+  checkSearchRelevance: false,
   timeoutMs: 15000,
   dailyCallLimit: 5000,
 };

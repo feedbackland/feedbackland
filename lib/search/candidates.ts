@@ -3,6 +3,7 @@ import { sql, type RawBuilder, type Transaction } from "kysely";
 import type { DB } from "../../db/schema";
 import { vectorDistance } from "../../db/vector";
 import type { VectorMetadata } from "../runtime-state";
+import { relevanceLimits } from "./relevance";
 import type {
   FeedbackStatus,
   FeedbackCategories,
@@ -30,6 +31,31 @@ export type Candidate = {
 };
 export type StoredResult = [Candidate["kind"], string, number | null];
 export const resultLimit = 1000;
+export async function screenedSearchExcerpts(
+  trx: Transaction<DB>,
+  results: readonly StoredResult[],
+) {
+  const ids = results
+    .slice(0, relevanceLimits.candidates)
+    .filter(([kind, , distance]) => kind === "post" && distance !== null)
+    .map(([, id]) => id);
+  if (!ids.length) return [];
+  // The caller materialized this viewer's filtered results in the same snapshot.
+  // Only fully screened, published feedback can enter the extra provider call.
+  const rows = await trx
+    .selectFrom("feedback")
+    .select([
+      "id",
+      "revision",
+      sql<string>`left(title, ${relevanceLimits.titleBytes})`.as("title"),
+      sql<string>`left("plainText", ${relevanceLimits.bodyBytes})`.as("body"),
+    ])
+    .where("id", "in", ids)
+    .where("moderationState", "=", "screened")
+    .execute();
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}
 export async function prepareSemanticScan(
   trx: Transaction<DB>,
   version: string,

@@ -105,6 +105,10 @@ export function responseError(
         error_type?: unknown;
         limit_source?: unknown;
         reason?: unknown;
+        reasons?: unknown;
+        flagged_input?: unknown;
+        provider_name?: unknown;
+        model_slug?: unknown;
       };
     };
   };
@@ -119,9 +123,23 @@ export function responseError(
       : status;
   const type = err?.metadata?.error_type,
     source = err?.metadata?.limit_source;
+  const metadata = err?.metadata;
+  const flaggedInput =
+    !type &&
+    !source &&
+    typeof metadata?.flagged_input === "string" &&
+    typeof metadata.provider_name === "string" &&
+    metadata.provider_name.length > 0 &&
+    typeof metadata.model_slug === "string" &&
+    metadata.model_slug.length > 0 &&
+    Array.isArray(metadata.reasons) &&
+    metadata.reasons.length > 0 &&
+    metadata.reasons.every(
+      (reason) => typeof reason === "string" && reason.length > 0,
+    );
   if (
     code === 403 &&
-    (type === "refusal" || type === "content_policy_violation")
+    (type === "refusal" || type === "content_policy_violation" || flaggedInput)
   )
     return new AiError("provider-refusal", code);
   if (

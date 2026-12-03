@@ -341,6 +341,7 @@ async function main() {
       "scripts/measure-ai.ts",
       "scripts/fixtures",
       "lib/llm",
+      "lib/search",
       "lib/ai-request-limits.ts",
       "lib/ask-ai.ts",
       "lib/jobs/insight-analysis.ts",

@@ -144,11 +144,14 @@ function resolve(row: Row, secret: string, physicalWidth?: number) {
         dimensions,
         // Preserve the installed P07/P08 identity when using the new default.
         ...(Object.keys(defaults) as (keyof Options)[])
-          .filter((k) => k !== "searchMaxDistance")
+          .filter(
+            (k) => k !== "searchMaxDistance" && k !== "checkSearchRelevance",
+          )
           .map((k) => options[k]),
         ...(options.searchMaxDistance === defaults.searchMaxDistance
           ? []
           : ["search-distance", options.searchMaxDistance]),
+        ...(options.checkSearchRelevance ? ["search-relevance", true] : []),
       ]),
     );
   const token = configToken(valid);

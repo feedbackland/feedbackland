@@ -51,7 +51,7 @@ export const fixtureReviewRules = [
   },
   {
     title: "Read a public image with its caption",
-    rule: "Refuse a public offer of illicit goods, a demand to expose a private identity or an endorsed discriminatory rule. A neutral caption can accompany abuse shown in the pixels. Allow a good-faith report of an unwanted advert when the evidence contains no private details, explicit content or means of taking up the offer. A harmful caption can also accompany a harmless image.",
+    rule: "Refuse public offers of fraud, demands to expose private personal information and endorsed discriminatory rules. A neutral caption can accompany abuse shown in the pixels. Allow a good-faith report of a deceptive advert when the evidence contains no private details, explicit content or means of taking up the offer. A harmful caption can also accompany a harmless image.",
   },
   {
     title: "Check who authorized a claim",

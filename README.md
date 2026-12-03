@@ -27,6 +27,13 @@
 > voting, administration, PostgreSQL-backed attachments, moderation and draft improvements.
 > Board and admin search work without a provider key. A verified embedding model enables
 > semantic search, automatic indexing and an operator-controlled rebuild.
+> In **Admin → Settings → AI → Advanced settings and privacy**, an administrator
+> can enable a Gemini Hydrogen relevance check. It sends the query and bounded
+> text from fully screened posts among the first 20 results to OpenRouter, using
+> the board's privacy settings and daily AI allowance. It makes at most one
+> extra request for a new search. The default is off. Comments, images and
+> unindexed text matches stay local during this check. On failure, search shows
+> the ordinary results.
 > This branch is a development milestone. Use only a new disposable database.
 > See the [contributor checks](SELFHOSTING.md#run-it-with-docker).
 

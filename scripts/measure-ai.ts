@@ -10,6 +10,7 @@ import {
   outputTokens,
 } from "../lib/ai-request-limits";
 import { calibrationClient } from "../lib/llm/client";
+import { relevanceInput, relevanceLimits } from "../lib/search/relevance";
 import {
   checkImage,
   validateConnectionReply,
@@ -233,6 +234,10 @@ export function releaseManifest(fixtures: Fixtures) {
         titleReview,
         rewritePrompt,
         JSON.stringify(connectionChat),
+        JSON.stringify(relevanceLimits),
+        JSON.stringify(
+          relevanceInput("Query", [{ title: "Title", body: "Body" }]),
+        ),
         connectionText,
         JSON.stringify(outputTokens),
         ...releaseRequestShapes().map(({ input }) =>
@@ -363,6 +368,7 @@ export async function measureRelease({
         }
       | undefined,
     maximumShapes: [] as { id: string; passed: boolean }[],
+    searchDiagnostic: undefined as ReturnType<typeof searchCutoff> | undefined,
     observedCostUsd: 0,
     paidRequests: 0,
     unpricedRequests: 0,
@@ -866,6 +872,8 @@ export async function measureRelease({
       await distances(pairs),
       defaults.searchMaxDistance,
     );
+    report.searchDiagnostic = search;
+    await checkpoint(report);
     if (search.searchMaxDistance === null)
       throw new MeasurementError(
         "Related and unrelated pgvector distances overlap",

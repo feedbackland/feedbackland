@@ -192,6 +192,7 @@ export async function verifyModelShapes() {
   const expected = {
     moderation: [48000, 1024],
     title: [48000, 1024],
+    "search-relevance": [16384, 1024],
     rewrite: [48000, 2048],
     insights: [64000, 4096],
     "ask-ai": [128000, 4096],

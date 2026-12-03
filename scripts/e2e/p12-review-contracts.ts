@@ -17,7 +17,13 @@ import {
 } from "../../lib/ask-ai";
 import { prepareAskAiQuery, askAiFailure } from "../../lib/llm/ask-ai";
 import { DomainError } from "../../lib/domain-error";
+import { responseError } from "../../lib/llm/errors";
 import { prepareChat } from "../../lib/llm/input-budgets";
+import {
+  relevanceInput,
+  relevantPositions,
+  relevanceLimits,
+} from "../../lib/search/relevance";
 import {
   activateStoredThread,
   readStoredThread,
@@ -688,6 +694,21 @@ async function calibrationContracts() {
     ),
   );
   type Search = ReturnType<typeof searchCutoff>;
+  const overlap = await run(
+    {},
+    {},
+    {
+      distances: async (pairs) =>
+        pairs.map(({ id, expected }) => ({ id, expected, distance: 0.5 })),
+    },
+  );
+  assert.equal(overlap.result.status, "incomplete");
+  assert.match(overlap.result.error ?? "", /distances overlap/);
+  assert.equal(
+    overlap.result.searchDiagnostic?.distances.length,
+    fixtures.search.length,
+  );
+  assert.equal(overlap.result.searchDiagnostic?.searchMaxDistance, null);
   type Snapshot = { usdPer100TextPosts: number; embeddingSource: string };
   const evidence = measured.result.result as {
     search: Search;
@@ -1289,6 +1310,71 @@ async function observerContracts() {
 }
 
 export async function verifyP12ReviewContracts() {
+  const flagged = {
+    flagged_input: "private fixture",
+    reasons: ["policy"],
+    model_slug: defaults.model,
+    provider_name: "fixture",
+  };
+  const providerReason = (metadata: unknown) =>
+    responseError(
+      403,
+      { error: { code: 403, message: "private fixture", metadata } },
+      null,
+    );
+  assert.equal(providerReason(flagged).reason, "provider-refusal");
+  assert(!JSON.stringify(providerReason(flagged)).includes("private fixture"));
+  for (const metadata of [
+    {},
+    { ...flagged, reasons: [] },
+    { ...flagged, model_slug: null },
+    { ...flagged, limit_source: "openrouter_key_limit" },
+  ])
+    assert.notEqual(providerReason(metadata).reason, "provider-refusal");
+  assert.equal(
+    providerReason({ ...flagged, error_type: "permission_denied" }).reason,
+    "provider-auth",
+  );
+  const hostile = '\\"\n\u0001🎵'.repeat(1000);
+  const rows = Array.from({ length: relevanceLimits.candidates }, () => ({
+    title: hostile,
+    body: hostile,
+    id: "private-id",
+    author: "private-author",
+  }));
+  const bounded = relevanceInput(hostile, rows);
+  prepareChat("search-relevance", bounded);
+  assert(!bounded.text.includes("private-"));
+  const { posts } = JSON.parse(bounded.text);
+  assert.equal(posts.length, 20);
+  for (const [i, row] of posts.entries()) {
+    assert.deepEqual(Object.keys(row), ["n", "title", "body"]);
+    assert.equal(row.n, i + 1);
+    assert(
+      Buffer.byteLength(JSON.stringify(row.title)) - 2 <=
+        relevanceLimits.titleBytes,
+    );
+    assert(
+      Buffer.byteLength(JSON.stringify(row.body)) - 2 <=
+        relevanceLimits.bodyBytes,
+    );
+  }
+  assert.throws(() => relevanceInput("q", []), /invalid-input/);
+  assert.throws(() => relevanceInput("q", [...rows, rows[0]]), /invalid-input/);
+  assert.deepEqual([...relevantPositions('{"matches":[2,1]}', 2)], [2, 1]);
+  assert.equal(relevantPositions('{"matches":[]}', 2).size, 0);
+  for (const text of [
+    "{}",
+    "null",
+    "not json",
+    '{"matches":[1,1]}',
+    '{"matches":["1"]}',
+    '{"matches":[0]}',
+    '{"matches":[1.1]}',
+    '{"matches":[3]}',
+    '{"matches":[],"untrusted":1}',
+  ])
+    assert.throws(() => relevantPositions(text, 2), /invalid-response/);
   return {
     chat: await chatContracts(),
     calibration: await calibrationContracts(),
