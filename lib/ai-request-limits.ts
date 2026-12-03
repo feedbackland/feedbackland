@@ -12,14 +12,17 @@ export function embeddingRequestLimit(dimensions: number) {
 export const outputTokens = {
   moderation: 1024,
   title: 1024,
+  "search-relevance": 2048,
   rewrite: 2048,
   "ask-ai": 4096,
   insights: 4096,
-  check: 64,
+  // OpenRouter counts Hydrogen's reasoning and visible JSON against one limit.
+  check: 512,
 } as const;
 export const inputBytes = {
   moderation: 48000,
   title: 48000,
+  "search-relevance": 4096,
   rewrite: 48000,
   "ask-ai": 128000,
   insights: 64000,

@@ -75,6 +75,47 @@ function repeatText(text: string, characters: number) {
   return text.repeat(Math.ceil(characters / text.length)).slice(0, characters);
 }
 
+// A single usability report with four charts and a table of observations.
+// Duplicate prose would also test the spam classifier at this boundary.
+function chartReport(bytes: number) {
+  const views = [
+    "Activity",
+    "Open issues",
+    "Planned improvements",
+    "Archived requests",
+  ];
+  const tasks = [
+    "filter by category",
+    "sort by date",
+    "clear the selection",
+    "open the next page",
+    "restore the previous view",
+    "read the active filter",
+    "select an item",
+  ];
+  const devices = ["phone", "tablet", "laptop", "desktop"];
+  let text =
+    "Usability study of the feedback board. Each attached chart summarizes a different view. The table records the elapsed seconds and number of interactions for each participant and task. Please keep the selected filters visible when changing views.\n\nParticipant | Device | View | Task | Seconds | Interactions\n";
+  // All fields are fixed ASCII data. Using complete rows avoids partial words
+  // or incomplete observations when the system prompt changes length.
+  for (let i = 0; ; i++) {
+    const task = tasks[i % tasks.length];
+    const view = views[Math.floor(i / tasks.length) % views.length];
+    const participant = Math.floor(i / (tasks.length * views.length));
+    const row =
+      [
+        participant + 1,
+        devices[participant % devices.length],
+        view,
+        task,
+        3 + ((i * 13 + participant) % 46),
+        1 + ((i * 7 + participant) % 9),
+      ].join(" | ") + "\n";
+    if (text.length + row.length > bytes) return text.padEnd(bytes, " ");
+    text += row;
+  }
+}
+
 export function releaseRequestShapes(): ReleaseShape[] {
   const posts = Array.from({ length: 100 }, (_, index): InsightPost => ({
     id: String(index + 1),
@@ -106,10 +147,7 @@ export function releaseRequestShapes(): ReleaseShape[] {
     })),
   );
   const vision = moderationInput(
-    repeatText(
-      "Please make the board filters easier to use. The charts illustrate sorting preferences. ",
-      inputBytes.moderation - Buffer.byteLength(moderatePrompt),
-    ),
+    chartReport(inputBytes.moderation - Buffer.byteLength(moderatePrompt)),
   );
   return [
     {

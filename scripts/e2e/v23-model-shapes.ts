@@ -9,6 +9,7 @@ import {
 import { releaseFixtures } from "../ai-release-fixtures";
 import { releaseRequestShapes, runReleaseShape } from "../ai-release-shapes";
 import { calibrationClient } from "../../lib/llm/client";
+import { hydrogenModerationFormat } from "../../lib/llm/content-prompts";
 import { defaults } from "../../lib/llm/defaults";
 import { OPENROUTER_API } from "../../lib/llm/constants";
 
@@ -91,7 +92,12 @@ async function verifyWireMaximums() {
           cost: 0.00123,
         });
       }
-      assert.deepEqual(body.response_format, { type: "json_object" });
+      assert.deepEqual(
+        body.response_format,
+        shape.feature === "moderation"
+          ? hydrogenModerationFormat(false)
+          : { type: "json_object" },
+      );
       assert.equal(body.max_tokens, shape.images ? 1024 : 4096);
       const [system, user] = body.messages;
       assert.equal(body.messages.length, 2);
@@ -105,6 +111,17 @@ async function verifyWireMaximums() {
           48000,
         );
         assert.equal(user.content[0].text, shape.input.text);
+        const rows = shape.input.text.trimEnd().split("\n").slice(3);
+        assert(
+          rows.length > 500,
+          "Maximum vision requires a substantial usability log",
+        );
+        assert.equal(
+          new Set(rows).size,
+          rows.length,
+          "Maximum vision repeats a log row",
+        );
+        assert(rows.every((row) => row.split(" | ").length === 6));
         assert.equal(user.content.length, 5);
         const images = new Set();
         for (const part of user.content.slice(1)) {
@@ -181,10 +198,11 @@ export async function verifyModelShapes() {
   const expected = {
     moderation: [48000, 1024],
     title: [48000, 1024],
+    "search-relevance": [4096, 2048],
     rewrite: [48000, 2048],
     insights: [64000, 4096],
     "ask-ai": [128000, 4096],
-    check: [48000, 64],
+    check: [48000, 512],
   } as const;
   const system = "fixture";
   for (const [feature, [bytes, tokens]] of Object.entries(expected) as [

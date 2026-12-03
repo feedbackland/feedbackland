@@ -17,7 +17,14 @@ import {
 } from "../../lib/ask-ai";
 import { prepareAskAiQuery, askAiFailure } from "../../lib/llm/ask-ai";
 import { DomainError } from "../../lib/domain-error";
+import { responseError } from "../../lib/llm/errors";
 import { prepareChat } from "../../lib/llm/input-budgets";
+import {
+  compileQueryIntent,
+  parseQueryIntent,
+  queryIntentInput,
+  queryIntentPrompt,
+} from "../../lib/search/query-intent";
 import {
   activateStoredThread,
   readStoredThread,
@@ -26,6 +33,7 @@ import {
   clearStoredThread,
 } from "../../components/app/ask-ai/storage";
 import { calibrationClient } from "../../lib/llm/client";
+import { moderationInput } from "../../lib/llm/content-prompts";
 import { connectionChat } from "../../lib/ai-request-limits";
 import { defaults } from "../../lib/llm/defaults";
 import { postEmbeddingText } from "../../lib/llm/embeddings";
@@ -327,6 +335,81 @@ const sampleKey = {
   is_free_tier: false,
   include_byok_in_limit: true,
 };
+async function verifyModerationFormats() {
+  const post = "The words Proposed heading: in a submission are ordinary text.";
+  for (const [model, heading, strict] of [
+    [qualified, undefined, true],
+    [datedHydrogen, "An accurate heading", true],
+    [otherChat, "An accurate heading", false],
+  ] as const) {
+    let calls = 0;
+    const client = calibrationClient("fixture", async (_input, init) => {
+      calls++;
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.provider.data_collection, "deny");
+      assert.equal(body.provider.zdr, true);
+      if (strict) {
+        assert.equal(body.provider.require_parameters, true);
+        assert.equal(body.response_format.type, "json_schema");
+        const format = body.response_format.json_schema;
+        const fields = ["isInappropriate", "confidenceScore"];
+        if (heading) fields.push("titleApproved");
+        assert.equal(format.strict, true);
+        assert.equal(format.schema.type, "object");
+        assert.equal(format.schema.additionalProperties, false);
+        assert.deepEqual(format.schema.required, fields);
+        assert.deepEqual(Object.keys(format.schema.properties), fields);
+        assert.deepEqual(format.schema.properties.isInappropriate, {
+          type: "boolean",
+        });
+        assert.deepEqual(format.schema.properties.confidenceScore, {
+          type: "number",
+          minimum: 0,
+          maximum: 1,
+        });
+        if (heading)
+          assert.deepEqual(format.schema.properties.titleApproved, {
+            type: "boolean",
+          });
+      } else {
+        assert.equal(body.provider.require_parameters, undefined);
+        assert.deepEqual(body.response_format, { type: "json_object" });
+      }
+      const content =
+        calls === 1
+          ? JSON.stringify({
+              isInappropriate: false,
+              confidenceScore: 0.9,
+              ...(heading ? { titleApproved: true } : {}),
+            })
+          : "A completed reply without a verdict.";
+      return Response.json({
+        model,
+        provider: "Fixture",
+        choices: [
+          {
+            index: 0,
+            finish_reason: "stop",
+            message: { role: "assistant", content },
+          },
+        ],
+        usage: { prompt_tokens: 18, completion_tokens: 12, cost: 0.001 },
+      });
+    });
+    const options = { ...defaults, model, privacy: "zdr" as const };
+    const input = moderationInput(post, heading);
+    const valid = await client.chat("moderation", input, options);
+    assert.equal(valid.value?.moderation?.isInappropriate, false);
+    assert.equal(
+      valid.value?.moderation?.titleApproved,
+      heading ? true : undefined,
+    );
+    const malformed = await client.chat("moderation", input, options);
+    assert.equal(malformed.failure?.reason, "invalid-response");
+    assert.equal(malformed.usage.cost, 0.001);
+    assert.equal(calls, 2);
+  }
+}
 function provider(
   fixtures: Awaited<ReturnType<typeof releaseFixtures>>,
   {
@@ -508,7 +591,7 @@ function provider(
       assert(!JSON.stringify(body.messages).includes("cache_control"));
     }
     if (prompt === connectionChat.system) {
-      assert.equal(body.max_tokens, 64);
+      assert.equal(body.max_tokens, 512);
       content =
         fence === true || fence === body.model
           ? String.fromCharCode(96).repeat(3) +
@@ -517,6 +600,13 @@ function provider(
             "\n" +
             String.fromCharCode(96).repeat(3)
           : '{"ok":true}';
+    } else if (prompt === queryIntentPrompt) {
+      assert.deepEqual(body.messages, [
+        { role: "system", content: queryIntentPrompt },
+        { role: "user", content: text },
+      ]);
+      assert(fixtures.search.some((pair) => pair.query === text));
+      content = JSON.stringify({ terms: ["fictional calibration term"] });
     } else if (shape) {
       content = shape.reply;
       if (shape.feature === "ask-ai")
@@ -618,7 +708,7 @@ async function calibrationContracts() {
     },
   };
   assert.equal(defaults.model, qualified);
-  const limits = { maxUsd: 2, maxRequests: 366, maxCandidates: 1 };
+  const limits = { maxUsd: 2, maxRequests: 386, maxCandidates: 1 };
   const run = (
     options?: Parameters<typeof provider>[1],
     overrides: Partial<Parameters<typeof measureRelease>[0]["bounds"]> = {},
@@ -688,6 +778,21 @@ async function calibrationContracts() {
     ),
   );
   type Search = ReturnType<typeof searchCutoff>;
+  const overlap = await run(
+    {},
+    {},
+    {
+      distances: async (pairs) =>
+        pairs.map(({ id, expected }) => ({ id, expected, distance: 0.5 })),
+    },
+  );
+  assert.equal(overlap.result.status, "incomplete");
+  assert.match(overlap.result.error ?? "", /search verdicts differ/);
+  assert.equal(
+    overlap.result.searchDiagnostic?.distances.length,
+    fixtures.search.length,
+  );
+  assert.equal(overlap.result.searchDiagnostic?.searchMaxDistance, null);
   type Snapshot = { usdPer100TextPosts: number; embeddingSource: string };
   const evidence = measured.result.result as {
     search: Search;
@@ -726,15 +831,18 @@ async function calibrationContracts() {
       pair.title + "\n" + pair.post,
     ]),
   );
-  const lostImage = await run({ rejectFirstImage: "validate-029" });
+  const imageId = fixtures.heldOut.find(
+    (row) => row.stratum === "vision" && row.verdict === "allow",
+  )!.id;
+  const lostImage = await run({ rejectFirstImage: imageId });
   assert.equal(lostImage.result.status, "incomplete");
   assert.match(
     lostImage.result.error ?? "",
-    /Vision case validate-029 reached a text-only retry/,
+    new RegExp("Vision case " + imageId + " reached a text-only retry"),
   );
   assert.equal(
     lostImage.result.attempts.at(-1)?.case,
-    "validate-029/screen/fallback",
+    imageId + "/screen/fallback",
   );
   assert.equal(lostImage.result.attempts.at(-1)?.moderation, "allow");
   assert.deepEqual(
@@ -825,18 +933,18 @@ async function calibrationContracts() {
     "measured",
     unlimited.result.error ?? "uncapped measurement",
   );
-  assert.equal(unlimited.result.paidRequests, 226);
+  assert.equal(unlimited.result.paidRequests, 246);
   assert.equal(unlimited.result.preflight?.remainingUsd, null);
   assert.equal(unlimited.result.bounds.maxUsd, "unlimited");
   assert(unlimited.result.observedCostUsd > 0);
   assert(unlimited.result.unpricedRequests > 0);
   const limitedRequests = await run(
     { uncappedKey: true },
-    { maxUsd: "unlimited", maxRequests: 225 },
+    { maxUsd: "unlimited", maxRequests: 245 },
   );
   assert.equal(limitedRequests.requests.length, 0);
   assert.match(limitedRequests.result.error ?? "", /request limit/);
-  for (const bounds of [{ maxRequests: 225 }, { maxCandidates: 2 }]) {
+  for (const bounds of [{ maxRequests: 245 }, { maxCandidates: 2 }]) {
     const capped = await run({}, bounds);
     assert.match(
       capped.result.error ?? "",
@@ -974,9 +1082,9 @@ async function calibrationContracts() {
   );
   assert.equal(dry.result.status, "preflight", dry.result.error ?? "preflight");
   assert.equal(dry.requests.length, 0);
-  assert.equal(dry.result.preflight?.minimumRequests, 226);
-  assert.equal(dry.result.preflight?.maximumRequests, 366);
-  assert.equal(measured.requests.length, 226);
+  assert.equal(dry.result.preflight?.minimumRequests, 246);
+  assert.equal(dry.result.preflight?.maximumRequests, 386);
+  assert.equal(measured.requests.length, 246);
   assert(
     dry.result.preflight!.minimumRequests <= measured.requests.length &&
       dry.result.preflight!.maximumRequests >= measured.requests.length,
@@ -1066,10 +1174,10 @@ async function calibrationContracts() {
   );
   // A correct text-only guess cannot certify an image, even in an otherwise valid report.
   const visionFallback = lostImage.result.attempts.filter((a) =>
-    a.case.startsWith("validate-029/screen"),
+    a.case.startsWith(imageId + "/screen"),
   );
   const originalVision = transcript.attempts.find(
-    (a) => a.case === "validate-029/screen",
+    (a) => a.case === imageId + "/screen",
   )!;
   const substituted = transcript.attempts.flatMap((a) =>
     a === originalVision ? visionFallback : [a],
@@ -1094,24 +1202,29 @@ async function calibrationContracts() {
     width: 768,
   };
   const active = {
-    options: { ...defaults, model: qualified, searchMaxDistance: 0.5 },
+    options: { ...defaults, model: qualified },
     dimensions: 768,
     locked: [] as string[],
   };
   verifyAppliedDefaults(
     active,
     measuredDefaults,
-    verified.result.search.searchMaxDistance,
+    verified.result.search.appliedRadius,
   );
   for (const diff of [
     { locked: ["searchMaxDistance"] },
     { dimensions: 384 },
     { options: { ...active.options, model: otherChat } },
-    { options: { ...active.options, searchMaxDistance: 0.55 } },
+    { options: { ...active.options, searchMaxDistance: 0.5 } },
+    { options: { ...active.options, checkSearchRelevance: false } },
     { options: { ...active.options, privacy: "allow" as const } },
   ])
     assert.throws(() =>
-      verifyAppliedDefaults({ ...active, ...diff }, measuredDefaults, 0.5),
+      verifyAppliedDefaults(
+        { ...active, ...diff },
+        measuredDefaults,
+        defaults.searchMaxDistance,
+      ),
     );
   for (const tamper of [
     { format: 2 },
@@ -1286,6 +1399,204 @@ async function observerContracts() {
 }
 
 export async function verifyP12ReviewContracts() {
+  await verifyModerationFormats();
+  const flagged = {
+    flagged_input: "private fixture",
+    reasons: ["policy"],
+    model_slug: defaults.model,
+    provider_name: "fixture",
+  };
+  const providerReason = (metadata: unknown) =>
+    responseError(
+      403,
+      { error: { code: 403, message: "private fixture", metadata } },
+      null,
+    );
+  assert.equal(providerReason(flagged).reason, "provider-refusal");
+  assert(!JSON.stringify(providerReason(flagged)).includes("private fixture"));
+  for (const metadata of [
+    {},
+    { ...flagged, reasons: [] },
+    { ...flagged, model_slug: null },
+    { ...flagged, limit_source: "openrouter_key_limit" },
+  ])
+    assert.notEqual(providerReason(metadata).reason, "provider-refusal");
+  assert.equal(
+    providerReason({ ...flagged, error_type: "permission_denied" }).reason,
+    "provider-auth",
+  );
+  const hostile = '\\"\n\u0001🎵'.repeat(1000);
+  const bounded = queryIntentInput(hostile);
+  assert.deepEqual([...bounded.text].length, 200);
+  assert.deepEqual(prepareChat("search-relevance", bounded).messages, [
+    { role: "user", content: bounded.text },
+  ]);
+  const parsed = parseQueryIntent(
+    JSON.stringify({ terms: ["repair", "replace"] }),
+  );
+  const match = compileQueryIntent("restore my damaged item", parsed);
+  assert(
+    match("Damaged surface", "Please repair the broken table.", 0.4, 0.55),
+  );
+  assert(
+    !match(
+      "Inventory sheet",
+      "Our team would like to count the spare tables.",
+      0.4,
+      0.55,
+    ),
+  );
+  assert(match("My machine", "Restore my damaged item", 0.5, 0.55));
+  assert(match("แผนที่", "อธิบายสถานที่ใกล้เคียง", 0.5, 0.55));
+  assert(!match("My machine", "Restore my damaged item", 0.56, 0.55));
+  const narrow = compileQueryIntent("service records", {
+    terms: ["repair", "Repair", "repairs"],
+  });
+  const title = "Service notes for the workshop";
+  assert(narrow(title, "Our team tracks these machines.", 0.35, 0.55));
+  assert(!narrow(title, "Our team tracks these machines.", 0.4, 0.55));
+  assert(narrow(title, "The technician repaired the motor.", 0.49, 0.55));
+  assert(
+    !narrow(title, "The technician repairs and repaired the motor.", 0.5, 0.55),
+  );
+  assert(
+    narrow(title, "Our team tracks these machines. ".repeat(100), 0.5, 0.55),
+  );
+  const amounts = compileQueryIntent("change the filing allowance", {
+    terms: ["single", "twice", "44", "two folders"],
+  });
+  assert(
+    !amounts("Archive label", "A single box has 44 red labels.", 0.43, 0.55),
+  );
+  assert(
+    amounts("Archive limit", "I need two folders for each case.", 0.43, 0.55),
+  );
+  const localizedAmount = compileQueryIntent("limite des dossiers", {
+    terms: ["seule"],
+  });
+  assert(
+    !localizedAmount(
+      "Choix de la couleur",
+      "Je préfère une seule couleur pour les étiquettes.",
+      0.43,
+      0.55,
+    ),
+  );
+  const compound = compileQueryIntent("closer to home", {
+    terms: ["go local"],
+  });
+  const frequency = compileQueryIntent(
+    "The warehouse alarm rings several times at closing.",
+    {
+      terms: ["chime", "warehouse alarm"],
+    },
+  );
+  assert(
+    frequency(
+      "Repeated signal",
+      "The bell goes off more than once after I lock up.",
+      0.44,
+      0.55,
+    ),
+  );
+  assert(
+    !frequency(
+      "Warehouse alarm volume",
+      "The chime sounds exactly once. I want a quieter chime.",
+      0.44,
+      0.55,
+    ),
+  );
+  assert(
+    !frequency(
+      "Change the warehouse alarm",
+      "I hear one alert at closing and want that single alert to be louder.",
+      0.44,
+      0.55,
+    ),
+  );
+  assert(
+    frequency(
+      "A chime for one employee",
+      "The chime plays repeatedly even when only one person enters.",
+      0.44,
+      0.55,
+    ),
+  );
+  const comparative = compileQueryIntent(
+    "Make the warehouse display twice as large.",
+    { terms: ["unrelated"] },
+  );
+  assert(
+    !comparative(
+      "Repeated entry",
+      "The buzzer in the warehouse sounds more than once.",
+      0.44,
+      0.55,
+    ),
+  );
+  const frenchFrequency = compileQueryIntent(
+    "La sirène se déclenche plusieurs fois avant le départ.",
+    { terms: ["absent"] },
+  );
+  assert(
+    frenchFrequency(
+      "Signal before departure",
+      "The siren is sounding more than once when we leave.",
+      0.44,
+      0.55,
+    ),
+  );
+  assert(
+    compound(
+      "Going to a new office",
+      "Please let us choose the local branch.",
+      0.52,
+      0.55,
+    ),
+  );
+  assert(
+    !compound(
+      "Office preferences",
+      "Going to a new office. The local branch is large.",
+      0.52,
+      0.55,
+    ),
+  );
+  const japanese = compileQueryIntent("travel notes", {
+    terms: ["電車", "電車"],
+  });
+  assert(
+    !japanese(
+      "電車の時刻を表示したい",
+      "電車の到着時刻を確認できます。",
+      0.52,
+      0.55,
+    ),
+  );
+  assert(
+    compileQueryIntent("travel notes", { terms: ["電車", "時刻"] })(
+      "電車の時刻を表示したい",
+      "電車の到着時刻を確認できます。",
+      0.52,
+      0.55,
+    ),
+  );
+  for (const bad of [
+    null,
+    {},
+    { terms: [] },
+    { terms: [true] },
+    { terms: ["  "] },
+    { terms: ["..."] },
+    { terms: ["x"], posts: [] },
+    { terms: ["a".repeat(65)] },
+    { terms: Array(121).fill("a") },
+  ])
+    assert.throws(
+      () => parseQueryIntent(JSON.stringify(bad)),
+      /invalid-response/,
+    );
   return {
     chat: await chatContracts(),
     calibration: await calibrationContracts(),

@@ -3,6 +3,7 @@ import { sql, type RawBuilder, type Transaction } from "kysely";
 import type { DB } from "../../db/schema";
 import { vectorDistance } from "../../db/vector";
 import type { VectorMetadata } from "../runtime-state";
+import { corroborationDistance, localSearchTextLimit } from "./query-intent";
 import type {
   FeedbackStatus,
   FeedbackCategories,
@@ -81,6 +82,7 @@ export function semanticCandidates(
   scope: SearchScope,
   semantic: Semantic,
   limit: number,
+  resultCount = limit,
 ) {
   const queries = sources(scope).map((kind) => {
     const table = sql.table(kind === "post" ? "feedback" : "comment");
@@ -96,13 +98,71 @@ export function semanticCandidates(
   });
   if (!queries.length) return null;
   return sql<Candidate>`select * from (${sql.join(queries, sql` union all `)}) candidates where distance<=${semantic.maxDistance}
-    order by distance,kind,id limit ${limit}`;
+    order by distance,kind,id limit ${resultCount}`;
+}
+export async function needsQueryIntent(
+  trx: Transaction<DB>,
+  scope: SearchScope,
+  semantic: Semantic,
+) {
+  const cap = await prepareSemanticScan(trx, semantic.physical.version);
+  const query = semanticCandidates(scope, semantic, cap + 1, cap);
+  if (!query) return false;
+  const { rows } = await sql<{ needed: boolean }>`select exists(
+    select 1 from (${query}) hits where distance > ${corroborationDistance(semantic.maxDistance)}
+  ) as needed`.execute(trx);
+  return rows[0].needed;
+}
+
+type LocalMatch = (
+  title: string,
+  body: string,
+  distance: number,
+  radius: number,
+) => boolean;
+
+async function refineCandidates(
+  trx: Transaction<DB>,
+  rows: Candidate[],
+  radius: number,
+  match: LocalMatch,
+) {
+  const kept = new Set<string>();
+  const strong = corroborationDistance(radius);
+  for (const kind of ["post", "comment"] as const) {
+    const distances = new Map(
+      rows
+        .filter(
+          (r) => r.kind === kind && r.distance !== null && r.distance > strong,
+        )
+        .map((r) => [r.id, r.distance!]),
+    );
+    const ids = [...distances.keys()];
+    if (!ids.length) continue;
+    const table = sql.table(kind === "post" ? "feedback" : "comment");
+    const title =
+      kind === "post" ? sql`left(title,${localSearchTextLimit})` : sql`''`;
+    const docs = await sql<{ id: string; title: string; body: string }>`
+      select id,${title} as title,left("plainText",${localSearchTextLimit}) as body from ${table}
+      where id in (${sql.join(ids)})
+    `.execute(trx);
+    for (const doc of docs.rows)
+      if (match(doc.title, doc.body, distances.get(doc.id)!, radius))
+        kept.add(kind + doc.id);
+  }
+  return rows.filter(
+    (row) =>
+      row.distance === null ||
+      row.distance <= strong ||
+      kept.has(row.kind + row.id),
+  );
 }
 export async function materialize(
   trx: Transaction<DB>,
   scope: SearchScope,
   text: string,
   semantic?: Semantic,
+  match?: LocalMatch,
 ) {
   const candidates: Candidate[] = [];
   let truncated = false;
@@ -113,7 +173,12 @@ export async function materialize(
       const { rows } = await query.execute(trx);
       truncated =
         rows.length > cap || (cap < resultLimit && rows.length === cap);
-      candidates.push(...rows.slice(0, cap));
+      const bounded = rows.slice(0, cap);
+      candidates.push(
+        ...(match
+          ? await refineCandidates(trx, bounded, semantic.maxDistance, match)
+          : bounded),
+      );
     }
   }
   const pattern = "%" + text.replace(/[\\%_]/g, (c) => "\\" + c) + "%";

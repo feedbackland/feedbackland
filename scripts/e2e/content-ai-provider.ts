@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { queryIntentPrompt } from "../../lib/search/query-intent-input";
 import { connectionChat } from "../../lib/ai-request-limits";
 import { insightAnswer } from "./insights-fixture";
 import { answerAskAi } from "./ask-ai-provider";
@@ -39,7 +40,11 @@ async function main() {
   let visionCalls = 0;
   let embeddingsOffline = false;
   let fixtureWidth = Number(process.env.P12_FIXTURE_WIDTH ?? 0);
-  const calibrationVectors: { text: string; query: number[] }[] =
+  const calibrationVectors: {
+    text: string;
+    query: number[];
+    intent?: string | null;
+  }[] =
     process.env.P12_CALIBRATION_FIXTURE === "1"
       ? JSON.parse(readFileSync("/p12-calibration.json", "utf8"))
       : [];
@@ -76,6 +81,18 @@ async function main() {
     const messages = request.body.messages as { content: unknown }[];
     const prompt = String(messages[0].content);
     const input = JSON.stringify(messages.slice(1));
+    if (prompt === queryIntentPrompt) {
+      const entry = calibrationVectors.find(
+        (row) => row.text === messages[1]?.content,
+      );
+      if (messages.length !== 2 || !entry?.intent)
+        return json(
+          request.response,
+          { error: "Unexpected search query" },
+          400,
+        );
+      return chat(request.response, 0.001, "stop", entry.intent);
+    }
     if (prompt === connectionChat.system && input.includes(connectionChat.text))
       return chat(
         request.response,
