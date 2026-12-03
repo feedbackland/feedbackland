@@ -198,6 +198,18 @@ export function matchesChatReceipt(
       row.servedModel === candidate.version)
   );
 }
+export function matchesEmbeddingReceipt(
+  row: Pick<Attempt, "servedModel" | "provider">,
+  requestedModel: string,
+) {
+  // OpenAI's own endpoint can echo its native model ID on OpenRouter.
+  return (
+    row.servedModel === requestedModel ||
+    (requestedModel === "openai/text-embedding-3-small" &&
+      row.provider === "OpenAI" &&
+      row.servedModel === "text-embedding-3-small")
+  );
+}
 export function releaseManifest(fixtures: Fixtures) {
   return {
     chatModel: defaults.model,
@@ -623,7 +635,7 @@ export async function measureRelease({
     if (
       !result.value ||
       !result.attempt ||
-      result.attempt.servedModel !== base.embeddingModel
+      !matchesEmbeddingReceipt(result.attempt, base.embeddingModel)
     )
       throw new MeasurementError(
         "Default embedding model did not pass the production vector checks",

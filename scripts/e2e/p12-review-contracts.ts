@@ -345,6 +345,7 @@ function provider(
     exhaustedOnRefresh,
     listing,
     servedChat,
+    embeddingReceipt,
     missingEmbeddingModel,
   }: {
     fence?: boolean | string;
@@ -370,6 +371,7 @@ function provider(
       | "changed-version"
       | "unpriced";
     servedChat?: string;
+    embeddingReceipt?: { model: string; provider?: string };
     missingEmbeddingModel?: boolean;
   } = {},
 ) {
@@ -469,7 +471,7 @@ function provider(
       assert.equal(body.dimensions, 768);
       embeddingInputs.push(body.input[0]);
       return Response.json({
-        model: defaults.embeddingModel,
+        ...(embeddingReceipt ?? { model: defaults.embeddingModel }),
         usage: { prompt_tokens: 12, total_tokens: 12, cost: embeddingCost },
         data: [
           {
@@ -1022,6 +1024,39 @@ async function calibrationContracts() {
   assert.throws(() => evidenceFor(measured.result), /unsupported private/);
   const transcript = { ...measured.result, source: "openrouter" };
   const verified = evidenceFor(transcript);
+  const nativeReceipt = { model: "text-embedding-3-small", provider: "OpenAI" };
+  const native = await run({ embeddingReceipt: nativeReceipt });
+  assert.equal(
+    native.result.status,
+    "measured",
+    native.result.error ?? "OpenAI native embedding receipt",
+  );
+  evidenceFor({ ...native.result, source: "openrouter" });
+  for (const receipt of [
+    { ...nativeReceipt, provider: "Other" },
+    { model: nativeReceipt.model, provider: undefined },
+    { ...nativeReceipt, model: "text-embedding-3-large" },
+    { ...nativeReceipt, model: "another/text-embedding-3-small" },
+  ]) {
+    const wrong = await run({ embeddingReceipt: receipt });
+    assert.match(wrong.result.error ?? "", /production vector checks/);
+    assert.throws(
+      () =>
+        evidenceFor({
+          ...transcript,
+          attempts: transcript.attempts.map((row) =>
+            row.case === "diagnostic-embedding"
+              ? {
+                  ...row,
+                  servedModel: receipt.model,
+                  provider: receipt.provider,
+                }
+              : row,
+          ),
+        }),
+      /Missing embedding receipt/,
+    );
+  }
   evidenceFor({ ...unlimited.result, source: "openrouter" });
   assert.throws(() =>
     evidenceFor({

@@ -12,6 +12,7 @@ import { releaseRequestShapes } from "./ai-release-shapes";
 import {
   estimateEmbeddingCost,
   matchesChatReceipt,
+  matchesEmbeddingReceipt,
   releaseManifest,
   reviewReceipt,
   validateLabelReview,
@@ -355,7 +356,7 @@ export function validateMeasuredReport(
       rows.length === 1 &&
         row.state === "passed" &&
         row.requestedModel === result.embeddingModel &&
-        row.servedModel === result.embeddingModel,
+        matchesEmbeddingReceipt(row, result.embeddingModel),
       "Missing embedding receipt for " + id,
     );
     if (id.endsWith("/post-embedding")) embeddings.push(row);
