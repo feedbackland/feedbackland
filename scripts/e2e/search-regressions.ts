@@ -823,7 +823,7 @@ async function main() {
   const mock = await mockOpenRouter();
   try {
     await admissionAndIdentity(mock);
-    await verifySearchRelevance(mock, admin, () => checked("valid"));
+    await verifySearchRelevance(mock, admin);
     await sessionRegressions(mock);
     await cancellationAtAcquisitionAndPublication(mock);
     await indexingRegressions(mock);

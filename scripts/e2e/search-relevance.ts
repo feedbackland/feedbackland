@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { sql } from "kysely";
 import { db } from "../../db/db";
 import type { Actor } from "../../lib/auth/authorization";
-import { configuration, saveConfiguration } from "../../lib/llm/settings-store";
+import {
+  beginCheck,
+  configuration,
+  saveCheck,
+  saveConfiguration,
+} from "../../lib/llm/settings-store";
 import { indexSnapshot } from "../../lib/llm/search-index";
 import { probeIndex, usableIndex } from "../../lib/llm/embeddings";
 import { searchPage } from "../../lib/search/sessions";
@@ -13,7 +18,6 @@ import { searchTicket } from "./search-ticket";
 export async function verifySearchRelevance(
   mock: Awaited<ReturnType<typeof mockOpenRouter>>,
   admin: Actor,
-  checked: () => Promise<void>,
 ) {
   const normal = mock.handler;
   const original = (await configuration()).options;
@@ -21,7 +25,6 @@ export async function verifySearchRelevance(
     await saveConfiguration(admin, await configuration(), {
       options: { checkSearchRelevance: enabled, model },
     });
-    await checked();
     const index = await indexSnapshot(false);
     await probeIndex(index);
     assert(usableIndex(index));
@@ -183,5 +186,15 @@ export async function verifySearchRelevance(
     mock.handler = normal;
     await db.deleteFrom("feedback").execute();
     await enable(false);
+    // The alternate model invalidated the previous chat check. Restore fixture
+    // readiness without consuming the administrator's manual diagnostic quota.
+    const ticket = await beginCheck(await configuration());
+    assert(
+      await saveCheck(ticket, {
+        key: "valid",
+        chat: "passed",
+        search: "passed",
+      }),
+    );
   }
 }
