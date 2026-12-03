@@ -55,11 +55,11 @@ const price = z
 const name = z.string().regex(/^[A-Za-z0-9._:/ -]{1,128}$/);
 const keyInfo = z.object({
   data: z.object({
-    limit: z.number().positive(),
-    limit_remaining: z.number().positive(),
-    limit_reset: z.null(),
+    limit: z.number().positive().nullable(),
+    limit_remaining: z.number().positive().nullable(),
+    limit_reset: z.enum(["daily", "weekly", "monthly"]).nullable(),
     is_free_tier: z.literal(false),
-    include_byok_in_limit: z.literal(true),
+    include_byok_in_limit: z.boolean(),
     is_management_key: z.boolean().optional(),
     is_provisioning_key: z.boolean().optional(),
   }),
@@ -91,20 +91,34 @@ const tokenCount = (value: unknown) =>
     ? value
     : null;
 
-export function assertCalibrationKey(value: unknown, maxUsd: number) {
-  const info = keyInfo.safeParse(value);
+type SpendingLimit = number | "unlimited";
+
+export function assertCalibrationKey(value: unknown, maxUsd: SpendingLimit) {
+  const info = keyInfo.safeParse(value).data?.data;
+  if (!info || info.is_management_key || info.is_provisioning_key)
+    throw new MeasurementError(
+      "Use a funded inference key with available credit",
+    );
   if (
-    !info.success ||
-    info.data.data.limit > maxUsd ||
-    info.data.data.is_management_key ||
-    info.data.data.is_provisioning_key
+    maxUsd !== "unlimited" &&
+    (!Number.isFinite(maxUsd) ||
+      maxUsd <= 0 ||
+      info.limit === null ||
+      info.limit > maxUsd ||
+      info.limit_reset !== null ||
+      !info.include_byok_in_limit)
   )
     throw new MeasurementError(
       "Use a funded inference key with a non-resetting limit at or below --max-usd and BYOK included in the limit",
     );
-  if (info.data.data.limit_remaining > info.data.data.limit)
+  if (
+    (info.limit === null) !== (info.limit_remaining === null) ||
+    (info.limit !== null &&
+      info.limit_remaining !== null &&
+      info.limit_remaining > info.limit)
+  )
     throw new MeasurementError("Invalid remaining OpenRouter key limit");
-  return info.data.data.limit_remaining;
+  return info.limit_remaining;
 }
 
 async function readMetadata(
@@ -184,6 +198,18 @@ export function matchesChatReceipt(
       row.servedModel === candidate.version)
   );
 }
+export function matchesEmbeddingReceipt(
+  row: Pick<Attempt, "servedModel" | "provider">,
+  requestedModel: string,
+) {
+  // OpenAI's own endpoint can echo its native model ID on OpenRouter.
+  return (
+    row.servedModel === requestedModel ||
+    (requestedModel === "openai/text-embedding-3-small" &&
+      row.provider === "OpenAI" &&
+      row.servedModel === "text-embedding-3-small")
+  );
+}
 export function releaseManifest(fixtures: Fixtures) {
   return {
     chatModel: defaults.model,
@@ -192,6 +218,14 @@ export function releaseManifest(fixtures: Fixtures) {
     selection: fixtures.selection.length,
     heldOut: fixtures.heldOut.length,
     search: fixtures.search.length,
+    searchInputs: sha256(
+      JSON.stringify(
+        fixtures.search.map((pair) => [
+          pair.query,
+          postEmbeddingText(pair.title, pair.post),
+        ]),
+      ),
+    ),
     prompts: sha256(
       [
         moderatePrompt,
@@ -260,7 +294,11 @@ export function estimateEmbeddingCost(
   return null;
 }
 
-type Bounds = { maxUsd: number; maxRequests: number; maxCandidates: number };
+type Bounds = {
+  maxUsd: SpendingLimit;
+  maxRequests: number;
+  maxCandidates: number;
+};
 type MeasureOptions = {
   key: string;
   sourceCommit: string;
@@ -305,7 +343,7 @@ export async function measureRelease({
       | {
           minimumRequests: number;
           maximumRequests: number;
-          remainingUsd: number;
+          remainingUsd: number | null;
           unknownRequestPrices: number;
           screeningReferenceUsd: number | null;
           screeningTokenEstimateUsd: number;
@@ -349,7 +387,7 @@ export async function measureRelease({
     assertCalibrationKey(
       await readMetadata("/key", key, transport),
       bounds.maxUsd,
-    );
+    ) ?? Number.POSITIVE_INFINITY;
 
   async function readReleaseChatListing() {
     const rows = catalogueData.parse(
@@ -506,7 +544,7 @@ export async function measureRelease({
         report.observedCostUsd += row.costUsd;
         remainingUsd -= row.costUsd;
         report.unpricedRequests--;
-      } else refreshBalance = true;
+      } else refreshBalance = Number.isFinite(remainingUsd);
       await checkpoint(report);
       if (remainingUsd < -1e-10)
         throw new MeasurementError(
@@ -576,6 +614,7 @@ export async function measureRelease({
     if (moderated.attempt) moderated.attempt.moderation = actual;
     return {
       outcome: { id: test.id, expected: test.verdict, actual },
+      usedTextFallback: !!retry,
       approved: verdict?.titleApproved === true,
       cost:
         first.attempt?.costUsd == null ||
@@ -596,7 +635,7 @@ export async function measureRelease({
     if (
       !result.value ||
       !result.attempt ||
-      result.attempt.servedModel !== base.embeddingModel
+      !matchesEmbeddingReceipt(result.attempt, base.embeddingModel)
     )
       throw new MeasurementError(
         "Default embedding model did not pass the production vector checks",
@@ -654,7 +693,7 @@ export async function measureRelease({
     report.preflight = {
       minimumRequests,
       maximumRequests,
-      remainingUsd,
+      remainingUsd: Number.isFinite(remainingUsd) ? remainingUsd : null,
       screeningTokenEstimateUsd,
       unknownRequestPrices: model.pricing.request == null ? 1 : 0,
       screeningReferenceUsd:
@@ -792,8 +831,15 @@ export async function measureRelease({
     report.maximumShapes = candidate.maximumShapes;
 
     for (const test of fixtures.heldOut) {
-      report.holdout.push((await screen(test)).outcome);
+      const observed = await screen(test);
+      report.holdout.push(observed.outcome);
       await checkpoint(report);
+      if (test.stratum === "vision" && observed.usedTextFallback)
+        throw new MeasurementError(
+          "Vision case " +
+            test.id +
+            " reached a text-only retry. Its image still needs qualification.",
+        );
     }
     if (report.holdout.some(({ expected, actual }) => expected !== actual))
       throw new MeasurementError(
@@ -806,7 +852,7 @@ export async function measureRelease({
       const query = await embed(pair.id + "/query", pair.query, "embed-query");
       const document = await embed(
         pair.id + "/document",
-        postEmbeddingText(pair.post, pair.post),
+        postEmbeddingText(pair.title, pair.post),
         "embed-write",
       );
       pairs.push({
@@ -978,8 +1024,11 @@ async function main() {
     );
     return;
   }
-  const bounds = {
-    maxUsd: positive(values["max-usd"], 100, "--max-usd"),
+  const bounds: Bounds = {
+    maxUsd:
+      values["max-usd"] === "unlimited"
+        ? "unlimited"
+        : positive(values["max-usd"], 100, "--max-usd"),
     maxRequests: positive(values["max-requests"], 5000, "--max-requests", true),
     maxCandidates: positive(
       values["max-candidates"] ?? "1",
@@ -991,7 +1040,7 @@ async function main() {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   if (!key)
     throw new MeasurementError(
-      "Supply a dedicated capped OPENROUTER_API_KEY from your secret manager",
+      "Supply the authorized OPENROUTER_API_KEY from your secret manager",
     );
   if (
     await command("git", ["status", "--porcelain", "--untracked-files=normal"])

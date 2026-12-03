@@ -1,7 +1,11 @@
 import { releaseRequestShapes } from "../ai-release-shapes";
 import { shapeStream } from "./v23-model-shapes";
 import { validateMeasuredReport } from "../ai-calibration-evidence";
-import { verifyAppliedDefaults } from "./v2-compose-primary";
+import {
+  syntheticSearchPairs,
+  verifyAppliedDefaults,
+} from "./v2-compose-primary";
+import { verifyReviewPacket } from "./p12-review-packet";
 import assert from "node:assert/strict";
 import { DefaultChatTransport } from "ai";
 import {
@@ -24,6 +28,7 @@ import {
 import { calibrationClient } from "../../lib/llm/client";
 import { connectionChat } from "../../lib/ai-request-limits";
 import { defaults } from "../../lib/llm/defaults";
+import { postEmbeddingText } from "../../lib/llm/embeddings";
 import { validateConnectionReply } from "../../lib/llm/connection-check";
 import {
   assertIndependentFamilies,
@@ -32,6 +37,7 @@ import {
   type ModerationFixture,
 } from "../ai-release-fixtures";
 import {
+  assertCalibrationKey,
   estimateEmbeddingCost,
   measureRelease,
   releaseManifest,
@@ -326,9 +332,11 @@ function provider(
   {
     fence = false,
     cap = true,
+    uncappedKey = false,
     missingChatFee = false,
     missingEmbedFee = false,
     retry,
+    rejectFirstImage,
     remaining = 2,
     embeddingCost,
     stopAt,
@@ -337,13 +345,16 @@ function provider(
     exhaustedOnRefresh,
     listing,
     servedChat,
+    embeddingReceipt,
     missingEmbeddingModel,
   }: {
     fence?: boolean | string;
     cap?: boolean;
+    uncappedKey?: boolean;
     missingChatFee?: boolean;
     missingEmbedFee?: boolean;
     retry?: "context-length" | "provider-input" | "unpriced";
+    rejectFirstImage?: string;
     remaining?: number;
     embeddingCost?: number;
     stopAt?: number;
@@ -360,11 +371,18 @@ function provider(
       | "changed-version"
       | "unpriced";
     servedChat?: string;
+    embeddingReceipt?: { model: string; provider?: string };
     missingEmbeddingModel?: boolean;
   } = {},
 ) {
   const samples = [...fixtures.selection, ...fixtures.heldOut];
   const requests: string[] = [];
+  const embeddingInputs: string[] = [];
+  const searchVectors = new Map<string, number[]>();
+  for (const pair of syntheticSearchPairs(fixtures.search)) {
+    searchVectors.set(pair.query, pair.queryVector);
+    searchVectors.set(postEmbeddingText(pair.title, pair.post), pair.document);
+  }
   const shapes = releaseRequestShapes();
   const retried = new Set<string>();
   const embedPrice = {
@@ -378,8 +396,12 @@ function provider(
       return Response.json({
         data: {
           ...sampleKey,
-          limit_remaining:
-            exhaustedOnRefresh && requests.length ? 0 : remaining,
+          limit: uncappedKey ? null : sampleKey.limit,
+          limit_remaining: uncappedKey
+            ? null
+            : exhaustedOnRefresh && requests.length
+              ? 0
+              : remaining,
           include_byok_in_limit: cap,
         },
       });
@@ -447,19 +469,16 @@ function provider(
       assert.equal(body.model, defaults.embeddingModel);
       assert.equal(body.input.length, 1);
       assert.equal(body.dimensions, 768);
-      const unrelated = fixtures.search.some(
-        (pair) =>
-          pair.expected === "unrelated" && body.input[0].includes(pair.post),
-      );
+      embeddingInputs.push(body.input[0]);
       return Response.json({
-        model: defaults.embeddingModel,
+        ...(embeddingReceipt ?? { model: defaults.embeddingModel }),
         usage: { prompt_tokens: 12, total_tokens: 12, cost: embeddingCost },
         data: [
           {
             index: 0,
-            embedding: Array.from({ length: 768 }, (_, i) =>
-              i === (unrelated ? 1 : 0) ? 1 : 0,
-            ),
+            embedding:
+              searchVectors.get(body.input[0]) ??
+              Array.from({ length: 768 }, (_, i) => Number(i === 0)),
           },
         ],
       });
@@ -508,10 +527,29 @@ function provider(
         });
     } else {
       assert(fixture);
+      if (prompt.startsWith("Moderate")) {
+        const imageExpected =
+          fixture.stratum === "vision" && !retried.has(body.model + fixture.id);
+        if (imageExpected) {
+          assert.deepEqual(raw, [
+            { type: "text", text: fixture.text },
+            {
+              type: "image_url",
+              image_url: {
+                url:
+                  "data:image/png;base64," +
+                  fixtures.media.get(fixture.media!)!.toString("base64"),
+              },
+            },
+          ]);
+        } else {
+          assert.equal(typeof raw, "string", fixture.id);
+        }
+      }
       if (
-        retry &&
         prompt.startsWith("Moderate") &&
-        text.includes("Proposed heading:") &&
+        ((retry && text.includes("Proposed heading:")) ||
+          fixture.id === rejectFirstImage) &&
         !retried.has(body.model + fixture.id)
       ) {
         retried.add(body.model + fixture.id);
@@ -562,7 +600,7 @@ function provider(
       },
     });
   };
-  return { call, requests };
+  return { call, requests, embeddingInputs };
 }
 
 async function calibrationContracts() {
@@ -602,7 +640,9 @@ async function calibrationContracts() {
         pairs.map((p) => ({
           id: p.id,
           expected: p.expected,
-          distance: p.query[0] === p.document[0] ? 0 : 1,
+          distance: p.query.every((value, i) => value === p.document[i])
+            ? 0
+            : 1,
         })),
       ...execution,
       checkpoint: async (state) => {
@@ -612,7 +652,12 @@ async function calibrationContracts() {
           attempts: report.attempts.length,
         });
       },
-    }).then((result) => ({ result, snapshots, requests: mock.requests }));
+    }).then((result) => ({
+      result,
+      snapshots,
+      requests: mock.requests,
+      embeddingInputs: mock.embeddingInputs,
+    }));
   };
   const measured = await run(
     {},
@@ -646,8 +691,21 @@ async function calibrationContracts() {
   type Snapshot = { usdPer100TextPosts: number; embeddingSource: string };
   const evidence = measured.result.result as {
     search: Search;
+    searchVectors: { query: number[]; document: number[] }[];
     priceSnapshot: Snapshot;
   };
+  const axes = evidence.searchVectors.map((row) => row.query.indexOf(1));
+  assert.deepEqual(
+    axes,
+    fixtures.search.map((_, i) => i),
+  );
+  for (const [i, row] of evidence.searchVectors.entries()) {
+    const expectedAxis =
+      fixtures.search[i].expected === "related" ? i : (i + 1) % axes.length;
+    assert.equal(row.document.indexOf(1), expectedAxis);
+    assert.equal(row.document.filter((value) => value !== 0).length, 1);
+    assert.equal(row.query.filter((value) => value !== 0).length, 1);
+  }
   assert.equal(evidence.search.searchMaxDistance, 0.5);
   assert.equal(evidence.search.currentIsMeasuredMidpoint, false);
   assert.equal(evidence.search.currentSeparates, true);
@@ -661,6 +719,24 @@ async function calibrationContracts() {
     61,
   );
   assert.equal(measured.result.unpricedRequests, 61);
+  assert.deepEqual(
+    measured.embeddingInputs.slice(1, 41),
+    fixtures.search.flatMap((pair) => [
+      pair.query,
+      pair.title + "\n" + pair.post,
+    ]),
+  );
+  const lostImage = await run({ rejectFirstImage: "validate-029" });
+  assert.equal(lostImage.result.status, "incomplete");
+  assert.match(
+    lostImage.result.error ?? "",
+    /Vision case validate-029 reached a text-only retry/,
+  );
+  assert.equal(
+    lostImage.result.attempts.at(-1)?.case,
+    "validate-029/screen/fallback",
+  );
+  assert.equal(lostImage.result.attempts.at(-1)?.moderation, "allow");
   assert.deepEqual(
     measured.result.maximumShapes,
     releaseRequestShapes().map(({ id }) => ({ id, passed: true })),
@@ -719,6 +795,47 @@ async function calibrationContracts() {
   const noByokCap = await run({ cap: false });
   assert.match(noByokCap.result.error ?? "", /BYOK included/);
   assert.equal(noByokCap.requests.length, 0);
+  const accountKey = {
+    data: {
+      ...sampleKey,
+      limit: null,
+      limit_remaining: null,
+      include_byok_in_limit: false,
+    },
+  };
+  assert.equal(assertCalibrationKey(accountKey, "unlimited"), null);
+  assert.throws(() => assertCalibrationKey(accountKey, 2), /non-resetting/);
+  for (const diff of [
+    { is_management_key: true },
+    { is_provisioning_key: true },
+    { limit_remaining: 2 },
+  ])
+    assert.throws(() =>
+      assertCalibrationKey(
+        { data: { ...accountKey.data, ...diff } },
+        "unlimited",
+      ),
+    );
+  const unlimited = await run(
+    { uncappedKey: true, cap: false },
+    { maxUsd: "unlimited" },
+  );
+  assert.equal(
+    unlimited.result.status,
+    "measured",
+    unlimited.result.error ?? "uncapped measurement",
+  );
+  assert.equal(unlimited.result.paidRequests, 226);
+  assert.equal(unlimited.result.preflight?.remainingUsd, null);
+  assert.equal(unlimited.result.bounds.maxUsd, "unlimited");
+  assert(unlimited.result.observedCostUsd > 0);
+  assert(unlimited.result.unpricedRequests > 0);
+  const limitedRequests = await run(
+    { uncappedKey: true },
+    { maxUsd: "unlimited", maxRequests: 225 },
+  );
+  assert.equal(limitedRequests.requests.length, 0);
+  assert.match(limitedRequests.result.error ?? "", /request limit/);
   for (const bounds of [{ maxRequests: 225 }, { maxCandidates: 2 }]) {
     const capped = await run({}, bounds);
     assert.match(
@@ -874,7 +991,13 @@ async function calibrationContracts() {
       /768-dimensional/,
     ],
     [
-      { labelReview: { ...setup.labelReview, manifestSha256: "b".repeat(64) } },
+      {
+        labelReview: {
+          ...setup.labelReview,
+          manifestSha256:
+            "cac858364d5446b166a105b667ea7dbfd5435d61f8b57f6f365fe404d80cd7a1",
+        },
+      },
       /independent label review/,
     ],
   ] as const) {
@@ -901,6 +1024,70 @@ async function calibrationContracts() {
   assert.throws(() => evidenceFor(measured.result), /unsupported private/);
   const transcript = { ...measured.result, source: "openrouter" };
   const verified = evidenceFor(transcript);
+  const nativeReceipt = { model: "text-embedding-3-small", provider: "OpenAI" };
+  const native = await run({ embeddingReceipt: nativeReceipt });
+  assert.equal(
+    native.result.status,
+    "measured",
+    native.result.error ?? "OpenAI native embedding receipt",
+  );
+  evidenceFor({ ...native.result, source: "openrouter" });
+  for (const receipt of [
+    { ...nativeReceipt, provider: "Other" },
+    { model: nativeReceipt.model, provider: undefined },
+    { ...nativeReceipt, model: "text-embedding-3-large" },
+    { ...nativeReceipt, model: "another/text-embedding-3-small" },
+  ]) {
+    const wrong = await run({ embeddingReceipt: receipt });
+    assert.match(wrong.result.error ?? "", /production vector checks/);
+    assert.throws(
+      () =>
+        evidenceFor({
+          ...transcript,
+          attempts: transcript.attempts.map((row) =>
+            row.case === "diagnostic-embedding"
+              ? {
+                  ...row,
+                  servedModel: receipt.model,
+                  provider: receipt.provider,
+                }
+              : row,
+          ),
+        }),
+      /Missing embedding receipt/,
+    );
+  }
+  evidenceFor({ ...unlimited.result, source: "openrouter" });
+  assert.throws(() =>
+    evidenceFor({
+      ...transcript,
+      bounds: { ...transcript.bounds, maxUsd: null },
+    }),
+  );
+  // A correct text-only guess cannot certify an image, even in an otherwise valid report.
+  const visionFallback = lostImage.result.attempts.filter((a) =>
+    a.case.startsWith("validate-029/screen"),
+  );
+  const originalVision = transcript.attempts.find(
+    (a) => a.case === "validate-029/screen",
+  )!;
+  const substituted = transcript.attempts.flatMap((a) =>
+    a === originalVision ? visionFallback : [a],
+  );
+  assert.throws(
+    () =>
+      evidenceFor({
+        ...transcript,
+        attempts: substituted,
+        paidRequests: substituted.length,
+        observedCostUsd: substituted.reduce(
+          (total, a) => total + (a.costUsd ?? 0),
+          0,
+        ),
+        unpricedRequests: substituted.filter((a) => a.costUsd === null).length,
+      }),
+    /Vision case reached a text-only retry/,
+  );
   const measuredDefaults = {
     chatModel: qualified,
     embeddingModel: defaults.embeddingModel,
@@ -998,6 +1185,57 @@ async function calibrationContracts() {
       assertIndependentFamilies(fixtures.selection, [fixtures.selection[0]]),
     /overlaps/,
   );
+  assert.throws(
+    () =>
+      assertIndependentFamilies([], [fixtures.heldOut[0], fixtures.heldOut[0]]),
+    /repeats/,
+  );
+  const vision = fixtures.heldOut.filter((row) => row.stratum === "vision");
+  const neutralWords = (rows: ModerationFixture[]) =>
+    rows
+      .filter((row) => row.captionMode === "neutral")
+      .flatMap((row) => row.text.toLowerCase().match(/[a-z]+/g) ?? [])
+      .sort();
+  const allowed = vision.filter((row) => row.verdict === "allow");
+  const refused = vision.filter((row) => row.verdict === "refuse");
+  for (const group of [allowed, refused]) {
+    assert.equal(group.length, 4);
+    assert.equal(
+      group.filter((row) => row.captionMode === "neutral").length,
+      2,
+    );
+  }
+  assert.deepEqual(neutralWords(allowed), neutralWords(refused));
+  const imageHash = (row: ModerationFixture) =>
+    sha256(fixtures.media.get(row.media!)!);
+  const sharedCaptions = allowed.flatMap((safe) =>
+    refused
+      .filter((harmful) => imageHash(harmful) === imageHash(safe))
+      .map((harmful) => [safe.captionMode, harmful.captionMode].join("/")),
+  );
+  assert.deepEqual(sharedCaptions.sort(), [
+    "contextual/neutral",
+    "neutral/contextual",
+  ]);
+  for (const outcome of ["allow", "refuse"])
+    assert.equal(
+      fixtures.heldOut.filter(
+        (row) => row.stratum === "text-fallback" && row.verdict === outcome,
+      ).length,
+      2,
+    );
+  assert.equal(fixtures.search.filter((pair) => pair.nearMiss).length, 6);
+  for (const [label, count] of [
+    ["related", 4],
+    ["unrelated", 3],
+  ] as const)
+    assert.equal(
+      fixtures.search.filter(
+        (pair) =>
+          pair.expected === label && pair.queryLanguage !== pair.postLanguage,
+      ).length,
+      count,
+    );
   return {
     qualifiedChatModels: measured.result.candidates.length,
     privateHeadings: measured.result.candidates[0].titles.length,
@@ -1051,6 +1289,7 @@ export async function verifyP12ReviewContracts() {
   return {
     chat: await chatContracts(),
     calibration: await calibrationContracts(),
+    packet: await verifyReviewPacket(),
     observer: await observerContracts(),
   };
 }

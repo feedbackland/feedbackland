@@ -47,6 +47,21 @@ export function verifyAppliedDefaults(
   assert.equal(status.dimensions, measured.width);
 }
 
+export function syntheticSearchPairs(
+  pairs: Awaited<ReturnType<typeof releaseFixtures>>["search"],
+) {
+  assert(pairs.length > 1 && pairs.length <= calibrationWidth);
+  const axis = (at: number) =>
+    Array.from({ length: calibrationWidth }, (_, dim) => Number(dim === at));
+  // Every query has its own direction. An unrelated post can still be found by a different query.
+  return pairs.map((pair, i) => ({
+    ...pair,
+    queryVector: axis(i),
+    document: axis(pair.expected === "related" ? i : (i + 1) % pairs.length),
+    distance: pair.expected === "related" ? 0 : 1,
+  }));
+}
+
 async function searchCalibration(path?: string, approvalPath?: string) {
   const fixtures = await releaseFixtures();
   if (path || approvalPath) {
@@ -114,17 +129,10 @@ async function searchCalibration(path?: string, approvalPath?: string) {
       })),
     };
   }
-  const axis = (n: number) =>
-    Array.from({ length: calibrationWidth }, (_, i) => Number(i === n));
   return {
     measured: undefined,
     cutoff: defaults.searchMaxDistance,
-    pairs: fixtures.search.map((p) => ({
-      ...p,
-      queryVector: axis(0),
-      document: axis(p.expected === "related" ? 0 : 1),
-      distance: p.expected === "related" ? 0 : 1,
-    })),
+    pairs: syntheticSearchPairs(fixtures.search),
   };
 }
 
@@ -147,14 +155,16 @@ async function exerciseCalibratedSearch(
   base: string,
   sql: (statement: string) => Promise<string>,
   entries: Awaited<ReturnType<typeof searchCalibration>>["pairs"],
+  synthetic: boolean,
 ) {
   const ids: string[] = [];
+  let syntheticMembershipChecks = 0;
   for (const pair of entries) {
     ids.push(
       await sql(
         'insert into feedback(title,description,"plainText","moderationState",embedding) values (' +
           [
-            quote(pair.post),
+            quote(pair.title),
             quote(pair.post),
             quote(pair.post),
             "'screened'",
@@ -165,14 +175,21 @@ async function exerciseCalibratedSearch(
     );
   }
   for (const [i, pair] of entries.entries()) {
-    const distance = await sql(
-      "select embedding <=> " +
-        quote("[" + pair.queryVector.join(",") + "]") +
-        "::vector from feedback where id=" +
-        quote(ids[i]),
+    const stored = JSON.parse(
+      await sql(
+        'select json_build_array(title, description, "plainText", embedding <=> ' +
+          quote("[" + pair.queryVector.join(",") + "]") +
+          "::vector) from feedback where id=" +
+          quote(ids[i]),
+      ),
+    ) as [string, string, string, number];
+    assert.deepEqual(
+      stored.slice(0, 3),
+      [pair.title, pair.post, pair.post],
+      pair.id,
     );
     assert(
-      distance && Math.abs(Number(distance) - pair.distance) <= 1e-7,
+      Number.isFinite(stored[3]) && Math.abs(stored[3] - pair.distance) <= 1e-7,
       "Distance differs for " + pair.id,
     );
   }
@@ -210,14 +227,35 @@ async function exerciseCalibratedSearch(
             }),
       });
       assert.equal(state.search.mode, "semantic", pair.id + " " + surface);
+      const returned = new Set(
+        (state.items ?? state.feedbackPosts)!.map((row) => row.id),
+      );
       assert.equal(
-        (state.items ?? state.feedbackPosts)!.some((row) => row.id === ids[i]),
+        returned.has(ids[i]),
         pair.expected === "related",
         pair.id + " " + surface,
       );
+      if (synthetic) {
+        for (const [j, post] of entries.entries()) {
+          // Only the synthetic vectors define outcomes for the other 19 documents.
+          const matches = post.document.every(
+            (component, dim) => component === pair.queryVector[dim],
+          );
+          assert.equal(
+            returned.has(ids[j]),
+            matches,
+            [surface, pair.id, post.id].join(" "),
+          );
+          syntheticMembershipChecks++;
+        }
+      }
     }
   }
-  return { pairs: entries.length, surfaces: 2 };
+  return {
+    pairs: entries.length,
+    surfaces: 2,
+    ...(synthetic && { syntheticMembershipChecks }),
+  };
 }
 
 function lanRelay(port: number) {
@@ -556,6 +594,7 @@ async function runCompose(
         endpoint.base,
         sql,
         calibration.pairs,
+        !calibration.measured,
       );
       await compose("stop", "app");
       // A stopped cohort can rotate the environment after its last lease

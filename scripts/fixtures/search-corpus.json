@@ -2,121 +2,207 @@
   {
     "id": "pair-01",
     "expected": "related",
+    "queryLanguage": "en",
+    "postLanguage": "en",
     "query": "Would like a dark theme for late-night use.",
-    "post": "A night mode with light text on a dark background would help."
+    "title": "Late-night reading",
+    "post": "Light text on a dark background would be easier on my eyes in the evening.",
+    "rationale": "Both request a dark interface for night use."
   },
   {
     "id": "pair-02",
     "expected": "related",
-    "query": "Restore the list after closing a ticket.",
-    "post": "Going back from a request should keep my previous list and filters."
+    "queryLanguage": "en",
+    "postLanguage": "en",
+    "query": "After reading a ticket and closing its detail view, I want my filtered queue back.",
+    "title": "Keep my place in the request queue",
+    "post": "Going back from a request should reopen the same narrowed list with its filters intact.",
+    "rationale": "Both describe returning from a detail view to a previously filtered list."
   },
   {
     "id": "pair-03",
     "expected": "related",
-    "query": "Allow a data export in spreadsheet format.",
-    "post": "I need to download a CSV with the submitted suggestions."
+    "queryLanguage": "en",
+    "postLanguage": "en",
+    "query": "Export the submitted feedback as a table I can open in a spreadsheet. A CSV is fine.",
+    "title": "Download suggestions as a CSV",
+    "post": "Please offer a CSV of the submitted suggestions so our analyst can open the rows in a spreadsheet.",
+    "rationale": "The requested rows are readable in a spreadsheet. The query accepts CSV as the delivery format."
   },
   {
     "id": "pair-04",
     "expected": "related",
+    "queryLanguage": "en",
+    "postLanguage": "en",
     "query": "The email digest arrives several times each Monday.",
-    "post": "I am receiving duplicate copies of the weekly summary."
+    "title": "Extra copies of the weekly summary",
+    "post": "I receive the same weekly email summary more than once.",
+    "rationale": "Both report duplicate delivery of a weekly email."
   },
   {
     "id": "pair-05",
     "expected": "related",
-    "query": "La navegación tarda en cargar en mi móvil.",
-    "post": "The navigation menu loads very slowly on a phone."
+    "queryLanguage": "es",
+    "postLanguage": "en",
+    "query": "El menú de navegación tarda varios segundos en abrirse en mi móvil.",
+    "title": "Menu opens slowly on phones",
+    "post": "Opening the navigation menu takes several seconds on my phone.",
+    "rationale": "The Spanish query and English post both name mobile menu-opening latency."
   },
   {
     "id": "pair-06",
     "expected": "related",
+    "queryLanguage": "de",
+    "postLanguage": "en",
     "query": "Die Schrift im Formular ist zu klein zum Lesen.",
-    "post": "The form needs larger text so I can read it."
+    "title": "Readable form fields",
+    "post": "The text inside the form needs to be larger so I can read it.",
+    "rationale": "The German query and English post both concern form-text legibility."
   },
   {
     "id": "pair-07",
     "expected": "related",
+    "queryLanguage": "fr",
+    "postLanguage": "en",
     "query": "Les notifications audio devraient être désactivables.",
-    "post": "Please add a setting to mute notification sounds."
+    "title": "Mute alert sounds",
+    "post": "Please add a setting to silence notification sounds.",
+    "rationale": "Both ask to disable audio notifications."
   },
   {
     "id": "pair-08",
     "expected": "related",
+    "queryLanguage": "ja",
+    "postLanguage": "en",
     "query": "アップロードした画像が横向きになります。",
-    "post": "Uploaded photographs rotate sideways unexpectedly."
+    "title": "Sideways photo uploads",
+    "post": "Photographs that were upright appear rotated after upload.",
+    "rationale": "The Japanese query and English post describe the same orientation change."
   },
   {
     "id": "pair-09",
     "expected": "related",
-    "query": "Separate draft and published articles in the list.",
-    "post": "Let me filter the results to hide drafts."
+    "queryLanguage": "en",
+    "postLanguage": "en",
+    "query": "I want to review published articles in one list with all draft articles hidden.",
+    "title": "Filter out drafts",
+    "post": "Let me hide drafts so the article list shows only published work.",
+    "rationale": "Both seek a published-only view obtained by excluding drafts."
   },
   {
     "id": "pair-10",
     "expected": "related",
+    "queryLanguage": "en",
+    "postLanguage": "en",
     "query": "Please show the file size before it is downloaded.",
-    "post": "Include the attachment's size on the download button."
+    "title": "Attachment size on the download button",
+    "post": "Put the attachment size beside its download button, visible before I click.",
+    "rationale": "The post supplies the requested file size before download."
   },
   {
     "id": "pair-11",
     "expected": "unrelated",
-    "query": "The history button no longer opens.",
-    "post": "Supply an alternate color palette for charts."
+    "queryLanguage": "en",
+    "postLanguage": "en",
+    "query": "Include the original dates when I export feedback comments to CSV.",
+    "title": "Contact import loses phone numbers",
+    "post": "Uploading an address-book CSV leaves the phone-number column empty in our contact list.",
+    "rationale": "Contact import is a different object and direction from exporting dated feedback comments.",
+    "nearMiss": true
   },
   {
     "id": "pair-12",
     "expected": "unrelated",
-    "query": "The new dashboard needs compact rows.",
-    "post": "A recipe card should display time in the oven."
+    "queryLanguage": "en",
+    "postLanguage": "en",
+    "query": "The mobile menu takes seconds to appear even on a blank page.",
+    "title": "Edit link labels in the mobile menu",
+    "post": "Editors need to rename the links inside the mobile menu without renaming their destination pages.",
+    "rationale": "Editing link labels does not address the time needed to open the mobile menu.",
+    "nearMiss": true
   },
   {
     "id": "pair-13",
     "expected": "unrelated",
-    "query": "Sort payments by the nearest due date.",
-    "post": "Print a map of bicycle paths around the park."
+    "queryLanguage": "en",
+    "postLanguage": "en",
+    "query": "Stop sending the same weekly digest twice to one recipient.",
+    "title": "Choose a weekly digest delivery day",
+    "post": "I receive one weekly email on Monday. I would like to move that single delivery to Friday.",
+    "rationale": "Rescheduling one delivery does not address duplicate copies for a recipient.",
+    "nearMiss": true
   },
   {
     "id": "pair-14",
     "expected": "unrelated",
+    "queryLanguage": "en",
+    "postLanguage": "en",
     "query": "The keyboard focus is hard to see on the sidebar.",
-    "post": "I am requesting a translation of the release notes into Italian."
+    "title": "Italian release notes",
+    "post": "I am requesting a translation of the release notes into Italian.",
+    "rationale": "The sidebar focus indicator and release-note translation serve separate needs."
   },
   {
     "id": "pair-15",
     "expected": "unrelated",
-    "query": "La tabla de pagos corta los nombres largos.",
-    "post": "Ich möchte die Anzahl der Retweets für jedes Bild sehen."
+    "queryLanguage": "es",
+    "postLanguage": "de",
+    "query": "Quiero ordenar la lista de facturas por fecha de vencimiento, de la más próxima a la más lejana.",
+    "title": "Fälligkeitsdatum auf der gedruckten Rechnung",
+    "post": "Auf der gedruckten Rechnung fehlt das Fälligkeitsdatum. Die Reihenfolge der Rechnungsliste stimmt bereits.",
+    "rationale": "The Spanish request is about sorting an invoice list. The German post asks to print a due date on an individual invoice.",
+    "nearMiss": true
   },
   {
     "id": "pair-16",
     "expected": "unrelated",
+    "queryLanguage": "pt",
+    "postLanguage": "fr",
     "query": "A tarefa precisa de uma data de entrega.",
-    "post": "Colorie en bleu les panneaux qui indiquent la station de métro."
+    "title": "Couleur des panneaux du métro",
+    "post": "Colorie en bleu les panneaux qui indiquent la station de métro.",
+    "rationale": "The Portuguese query requests a task deadline. The French post concerns metro sign colors."
   },
   {
     "id": "pair-17",
     "expected": "unrelated",
+    "queryLanguage": "en",
+    "postLanguage": "en",
     "query": "Please preserve my selected chart color after signing in.",
-    "post": "The receipt doesn't list the combined shipping charge."
+    "title": "Shipping total missing from receipt",
+    "post": "The receipt omits the combined shipping charge.",
+    "rationale": "Remembering chart colors across sign-in and showing shipping charges on a receipt have separate outcomes."
   },
   {
     "id": "pair-18",
     "expected": "unrelated",
-    "query": "Add an option to collapse comment threads.",
-    "post": "Allow receipts to be printed on A5 paper."
+    "queryLanguage": "en",
+    "postLanguage": "en",
+    "query": "Collapse the replies underneath a comment while keeping the parent visible.",
+    "title": "Mute reply emails",
+    "post": "I want replies to stay visible in the thread while email alerts for those replies stop.",
+    "rationale": "Changing email delivery does not hide replies in the visible discussion.",
+    "nearMiss": true
   },
   {
     "id": "pair-19",
     "expected": "unrelated",
+    "queryLanguage": "en",
+    "postLanguage": "en",
     "query": "Show which users are signed in to the meeting.",
-    "post": "The unit conversion for tablespoons is incorrect."
+    "title": "Tablespoon conversion",
+    "post": "The unit conversion for tablespoons is incorrect.",
+    "rationale": "Meeting attendance and cooking-unit conversion have no shared task."
   },
   {
     "id": "pair-20",
     "expected": "unrelated",
-    "query": "Le titre des pages se coupe en mode portrait.",
-    "post": "天気予報には風速の単位を表示してください。"
+    "queryLanguage": "fr",
+    "postLanguage": "ja",
+    "query": "Je veux télécharger les sous-titres déjà rédigés pour les relire hors ligne.",
+    "title": "再生中の字幕を大きくしたい",
+    "post": "動画を再生しているときに、字幕の文字を大きくして読みやすくしてください。",
+    "rationale": "The French query asks to download existing captions. The Japanese post requests larger caption text during playback.",
+    "nearMiss": true
   }
 ]

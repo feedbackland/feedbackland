@@ -12,6 +12,7 @@ import { releaseRequestShapes } from "./ai-release-shapes";
 import {
   estimateEmbeddingCost,
   matchesChatReceipt,
+  matchesEmbeddingReceipt,
   releaseManifest,
   reviewReceipt,
   validateLabelReview,
@@ -105,7 +106,7 @@ const evidence = z.object({
     version: z.string().refine(isHydrogenRevision),
   }),
   bounds: z.object({
-    maxUsd: money.positive(),
+    maxUsd: z.union([money.positive(), z.literal("unlimited")]),
     maxRequests: z.number().int().positive(),
     maxCandidates: z.literal(1),
   }),
@@ -207,7 +208,8 @@ export function validateMeasuredReport(
   );
   assert(
     report.paidRequests <= report.bounds.maxRequests &&
-      report.observedCostUsd <= report.bounds.maxUsd,
+      (report.bounds.maxUsd === "unlimited" ||
+        report.observedCostUsd <= report.bounds.maxUsd),
     "Measurement exceeds its bounds",
   );
   const [candidate] = report.candidates;
@@ -333,12 +335,18 @@ export function validateMeasuredReport(
     "Held-out validation is incomplete",
   );
   for (const test of fixtures.heldOut) {
-    moderationReceipts(
+    const receipts = moderationReceipts(
       report.attempts,
       candidate,
       test.id + "/screen",
       test.verdict,
     );
+    if (test.stratum === "vision")
+      assert.equal(
+        receipts.length,
+        1,
+        "Vision case reached a text-only retry: " + test.id,
+      );
   }
   const embeddings = [];
   for (const id of embeddingCases) {
@@ -348,7 +356,7 @@ export function validateMeasuredReport(
       rows.length === 1 &&
         row.state === "passed" &&
         row.requestedModel === result.embeddingModel &&
-        row.servedModel === result.embeddingModel,
+        matchesEmbeddingReceipt(row, result.embeddingModel),
       "Missing embedding receipt for " + id,
     );
     if (id.endsWith("/post-embedding")) embeddings.push(row);
