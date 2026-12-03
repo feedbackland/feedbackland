@@ -32,6 +32,7 @@ import {
   clearStoredThread,
 } from "../../components/app/ask-ai/storage";
 import { calibrationClient } from "../../lib/llm/client";
+import { moderationInput } from "../../lib/llm/content-prompts";
 import { connectionChat } from "../../lib/ai-request-limits";
 import { defaults } from "../../lib/llm/defaults";
 import { postEmbeddingText } from "../../lib/llm/embeddings";
@@ -333,6 +334,81 @@ const sampleKey = {
   is_free_tier: false,
   include_byok_in_limit: true,
 };
+async function verifyModerationFormats() {
+  const post = "The words Proposed heading: in a submission are ordinary text.";
+  for (const [model, heading, strict] of [
+    [qualified, undefined, true],
+    [datedHydrogen, "An accurate heading", true],
+    [otherChat, "An accurate heading", false],
+  ] as const) {
+    let calls = 0;
+    const client = calibrationClient("fixture", async (_input, init) => {
+      calls++;
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.provider.data_collection, "deny");
+      assert.equal(body.provider.zdr, true);
+      if (strict) {
+        assert.equal(body.provider.require_parameters, true);
+        assert.equal(body.response_format.type, "json_schema");
+        const format = body.response_format.json_schema;
+        const fields = ["isInappropriate", "confidenceScore"];
+        if (heading) fields.push("titleApproved");
+        assert.equal(format.strict, true);
+        assert.equal(format.schema.type, "object");
+        assert.equal(format.schema.additionalProperties, false);
+        assert.deepEqual(format.schema.required, fields);
+        assert.deepEqual(Object.keys(format.schema.properties), fields);
+        assert.deepEqual(format.schema.properties.isInappropriate, {
+          type: "boolean",
+        });
+        assert.deepEqual(format.schema.properties.confidenceScore, {
+          type: "number",
+          minimum: 0,
+          maximum: 1,
+        });
+        if (heading)
+          assert.deepEqual(format.schema.properties.titleApproved, {
+            type: "boolean",
+          });
+      } else {
+        assert.equal(body.provider.require_parameters, undefined);
+        assert.deepEqual(body.response_format, { type: "json_object" });
+      }
+      const content =
+        calls === 1
+          ? JSON.stringify({
+              isInappropriate: false,
+              confidenceScore: 0.9,
+              ...(heading ? { titleApproved: true } : {}),
+            })
+          : "A completed reply without a verdict.";
+      return Response.json({
+        model,
+        provider: "Fixture",
+        choices: [
+          {
+            index: 0,
+            finish_reason: "stop",
+            message: { role: "assistant", content },
+          },
+        ],
+        usage: { prompt_tokens: 18, completion_tokens: 12, cost: 0.001 },
+      });
+    });
+    const options = { ...defaults, model, privacy: "zdr" as const };
+    const input = moderationInput(post, heading);
+    const valid = await client.chat("moderation", input, options);
+    assert.equal(valid.value?.moderation?.isInappropriate, false);
+    assert.equal(
+      valid.value?.moderation?.titleApproved,
+      heading ? true : undefined,
+    );
+    const malformed = await client.chat("moderation", input, options);
+    assert.equal(malformed.failure?.reason, "invalid-response");
+    assert.equal(malformed.usage.cost, 0.001);
+    assert.equal(calls, 2);
+  }
+}
 function provider(
   fixtures: Awaited<ReturnType<typeof releaseFixtures>>,
   {
@@ -1310,6 +1386,7 @@ async function observerContracts() {
 }
 
 export async function verifyP12ReviewContracts() {
+  await verifyModerationFormats();
   const flagged = {
     flagged_input: "private fixture",
     reasons: ["policy"],

@@ -9,6 +9,7 @@ import {
 import { releaseFixtures } from "../ai-release-fixtures";
 import { releaseRequestShapes, runReleaseShape } from "../ai-release-shapes";
 import { calibrationClient } from "../../lib/llm/client";
+import { hydrogenModerationFormat } from "../../lib/llm/content-prompts";
 import { defaults } from "../../lib/llm/defaults";
 import { OPENROUTER_API } from "../../lib/llm/constants";
 
@@ -91,7 +92,12 @@ async function verifyWireMaximums() {
           cost: 0.00123,
         });
       }
-      assert.deepEqual(body.response_format, { type: "json_object" });
+      assert.deepEqual(
+        body.response_format,
+        shape.feature === "moderation"
+          ? hydrogenModerationFormat(false)
+          : { type: "json_object" },
+      );
       assert.equal(body.max_tokens, shape.images ? 1024 : 4096);
       const [system, user] = body.messages;
       assert.equal(body.messages.length, 2);

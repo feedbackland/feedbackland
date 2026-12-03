@@ -52,6 +52,7 @@ import {
   type VisionAsset,
 } from "./input-budgets";
 import { embeddingBatch } from "./model-profiles";
+import { hydrogenModerationFormat } from "./content-prompts";
 import {
   providerFetch,
   modelRequest,
@@ -356,6 +357,10 @@ async function runChat<T>(
     messages[messages.length - 1] = { role: "user", content: parts };
   }
   const hydrogen = isGeminiHydrogen(options.model);
+  const moderationFormat =
+    hydrogen && feature === "moderation"
+      ? hydrogenModerationFormat(prepared.reviewHeading)
+      : undefined;
   const args = {
     model: engine.chatModel(options.model),
     system: prepared.system,
@@ -382,7 +387,7 @@ async function runChat<T>(
           "check",
           "search-relevance",
         ].includes(feature)
-          ? { response_format: { type: "json_object" } }
+          ? { response_format: moderationFormat ?? { type: "json_object" } }
           : {}),
         ...(feature === "ask-ai" && !hydrogen
           ? { feedbackland_cache: prepared.cacheCorpus ? "corpus" : "system" }

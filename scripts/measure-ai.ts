@@ -19,6 +19,7 @@ import { isHydrogenRevision } from "../lib/llm/chat-model";
 import { OPENROUTER_API } from "../lib/llm/constants";
 import { parseLabels, retryModerationAsText } from "../lib/llm/content";
 import {
+  hydrogenModerationFormat,
   moderatePrompt,
   moderationInput,
   rewritePrompt,
@@ -230,6 +231,8 @@ export function releaseManifest(fixtures: Fixtures) {
     prompts: sha256(
       [
         moderatePrompt,
+        JSON.stringify(hydrogenModerationFormat(false)),
+        JSON.stringify(hydrogenModerationFormat(true)),
         titlePrompt,
         titleReview,
         rewritePrompt,

@@ -10,9 +10,31 @@ export const rewritePrompt =
 
 export function moderationInput(text: string, title?: string) {
   return {
+    reviewHeading: Boolean(title),
     system: title ? moderatePrompt + titleReview : moderatePrompt,
     text: title
       ? text + "\n\nProposed heading:\n" + title
       : text || "Image attachment",
+  };
+}
+
+export function hydrogenModerationFormat(reviewHeading: boolean) {
+  const properties = {
+    isInappropriate: { type: "boolean" },
+    confidenceScore: { type: "number", minimum: 0, maximum: 1 },
+    ...(reviewHeading ? { titleApproved: { type: "boolean" } } : {}),
+  };
+  return {
+    type: "json_schema",
+    json_schema: {
+      name: reviewHeading ? "heading_moderation" : "post_moderation",
+      strict: true,
+      schema: {
+        type: "object",
+        properties,
+        required: Object.keys(properties),
+        additionalProperties: false,
+      },
+    },
   };
 }

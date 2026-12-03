@@ -219,7 +219,13 @@ export function modelRequest(
   )
     throw new AiError("invalid-input");
   const body = object(JSON.parse(init.body));
-  body.provider = privacyRouting(privacy);
+  body.provider = {
+    ...privacyRouting(privacy),
+    ...(capability === "chat" &&
+    object(body.response_format).type === "json_schema"
+      ? { require_parameters: true }
+      : {}),
+  };
   const payload = JSON.stringify(body);
   if (Buffer.byteLength(payload) > 6_000_000)
     throw new AiError("invalid-input");

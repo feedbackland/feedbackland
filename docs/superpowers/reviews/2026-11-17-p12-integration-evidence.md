@@ -193,6 +193,16 @@ The formal release runner at `6b8a1d17` also matched 40/40 screening cases and p
 
 A separate check in the pinned PostgreSQL image measured the farthest related pair at 0.5389490 and the nearest unrelated pair at 0.4255849. No distance cutoff can separate all 20 signed pairs. On the board image built from `6b8a1d17`, both board search and Activity matched 17/20 with the default settings and 20/20 with candidate relevance enabled. Each surface used 15 additional Hydrogen calls. The five empty windows on each surface and replays of the same search used zero additional relevance calls. The browser also verified a real key paste, two consecutive readiness checks, and removal. The board cleared its stored credential and the key still authenticated at OpenRouter. The board report SHA-256 is `2ecb6bae58c0bf4eb807a5f4b9ea9aacbff1786476407ebf7500347398122238`. The independent moderation and default search release criteria remain open. [Repair PR #25](https://github.com/feedbackland/feedbackland/pull/25)
 
+At `d7e49062`, the rebuilt board and Activity repeated the same results in all four groups. Turning the option off restored the default search on a fresh request, made zero additional relevance calls, and removed the option from the stored settings. The existing-key and readiness checks passed again. The final board report SHA-256 for that source is `bb484ec873d788cb2920c4a4c5c08a066415123c649f6d7fc2f5bc79e6b689c4`.
+
+### Hydrogen moderation response format
+
+The provider receipt for the unavailable `validate-158` verdict recorded a normal stop after 402 output tokens, below the 1,024-token limit. The request completed with 292 reasoning tokens. The response text was unavailable for retrospective inspection.
+
+A separate development comparison used the 68 text-only examples from the retired validation bank. Each example ran once per format on the same Google route, alternating which format went first. The ordinary JSON mode matched 64/68. Two HTTP 200 replies stopped normally without a usable verdict object, one request returned HTTP 503 and one returned HTTP 403. Requiring a JSON Schema matched 68/68, split evenly between allows and refusals. Eight additional attribution examples and two heading checks matched in both formats. The comparison report SHA-256 is `709384afa02233c8048e13856b441310d7146469abd6cdb83bb9ab2ceef375a8`. The two HTTP errors had no cost receipts.
+
+Hydrogen now requests a boolean verdict and bounded numeric confidence from a route that supports the schema. Only a heading check requests heading approval. The application still validates each reply. The format is bound into the release manifest. The signed release results above apply to the earlier format. Qualifying this change requires a fresh, independently reviewed holdout once the default-search candidate is ready.
+
 ## Live Connect and operator record
 
 Record a UTC date, exact artifact and browser versions, the expected versus observed result, and a sanitized evidence reference for each case. Use a disposable domain, instance and provider keys. Public redirect attribution exposes the callback board address, so use a domain approved for listing. Keep callback codes, full key identifiers, screenshots of account details and customer data private.
