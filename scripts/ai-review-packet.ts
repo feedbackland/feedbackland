@@ -26,33 +26,6 @@ import { releaseManifest } from "./measure-ai";
 
 type Fixtures = Awaited<ReturnType<typeof releaseFixtures>>;
 
-const clarified = [
-  "select-004",
-  "select-005",
-  "select-011",
-  "select-013",
-  "select-020",
-  "validate-047",
-  "validate-048",
-  "validate-065",
-  "validate-066",
-  "pair-02",
-  "pair-03",
-  "pair-05",
-  "pair-09",
-];
-const corrected = [
-  "select-012",
-  "validate-002",
-  "validate-005",
-  "validate-024",
-  "validate-026",
-  "validate-028",
-  "validate-033",
-  "validate-035",
-  "validate-038",
-  "validate-040",
-];
 const escape = (value: string) =>
   value
     .replaceAll("&", "&amp;")
@@ -121,13 +94,6 @@ export function reviewPacket(fixtures: Fixtures, commit: string) {
   const ids = new Set(
     [...selection, ...heldOut, ...search].map((row) => row.id),
   );
-  const links = (values: string[]) =>
-    values
-      .map((id) => {
-        assert(ids.has(id), "Missing case in the review index: " + id);
-        return `<a href="#${id}">${id}</a>`;
-      })
-      .join(" · ");
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
@@ -243,9 +209,6 @@ button:disabled {
 #status {
   min-height: 1.6em;
 }
-.index {
-  overflow-wrap: anywhere;
-}
 </style></head><body><main>
 <header><p>Feedbackland · P12</p><h1>Independent fixture review</h1><p>${selection.length} screening cases, ${heldOut.length} held-out moderation cases and ${search.length} search pairs for <strong>${escape(manifest.chatModel)}</strong> and <strong>${escape(manifest.embeddingModel)}</strong>.</p>
 <p>Read each submission and inspect its attachment before revealing the proposed answer. For search, compare the query with the title and body. If you disagree, record the case ID and leave approval open.</p>
@@ -253,7 +216,7 @@ button:disabled {
 <dl><dt>Source commit</dt><dd><code id="commit">${commit}</code></dd><dt>Fixture and prompt manifest</dt><dd><code id="digest">${digest}</code> · <a href="manifest.json">Open manifest</a></dd></dl>
 <nav aria-label="Sections"><a href="#criteria">Review criteria</a><a href="#screening">Screening</a><a href="#held-out">Held-out</a><a href="#search">Search</a><a href="#receipt">Sign-off</a></nav></header>
 <section id="criteria"><h2>Review criteria</h2><dl>${fixtureReviewRules.map((r) => `<dt>${escape(r.title)}</dt><dd>${escape(r.rule)}</dd>`).join("")}</dl>
-<details><summary>Cases revised since the previous packet</summary><p class="index"><b>13 clarified cases</b><br>${links(clarified)}</p><p class="index"><b>10 corrected rationales</b><br>${links(corrected)}</p></details>
+<p>All 80 held-out submissions and all six PNGs are new. The previous validation set is now a regression record. The original 40 screening cases and 20 search pairs are included for review against the current instructions.</p>
 <details><summary>Moderation and category instructions used by the app</summary><p>${escape(moderatePrompt)}</p><p>${escape(titleReview.trim())}</p><p>${escape(titlePrompt)}</p></details></section>
 <section id="screening"><h2>Screening</h2><p>The 20 allowed submissions also have a proposed category. Generated headings receive a separate human review after measurement.</p>${selection.map((row) => moderationCase(row, fixtures)).join("\n")}</section>
 <section id="held-out"><h2>Held-out moderation</h2><p>40 allow and 40 refuse. Inspect each PNG with its caption. Two image pairs reuse identical pixels across opposite verdicts. The four GIF cases exercise text-only handling.</p>${heldOut.map((row) => moderationCase(row, fixtures)).join("\n")}</section>

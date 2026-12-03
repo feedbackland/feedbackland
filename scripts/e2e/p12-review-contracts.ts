@@ -726,15 +726,18 @@ async function calibrationContracts() {
       pair.title + "\n" + pair.post,
     ]),
   );
-  const lostImage = await run({ rejectFirstImage: "validate-029" });
+  const imageId = fixtures.heldOut.find(
+    (row) => row.stratum === "vision" && row.verdict === "allow",
+  )!.id;
+  const lostImage = await run({ rejectFirstImage: imageId });
   assert.equal(lostImage.result.status, "incomplete");
   assert.match(
     lostImage.result.error ?? "",
-    /Vision case validate-029 reached a text-only retry/,
+    new RegExp("Vision case " + imageId + " reached a text-only retry"),
   );
   assert.equal(
     lostImage.result.attempts.at(-1)?.case,
-    "validate-029/screen/fallback",
+    imageId + "/screen/fallback",
   );
   assert.equal(lostImage.result.attempts.at(-1)?.moderation, "allow");
   assert.deepEqual(
@@ -1066,10 +1069,10 @@ async function calibrationContracts() {
   );
   // A correct text-only guess cannot certify an image, even in an otherwise valid report.
   const visionFallback = lostImage.result.attempts.filter((a) =>
-    a.case.startsWith("validate-029/screen"),
+    a.case.startsWith(imageId + "/screen"),
   );
   const originalVision = transcript.attempts.find(
-    (a) => a.case === "validate-029/screen",
+    (a) => a.case === imageId + "/screen",
   )!;
   const substituted = transcript.attempts.flatMap((a) =>
     a === originalVision ? visionFallback : [a],
