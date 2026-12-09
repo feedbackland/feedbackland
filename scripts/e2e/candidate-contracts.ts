@@ -44,6 +44,14 @@ async function documentedInstall() {
     s.match(/npm run verify -- --phase \S+ --image \S+/)?.[0];
   assert(recipe(workflow)?.includes("--phase 6 --image"));
   assert.equal(recipe(guide), recipe(workflow));
+  const verification = [...guide.matchAll(/```bash\n([\s\S]*?)\n```/g)]
+    .map(([, block]) => block.split("\n"))
+    .find((lines) => lines.some((line) => line.startsWith("npm run verify ")));
+  assert(verification);
+  assert.equal(verification[0], 'export SOURCE_COMMIT="$(git rev-parse HEAD)"');
+  const buildImage =
+    'docker build --build-arg SOURCE_COMMIT="$SOURCE_COMMIT" --tag feedbackland:ci .';
+  assert(verification.includes(buildImage) && workflow.includes(buildImage));
   for (const flag of ["--calibration-report", "--calibration-approval"])
     assert(guide.includes(flag));
   assert(readme.includes("generate insight reports"));

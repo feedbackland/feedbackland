@@ -12,6 +12,12 @@ export async function attachmentInteractions(page: Page, base: string) {
     name: "Submit feedback",
     exact: true,
   });
+  const expectSubmitEnabled = (expected: boolean) =>
+    eventually(
+      () => submit.isEnabled(),
+      (enabled) => enabled === expected,
+      5000,
+    );
   const attached = box.locator('img[src^="/api/images/"]');
   const pending = box.getByText("Uploading image…");
   const gif = {
@@ -56,11 +62,11 @@ export async function attachmentInteractions(page: Page, base: string) {
 
   await reset();
   await box.fill("   ");
-  assert(await submit.isDisabled());
+  await expectSubmitEnabled(false);
   await box.fill("a".repeat(10000));
-  assert(await submit.isEnabled());
+  await expectSubmitEnabled(true);
   await box.fill("a".repeat(10001));
-  assert(await submit.isDisabled());
+  await expectSubmitEnabled(false);
   await page.getByRole("alert").filter({ hasText: "10,000" }).waitFor();
   await box.fill("");
   let held = await hold();
@@ -70,10 +76,10 @@ export async function attachmentInteractions(page: Page, base: string) {
     await picker.evaluate((el: HTMLInputElement) => el.files?.length),
     0,
   );
-  assert(await submit.isDisabled());
+  await expectSubmitEnabled(false);
   await held.release();
   await attached.waitFor();
-  assert(await submit.isEnabled());
+  await expectSubmitEnabled(true);
   const path = await attached.getAttribute("src");
   await box.press("ControlOrMeta+z");
   await eventually(
@@ -94,7 +100,7 @@ export async function attachmentInteractions(page: Page, base: string) {
   await held.release();
   await box.press("ControlOrMeta+z");
   assert.equal(await pending.count(), 0);
-  assert(await submit.isEnabled());
+  await expectSubmitEnabled(true);
 
   await reset();
   const prior = requests.length;
@@ -128,7 +134,7 @@ export async function attachmentInteractions(page: Page, base: string) {
     }),
   );
   assert.deepEqual(markers, [0, 1, 2, 3, 4, 5]);
-  assert(await submit.isEnabled());
+  await expectSubmitEnabled(true);
 
   await reset();
   await page.route(
@@ -139,7 +145,7 @@ export async function attachmentInteractions(page: Page, base: string) {
   await picker.setInputFiles(gif);
   const retry = box.getByRole("button", { name: "Retry upload" });
   await retry.waitFor();
-  assert(await submit.isDisabled());
+  await expectSubmitEnabled(false);
   const beforeRetry = requests.length;
   await retry.click();
   await attached.waitFor();

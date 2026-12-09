@@ -40,11 +40,12 @@ and owns its database volume. Use only a new disposable database at this stage.
 From that checkout, with Node 24 and a Linux Docker engine:
 
 ```bash
+export SOURCE_COMMIT="$(git rev-parse HEAD)"
 npm ci
 npm run build -w feedbackland-react
 npm run typecheck
 npm run build
-docker build --tag feedbackland:ci .
+docker build --build-arg SOURCE_COMMIT="$SOURCE_COMMIT" --tag feedbackland:ci .
 npx playwright install --with-deps chromium firefox webkit
 npm run verify -- --phase 6 --image feedbackland:ci --artifacts artifacts/self-hosting
 ```
