@@ -11,7 +11,11 @@ import { stemmer as italian } from "@orama/stemmers/italian";
 import { stemmer as ukrainian } from "@orama/stemmers/ukrainian";
 import { AiError } from "../llm/errors";
 import { canonicalSearchText } from "./text";
-import { describesRepeatedEvents, describesSingleEvent } from "./occurrences";
+import {
+  describesRepeatedEvents,
+  describesSingleEvent,
+  withoutEventCounts,
+} from "./occurrences";
 
 export {
   queryIntentInput,
@@ -110,10 +114,14 @@ export function compileQueryIntent(query: string, intent: QueryIntent) {
   const terms = [...new Set(intent.terms.map(normalize))].filter(
     (s) => s.length >= 2,
   );
-  const unspacedTerms = terms.filter((term) => unspaced.test(term));
   const indexes = new Map<
     string,
-    { cues: Map<string, string[][]>; quantities: Set<string> }
+    {
+      cues: Map<string, string[][]>;
+      quantities: Set<string>;
+      subjects: string[];
+      unspacedTerms: string[];
+    }
   >();
   function index(language: string, stem: (s: string) => string) {
     let result = indexes.get(language);
@@ -124,10 +132,36 @@ export function compileQueryIntent(query: string, intent: QueryIntent) {
         .split(" ")
         .map(stem),
     );
-    result = { cues, quantities };
+    const ignored = new Set(
+      "this that with from would like want same every only several times once twice repeat repeated repeatedly single multiple before after when than many more duplicate double copies again"
+        .split(" ")
+        .map(stem),
+    );
+    const subjectWords = (term: string) =>
+      withoutEventCounts(term, language)
+        .split(/\s+/u)
+        .filter(Boolean)
+        .map(stem)
+        .filter(
+          (w) => !ignored.has(w) && !quantities.has(w) && !/^\p{N}+$/u.test(w),
+        );
+    const subjects = [
+      ...new Set(
+        repeated
+          ? [normalize(query), ...terms]
+              .flatMap(subjectWords)
+              .filter((word) => word.length >= 4 || unspaced.test(word))
+          : [],
+      ),
+    ];
+    const unspacedTerms = terms
+      .filter((term) => unspaced.test(term))
+      .flatMap((term) => (repeated ? subjectWords(term) : [term]));
+    result = { cues, quantities, subjects, unspacedTerms };
     for (const term of terms) {
       if (unspaced.test(term)) continue;
-      const words = term.split(" ").map(stem);
+      const words = repeated ? subjectWords(term) : term.split(" ").map(stem);
+      if (!words.length) continue;
       const key = words[0].slice(0, 4);
       const list = cues.get(key) ?? [];
       list.push(words);
@@ -152,28 +186,10 @@ export function compileQueryIntent(query: string, intent: QueryIntent) {
     const language = detect((title + " " + body).slice(0, 512));
     if (!language || !languages.has(language)) return true;
     const stem = stemmers[language] ?? ((word: string) => word);
-    const { cues, quantities } = index(language, stem);
+    const { cues, quantities, subjects, unspacedTerms } = index(language, stem);
     if (repeated) {
       // A frequency describes its own event. Never borrow the heading or an
       // unrelated clause to supply a subject for "twice" or "only once".
-      const generic = new Set(
-        "this that with from would like want same every only several times once twice repeat repeated repeatedly single multiple before after when than many"
-          .split(" ")
-          .map(stem),
-      );
-      const subjects = [
-        ...new Set(
-          [normalize(query), ...terms]
-            .flatMap((term) => term.split(" "))
-            .map(stem),
-        ),
-      ].filter(
-        (word) =>
-          (word.length >= 4 || unspaced.test(word)) &&
-          !quantities.has(word) &&
-          !generic.has(word) &&
-          !describesRepeatedEvents(word, language),
-      );
       const topical = (clause: string) =>
         clause
           .split(" ")
@@ -190,7 +206,7 @@ export function compileQueryIntent(query: string, intent: QueryIntent) {
       for (const section of [title, body]) {
         previous = "";
         for (const part of section.split(
-          /[.!?;\n。！？；]+|\b(?:and|but|while|whereas)\b/iu,
+          /[,.!?;\n，。！？；]+|\b(?:and|but|while|whereas|although|because|after|before)\b/iu,
         )) {
           const clause = normalize(part);
           if (!clause) continue;

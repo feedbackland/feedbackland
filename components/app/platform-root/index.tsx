@@ -3,6 +3,7 @@
 import { useIsDrawerEmbed } from "@/providers/embed";
 import { useParams } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { ProcessAdminInviteParams } from "@/components/app/process-admin-invite-params";
 import { PlatformHeader } from "@/components/app/platform-header";
 import { PlatformHeaderDrawer } from "@/components/app/platform-header/drawer";
 
@@ -47,6 +48,7 @@ export default function PlatformRoot({
       ) : (
         <PlatformHeader />
       )}
+      {!isDrawerEmbed && !isPostPage && <ProcessAdminInviteParams />}
       {children}
     </div>
   );

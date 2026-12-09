@@ -22,7 +22,7 @@ docker build --tag feedbackland:dev .
 FEEDBACKLAND_IMAGE=feedbackland:dev docker compose -p feedbackland-demo up
 ```
 
-In PowerShell, after cloning, entering the checkout and building the image, start the board with these commands.
+After the candidate merges into `main`, omit `--branch single-tenant-self-hosting` when cloning. In PowerShell, after cloning, entering the checkout and building the image, start the board with these commands.
 
 ```powershell
 $env:FEEDBACKLAND_IMAGE = 'feedbackland:dev'

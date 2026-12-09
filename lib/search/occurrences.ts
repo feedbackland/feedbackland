@@ -24,6 +24,14 @@ const single: Record<string, RegExp> = {
   zh: /(?:仅一次|僅一次|只有一次|只发生一次|只發生一次)/u,
 };
 
+// A count phrase cannot serve as topical evidence for its own event.
+export function withoutEventCounts(text: string, language: string) {
+  for (const expression of [repeated[language], single[language]])
+    if (expression)
+      text = text.replace(new RegExp(expression.source, "gu"), " ");
+  return text.trim();
+}
+
 export function describesRepeatedEvents(text: string, language: string) {
   return repeated[language]?.test(text) ?? false;
 }

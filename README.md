@@ -32,7 +32,7 @@ docker build --tag feedbackland:dev .
 FEEDBACKLAND_IMAGE=feedbackland:dev docker compose -p feedbackland-demo up
 ```
 
-Open `http://localhost:3000`. For PowerShell and the full candidate check, see [Run it with Docker](SELFHOSTING.md#run-it-with-docker).
+After the candidate merges into `main`, omit `--branch single-tenant-self-hosting` when cloning. Open `http://localhost:3000`. For PowerShell and the full candidate check, see [Run it with Docker](SELFHOSTING.md#run-it-with-docker).
 
 Setup asks for its one-time code, your product's name, your name, your email
 and a password. The generated code is in the private startup log.

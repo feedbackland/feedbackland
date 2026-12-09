@@ -1597,6 +1597,25 @@ export async function verifyP12ReviewContracts() {
       0.55,
     ),
   );
+  const countsOnly = compileQueryIntent("The export receipt arrives twice.", {
+    terms: ["more than once", "single", "duplicate", "export receipt"],
+  });
+  assert(
+    !countsOnly(
+      "Sidebar settings",
+      "I have to click the sidebar more than once.",
+      0.45,
+      0.55,
+    ),
+  );
+  assert(
+    !countsOnly(
+      "Sidebar settings",
+      "I have to click the sidebar twice after downloading a photo.",
+      0.45,
+      0.55,
+    ),
+  );
   const comparative = compileQueryIntent(
     "Make the warehouse display twice as large.",
     { terms: ["unrelated"] },

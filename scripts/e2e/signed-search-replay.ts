@@ -56,12 +56,17 @@ export async function frozenSearchPairs(
       document: vector(i * 2 + 1),
     };
   });
-  const terms = ["export receipt", "duplicate receipt", "twice"];
+  const terms = [
+    "export receipt",
+    "duplicate receipt",
+    "twice",
+    "more than once",
+  ];
   const controls = [
     {
       query: "The export receipt arrives twice.",
       title: "Sidebar preference",
-      post: "I have to click the sidebar twice.",
+      post: "I have to click the sidebar more than once.",
       expected: "unrelated",
     },
     {
