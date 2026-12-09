@@ -25,18 +25,19 @@ export async function vote(
       .executeTakeFirst();
     if (!target)
       throw new DomainError("NOT_FOUND", "This item no longer exists");
-    const membership = () =>
-      trx
+    // Explicit desired states are idempotent. Legacy requests toggle while
+    // holding the target lock. An add-only request cannot remove a vote.
+    let delta = 0;
+    if (allowUndo && voted !== true) {
+      const removed = await trx
         .deleteFrom("user_upvote")
         .where("userId", "=", userId)
         .where("contentId", "=", contentId)
         .returning("contentId")
         .executeTakeFirst();
-    // An explicit desired state is idempotent. Older clients toggle under
-    // the same target lock, and add-only requests never remove a vote.
-    let delta = 0;
-    if (allowUndo && voted !== true && (await membership())) delta = -1;
-    else if (voted !== false) {
+      if (removed) delta = -1;
+    }
+    if (!delta && voted !== false) {
       const added = await trx
         .insertInto("user_upvote")
         .values({ userId, contentId })

@@ -9,9 +9,12 @@ import { seedUser } from "./v19-auth-invariants";
 import { vote } from "../../queries/vote";
 import { updateSettingsQuery } from "../../queries/update-settings";
 import { getAdminInviteQuery } from "../../queries/get-admin-invite";
+import { deleteAdminQuery } from "../../queries/delete-admin";
+import { deleteAdminInviteQuery } from "../../queries/delete-admin-invite";
 import { createAdminInviteQuery } from "../../queries/create-admin-invite";
 import { redeemAdminInviteQuery } from "../../queries/redeem-admin-invite";
 import { consumeRateLimit } from "../../queries/check-rate-limit";
+import { updateCommentQuery } from "../../queries/update-comment";
 import { createCommentQuery } from "../../queries/create-comment";
 import { getActivityFeedQuery } from "../../queries/get-activity-feed";
 import { getCommentsQuery } from "../../queries/get-comments";
@@ -43,25 +46,39 @@ export async function boardIntegrity() {
     'Updated status to <span data-type="status" data-id="' +
     post.id +
     '" data-label="planned">planned</span>';
-  const old = await db
-    .insertInto("comment")
-    .values([
-      {
-        content: statusContent,
-        plainText: "Updated status to planned",
-        postId: post.id,
-        moderationState: "disabled",
-        upvotes: "7",
-      },
-      {
-        content: "Updated status to none",
-        plainText: "Updated status to none",
-        postId: post.id,
-        moderationState: "disabled",
-      },
-    ])
-    .returning("id")
-    .execute();
+  const legacy = {
+    content: statusContent,
+    plainText: "Updated status to planned",
+    authorId: admin.userId,
+    postId: post.id,
+    moderationState: "disabled",
+  };
+  const old = [
+    await db.transaction().execute(async (trx) => {
+      await trx
+        .updateTable("feedback")
+        .set({ status: "planned" })
+        .where("id", "=", post.id)
+        .execute();
+      return trx
+        .insertInto("comment")
+        .values({ ...legacy, upvotes: "7" })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+    }),
+    ...(await db
+      .insertInto("comment")
+      .values([
+        {
+          ...legacy,
+          content: "Updated status to none",
+          plainText: "Updated status to none",
+        },
+        legacy,
+      ])
+      .returning("id")
+      .execute()),
+  ];
   await db
     .insertInto("user_upvote")
     .values(
@@ -83,6 +100,7 @@ export async function boardIntegrity() {
     [
       [old[0].id, true],
       [old[1].id, false],
+      [old[2].id, false],
     ].sort(),
   );
   const config = await db
@@ -129,6 +147,11 @@ export async function boardIntegrity() {
     await vote(table, id, voter.userId, false);
     await totals(1);
     await vote(table, id, voter.userId, true);
+    await totals(0);
+    await Promise.all([
+      vote(table, id, voter.userId, true),
+      vote(table, id, voter.userId, true),
+    ]);
     await totals(0);
     await assert.rejects(
       vote(table, randomUUID(), voter.userId, true, true),
@@ -188,6 +211,49 @@ export async function boardIntegrity() {
     settings.platformTitle,
   );
 
+  const revokeTarget = await createAdminInviteQuery({
+    ...admin,
+    email: "revoked@fixture.invalid",
+  });
+  await sql`create trigger after_invite after insert or delete on admin_invites for each row execute function expire_fixture_session('board-integrity-admin')`.execute(
+    db,
+  );
+  await assert.rejects(
+    createAdminInviteQuery({ ...admin, email: "rolledback@fixture.invalid" }),
+    /first-party administrator/,
+  );
+  await assert.rejects(
+    deleteAdminInviteQuery({ ...admin, adminInviteId: revokeTarget.id }),
+    /first-party administrator/,
+  );
+  assert.deepEqual(
+    (await db.selectFrom("admin_invites").select("id").execute()).map(
+      (row) => row.id,
+    ),
+    [revokeTarget.id],
+  );
+  await sql`drop trigger after_invite on admin_invites`.execute(db);
+  await deleteAdminInviteQuery({ ...admin, adminInviteId: revokeTarget.id });
+  const demoted = await seedUser("board-integrity-second-admin", "admin");
+  await sql`create trigger after_demotion after update of role on "user" for each row execute function expire_fixture_session('board-integrity-admin')`.execute(
+    db,
+  );
+  await assert.rejects(
+    deleteAdminQuery({ ...admin, adminId: demoted.userId }),
+    /first-party administrator/,
+  );
+  assert.equal(
+    (
+      await db
+        .selectFrom("user")
+        .select("role")
+        .where("id", "=", demoted.userId)
+        .executeTakeFirstOrThrow()
+    ).role,
+    "admin",
+  );
+  await sql`drop trigger after_demotion on "user"`.execute(db);
+  await deleteAdminQuery({ ...admin, adminId: demoted.userId });
   const invited = await seedUser("board-integrity-invited");
   const email = invited.userId + "@fixture.invalid";
   const invite = await createAdminInviteQuery({ ...admin, email });
@@ -240,7 +306,7 @@ export async function boardIntegrity() {
   await updateFeedbackPostStatusQuery({
     ...admin,
     postId: post.id,
-    status: "planned",
+    status: "in progress",
   });
   const discussions = await Promise.all(
     [
@@ -262,16 +328,16 @@ export async function boardIntegrity() {
     cursor: null,
     userId: admin.userId,
   });
-  assert.equal(thread.comments.length, 5);
+  assert.equal(thread.comments.length, 6);
   assert.equal(
     (await getActivityFeedMetaDataQuery(admin)).unseenCommentCount,
-    3,
+    4,
   );
   assert.equal(
     (await db.transaction().execute(getInsightsInputs)).snapshot.posts.find(
       (p) => p.id === post.id,
     )?.comments,
-    3,
+    4,
   );
   for (const searchValue of ["", "Integrity marker"])
     for (const excludeFeedback of [true, false])
@@ -282,7 +348,7 @@ export async function boardIntegrity() {
             page: 1,
             pageSize: 100,
             orderBy: "newest",
-            status: postFilter === "status" ? "planned" : null,
+            status: postFilter === "status" ? "in progress" : null,
             categories: postFilter === "categories" ? ["idea"] : null,
             excludeFeedback,
             excludeComments,
@@ -295,7 +361,7 @@ export async function boardIntegrity() {
             ...(!excludeComments && postFilter === "none"
               ? [
                   ...discussions.map((c) => c.id),
-                  ...(!searchValue ? [old[1].id] : []),
+                  ...(!searchValue ? [old[1].id, old[2].id] : []),
                 ]
               : []),
           ];
@@ -310,6 +376,42 @@ export async function boardIntegrity() {
             }),
           );
         }
+  const edited = await updateCommentQuery({
+    ...admin,
+    commentId: old[0].id,
+    expectedRevision: "1",
+    content: "Updated status to a new discussion",
+  });
+  assert.equal(edited.isStatusChange, false);
+  assert.equal(
+    (await getActivityFeedMetaDataQuery(admin)).unseenCommentCount,
+    5,
+  );
+  const transient = await db
+    .insertInto("comment")
+    .values({
+      postId: post.id,
+      content: "Transient comment",
+      plainText: "Transient comment",
+      moderationState: "disabled",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const [voted, removed] = await Promise.allSettled([
+    vote("comment", transient.id, admin.userId, true, true),
+    db.deleteFrom("comment").where("id", "=", transient.id).execute(),
+  ]);
+  assert(removed.status === "fulfilled");
+  if (voted.status === "rejected")
+    assert.match(String(voted.reason), /no longer exists/);
+  assert.deepEqual(
+    await db
+      .selectFrom("user_upvote")
+      .selectAll()
+      .where("contentId", "=", transient.id)
+      .execute(),
+    [],
+  );
   await vote("comment", old[0].id, admin.userId, true, true);
   await vote("feedback", post.id, admin.userId, true, true);
   await db.deleteFrom("feedback").where("id", "=", post.id).execute();

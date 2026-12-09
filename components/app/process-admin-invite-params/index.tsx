@@ -1,6 +1,15 @@
 "use client";
 import { useQueryState } from "nuqs";
 import { useEffect, useRef, useCallback, useState } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { SignUpInDialog } from "@/components/app/sign-up-in/dialog";
 import { useAuth } from "@/hooks/use-auth";
 import { useRedeemAdminInvite } from "@/hooks/use-redeem-admin-invite";
@@ -70,24 +79,38 @@ function InviteFlow({
   if (!isLoaded || !recipient) return null;
   if (session && !matches)
     return (
-      <div role="dialog" aria-label="Switch account for invitation">
-        <p>
-          This invitation is for {recipient}. Sign in with that account to
-          accept it.
-        </p>
-        <button
-          onClick={() =>
-            void signOut().catch(() =>
-              setError(
-                "Could not switch accounts. Try opening the invitation again.",
-              ),
-            )
-          }
-        >
-          Switch account
-        </button>{" "}
-        <button onClick={onClose}>Dismiss</button>
-      </div>
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Switch account for invitation</DialogTitle>
+            <DialogDescription>
+              This invitation is for {recipient}. Sign in with that account to
+              accept it.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>
+              Dismiss
+            </Button>
+            <Button
+              onClick={() =>
+                void signOut().catch(() =>
+                  setError(
+                    "Could not switch accounts. Try opening the invitation again.",
+                  ),
+                )
+              }
+            >
+              Switch account
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     );
   return (
     <SignUpInDialog
@@ -95,6 +118,7 @@ function InviteFlow({
       initialSelectedMethod="sign-up"
       onClose={onClose}
       closeOnSuccess={false}
+      description={`Use ${recipient} to accept this invitation.`}
     />
   );
 }

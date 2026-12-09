@@ -29,6 +29,7 @@ export async function updateCommentQuery(
       .updateTable("comment")
       .set({
         content: text.content,
+        isStatusChange: false,
         plainText: text.plainText,
         revision: sql`revision+1`,
         updatedAt: sql`clock_timestamp()`,

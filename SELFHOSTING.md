@@ -49,7 +49,7 @@ npx playwright install --with-deps chromium firefox webkit
 npm run verify -- --phase 6 --image feedbackland:ci --artifacts artifacts/self-hosting
 ```
 
-Phase 6 is the cumulative candidate check run by CI. It uses local fixtures for provider traffic. To verify independently approved live measurements against the built image, add both `--calibration-report /private/report.json` and `--calibration-approval /private/heading-approval.json` to the same phase-6 command. Use a clean checkout of the measured source. Only documentation changes can follow measurement. Keep both records private. Hosted transition checks and P12 operator evidence require separate sign-off.
+Phase 6 is the cumulative candidate check run by CI. It uses local fixtures for provider traffic. To verify independently approved live measurements against the built image, add both `--calibration-report /private/report.json` and `--calibration-approval /private/heading-approval.json` to the same phase-6 command. Use a clean checkout of the measured source. The source check permits later changes only to `README.md`, `SELFHOSTING.md` and Markdown files under `docs/`. Keep both records private. Hosted transition checks and P12 operator evidence require separate sign-off.
 
 Run the full browser matrix on Linux; CI uses Ubuntu 24.04. The Windows
 Playwright WebKit 1.64.1 port was observed to send cookies despite
@@ -212,7 +212,7 @@ Each attempted model request, including an allowed retry, consumes an allowance.
 
 ---
 
-On upgrade, Feedbackland marks historical status comments whose stored markup matches its old status writer. Ambiguous free text, including “Updated status to none”, stays visible as discussion. Newly generated status changes carry an explicit event flag.
+On upgrade, Feedbackland recognizes an old status comment when its exact stored markup and the post's current status come from the same original database transaction. An ordinary comment can contain identical markup. Rows whose history is ambiguous after later writes or a restore stay visible as discussion. Newly generated status changes carry an explicit event flag. Editing one into a discussion makes it visible in Activity.
 
 ## Background insight reports
 

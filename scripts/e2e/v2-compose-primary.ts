@@ -670,6 +670,16 @@ async function runCompose(
             pair.id + " frozen distance",
           );
         }
+        // Drain the publication and rebuild fixtures before observing search
+        // traffic, so their independent maintenance calls cannot enter the trace.
+        await eventually(
+          () =>
+            sql(
+              'select (select count(*) from feedback where embedding is null and not "embeddingSkipped")+(select count(*) from comment where embedding is null and not "embeddingSkipped")',
+            ),
+          (count) => Number(count) === 0,
+          90000,
+        );
         rendered = await renderedSearchReplay(
           page,
           endpoint.base,

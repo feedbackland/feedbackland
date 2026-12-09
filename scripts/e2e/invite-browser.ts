@@ -10,10 +10,10 @@ export async function inviteBrowser(
 ) {
   const guest = await admin.context().browser()!.newPage();
   const email = "invite." + randomUUID() + "@fixture.invalid";
-  const issue = async () => {
+  const issue = async (recipient = email) => {
     const r = await admin.request.post(base + "/api/trpc/createAdminInvite", {
       headers: { origin: base },
-      data: { json: { email } },
+      data: { json: { email: recipient } },
     });
     assert.equal(r.status(), 200);
     const link = new URL((await r.json()).result.data.json.inviteLink);
@@ -84,8 +84,25 @@ export async function inviteBrowser(
     await guest
       .getByRole("link", { name: "Admin Panel", exact: true })
       .waitFor();
+    const other = await issue("another.invitee@fixture.invalid");
+    await guest.goto(other.link);
+    await guest
+      .getByRole("dialog", { name: "Switch account for invitation" })
+      .getByRole("button", { name: "Switch account" })
+      .click();
+    const signup = guest.getByRole("dialog", { name: "Sign up", exact: true });
+    await signup
+      .getByText(
+        "Use another.invitee@fixture.invalid to accept this invitation.",
+      )
+      .waitFor();
+    assert.equal(
+      await (await guest.request.get(base + "/api/auth/get-session")).json(),
+      null,
+    );
     return {
       wrongAccountPreserved: true,
+      explicitAccountSwitch: true,
       expiredLookup: true,
       lateExpiry: true,
       validRedemption: true,

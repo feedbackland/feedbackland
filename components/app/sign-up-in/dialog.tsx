@@ -4,6 +4,7 @@ import {
   Dialog,
   DialogContent,
   DialogHeader,
+  DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { SignUpIn } from ".";
@@ -18,12 +19,14 @@ export function SignUpInDialog({
   onClose,
   onSuccess,
   closeOnSuccess = true,
+  description,
 }: {
   open: boolean;
   initialSelectedMethod: "sign-up" | "sign-in";
   includeAnonymous?: boolean;
   onClose: () => void;
   closeOnSuccess?: boolean;
+  description?: string;
   onSuccess?: (session: Session | null) => void;
 }) {
   const [selectedMethod, setSelectedMethod] = useState<Method>(
@@ -57,6 +60,7 @@ export function SignUpInDialog({
             {selectedMethod === "sign-up" && "Sign up"}
             {selectedMethod === "forgot-password" && "Forgot password"}
           </DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         <SignUpIn
           selectedMethod={selectedMethod}

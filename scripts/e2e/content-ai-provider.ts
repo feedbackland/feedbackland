@@ -1,7 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { existsSync, readFileSync } from "node:fs";
 import { queryIntentPrompt } from "../../lib/search/query-intent-input";
-import { connectionChat } from "../../lib/ai-request-limits";
+import {
+  connectionChat,
+  probeText,
+  backfillControl,
+} from "../../lib/ai-request-limits";
 import { insightAnswer } from "./insights-fixture";
 import { answerAskAi } from "./ask-ai-provider";
 import { publicationFixture } from "./v12-publication-errors";
@@ -90,7 +94,21 @@ async function main() {
           " " +
           (pair?.id ?? "unexpected") +
           " " +
-          (valid ? (embedding ? "embedding" : "intent") : "denied"),
+          (valid
+            ? embedding
+              ? "embedding"
+              : "intent"
+            : "denied " +
+              request.url +
+              (embedding
+                ? " inputs=" +
+                  (request.body.input as unknown[]).length +
+                  (text === probeText
+                    ? " probe"
+                    : text === backfillControl
+                      ? " backfill control"
+                      : "")
+                : "")),
       );
       if (
         !valid ||

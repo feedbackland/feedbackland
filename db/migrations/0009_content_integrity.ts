@@ -8,11 +8,15 @@ export async function up<T>(db: Kysely<T>) {
   await sql`alter table comment add column "isStatusChange" boolean not null default false`.execute(
     db,
   );
-  // Only the old writer's exact structured representation identifies history.
-  // Free text (including "Updated status to none") has no reliable provenance.
+  // A contributor could also submit the old writer's exact markup. Recognize it
+  // only when the matching post status and history row share a transaction.
+  // A single-transaction restore also rewrites migration rows with that xid.
+  // Preserve discussion whenever later edits or a restore erased this evidence.
   await sql`update comment c set "isStatusChange"=true
-    from unnest(enum_range(null::feedback_status)) s(label)
-    where c."parentCommentId" is null and c.revision=1 and c."moderationState"='disabled'
+    from feedback p, unnest(enum_range(null::feedback_status)) s(label)
+    where p.id=c."postId" and p.status=s.label and p.xmin=c.xmin and c."authorId" is not null
+      and not exists (select 1 from kysely_migration m where m.xmin=c.xmin)
+      and c."parentCommentId" is null and c.revision=1 and c."moderationState"='disabled'
       and c."plainText"='Updated status to '||s.label::text
       and c.content='Updated status to <span data-type="status" data-id="'||c."postId"||
         '" data-label="'||replace(s.label::text,' ','-')||'">'||s.label::text||'</span>'`.execute(
