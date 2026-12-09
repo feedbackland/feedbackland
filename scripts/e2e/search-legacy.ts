@@ -29,7 +29,16 @@ async function main() {
   );
   await sql`insert into feedback(title,description,"plainText","embeddingSkipped","moderationState")
     values ('Legacy exact marker','Body','Body',true,'disabled')`.execute(db);
+  // Both sources need a populated vector index for an Activity plan to be meaningful.
+  await sql`with posts as (
+      select id, row_number() over (order by id) as n from feedback where embedding is not null
+    )
+    insert into comment("postId",content,"plainText",embedding,"moderationState","isStatusChange")
+    select p.id,'Indexed activity','Indexed activity',
+      ('[1,'||(1+(p.n+g::float/8)/1500)||',1]')::vector,'disabled',g=7
+    from posts p cross join generate_series(0,7) g`.execute(db);
   await sql`analyze feedback`.execute(db);
+  await sql`analyze comment`.execute(db);
   await db.transaction().execute(async (trx) => {
     await sql`set local enable_seqscan=off`.execute(trx);
     const cap = await prepareSemanticScan(trx, physical.version);
@@ -58,9 +67,27 @@ async function main() {
     const ranked = snapshot.results.filter((r) => r[2] !== null);
     assert.equal(ranked.length, 400);
     assert.equal(new Set(ranked.map((r) => r[1])).size, 400);
+    const commentIds = ranked
+      .filter(([kind]) => kind === "comment")
+      .map(([, id]) => id);
+    assert(commentIds.length > 0 && commentIds.length < ranked.length);
+    assert.equal(
+      (
+        await trx
+          .selectFrom("comment")
+          .select("id")
+          .where("id", "in", commentIds)
+          .where("isStatusChange", "=", true)
+          .execute()
+      ).length,
+      0,
+    );
     assert.deepEqual(
       ranked,
-      [...ranked].sort((a, b) => a[2]! - b[2]! || a[1].localeCompare(b[1])),
+      [...ranked].sort(
+        (a, b) =>
+          a[2]! - b[2]! || a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]),
+      ),
     );
     assert.equal(snapshot.results.length, 401);
     assert.equal(snapshot.results.at(-1)?.[2], null);
