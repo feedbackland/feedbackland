@@ -18,7 +18,6 @@ import { isBlockedContentLink } from "../../lib/safe-content-link";
 import { clean } from "../../lib/utils-server";
 import { DomainError } from "../../lib/domain-error";
 import { oidcContracts } from "./oidc-contracts";
-import { popupCallbackContracts } from "./popup-callback-contracts";
 import { authRateLimit } from "../../lib/auth/rate-limit";
 import {
   withRecoveryCommitAckLoss,
@@ -58,7 +57,6 @@ async function main() {
     appUrl: "https://fixture.invalid",
   };
   await oidcContracts(authFixture);
-  await popupCallbackContracts(authFixture);
   await db
     .updateTable("settings")
     .set({ setupCompletedAt: sql`clock_timestamp()` })
@@ -932,7 +930,7 @@ async function main() {
       adminReset:
         "issuer and target revalidated at redemption, sibling grants have one winner, legacy links expired",
       handoff:
-        "overlapping popups, unknown or transplanted state, pending claims, atomic consumption and expiry",
+        "first-party and embedded callback headers and session scopes, existing browser session preservation, overlapping popups, pending claims, atomic consumption and expiry",
       links: "internal auth/API links removed; external links retained",
     }),
   );

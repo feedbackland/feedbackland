@@ -1,4 +1,4 @@
-import type { BetterAuthPlugin } from "better-auth";
+import type { BetterAuthCookies, BetterAuthPlugin } from "better-auth";
 import {
   APIError,
   addOAuthServerContext,
@@ -6,7 +6,7 @@ import {
   createAuthMiddleware,
   getOAuthState,
 } from "better-auth/api";
-import { deleteSessionCookie, splitSetCookieHeader } from "better-auth/cookies";
+import { splitSetCookieHeader } from "better-auth/cookies";
 import { makeSignature } from "better-auth/crypto";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -46,7 +46,27 @@ function callbackCookie(provider: string, state: string) {
   );
 }
 const oldCookie = Symbol("popup-prior-session");
-type PriorContext = { [oldCookie]?: string };
+const isolatedCallback = Symbol("isolated-popup-callback");
+type PriorContext = { [oldCookie]?: string; [isolatedCallback]?: boolean };
+
+function stripAuthCookies(
+  cookies: BetterAuthCookies,
+  ...sources: (Headers | undefined)[]
+) {
+  const names = new Set(Object.values(cookies).map((cookie) => cookie.name));
+  for (const headers of new Set(sources)) {
+    const raw = headers?.get("set-cookie");
+    if (!headers || !raw) continue;
+    const entries = splitSetCookieHeader(raw);
+    const keep = entries.filter((entry) => {
+      const name = entry.slice(0, entry.indexOf("=")).trim();
+      return !names.has(name.replace(/\.\d+$/, ""));
+    });
+    if (keep.length === entries.length) continue;
+    headers.delete("set-cookie");
+    for (const entry of keep) headers.append("set-cookie", entry);
+  }
+}
 const errorCodes = new Set([
   "account_not_linked",
   "access_denied",
@@ -308,7 +328,9 @@ export function popupHandoff(deps?: HandoffDependencies): BetterAuthPlugin {
                       ? fallback
                       : null);
                   const created = ctx.context.newSession;
+                  const previous = (ctx.context as PriorContext)[oldCookie];
                   let isolate = trusted?.popupMode === "embedded" && !!created;
+                  let discardedFirstParty = false;
                   let embeddedToken: string | undefined;
                   let bound = false;
                   try {
@@ -370,6 +392,13 @@ export function popupHandoff(deps?: HandoffDependencies): BetterAuthPlugin {
                       );
                     if (!session) throw new APIError("INTERNAL_SERVER_ERROR");
                     embeddedToken = session.token;
+                    // Finish revoking the temporary credential before the drawer can claim its token.
+                    if (created.session.token !== previous) {
+                      await ctx.context.internalAdapter.deleteSession(
+                        created.session.token,
+                      );
+                      discardedFirstParty = true;
+                    }
                     bound = await deps.bind(ticket, value, {
                       ...value,
                       state: "done",
@@ -377,31 +406,31 @@ export function popupHandoff(deps?: HandoffDependencies): BetterAuthPlugin {
                     });
                   } finally {
                     if (isolate && created) {
-                      // Also runs for expired/consumed tickets and failed persistence.
-                      // Strip the new first-party credential before fallible cleanup.
-                      deleteSessionCookie(ctx);
-                      const previous = (ctx.context as PriorContext)[oldCookie];
+                      // Leave the browser's first-party cookie untouched, including its lifetime.
+                      // The SDK accumulates callback, middleware and redirect headers separately.
+                      (ctx.context as PriorContext)[isolatedCallback] = true;
+                      const returned = ctx.context.returned;
+                      stripAuthCookies(
+                        ctx.context.authCookies,
+                        ctx.responseHeaders,
+                        ctx.context.responseHeaders,
+                        returned instanceof APIError &&
+                          returned.headers instanceof Headers
+                          ? returned.headers
+                          : undefined,
+                      );
                       try {
-                        try {
-                          if (embeddedToken && !bound)
-                            await ctx.context.internalAdapter.deleteSession(
-                              embeddedToken,
-                            );
-                        } finally {
-                          if (created.session.token !== previous)
-                            await ctx.context.internalAdapter.deleteSession(
-                              created.session.token,
-                            );
-                        }
+                        if (embeddedToken && !bound)
+                          await ctx.context.internalAdapter.deleteSession(
+                            embeddedToken,
+                          );
                       } finally {
-                        // Cookie cache is disabled. Reissuing this exact earlier token
-                        // never revives its DB session if it was revoked meanwhile.
-                        if (previous)
-                          await ctx.setSignedCookie(
-                            ctx.context.authCookies.sessionToken.name,
-                            previous,
-                            ctx.context.secret,
-                            ctx.context.authCookies.sessionToken.attributes,
+                        if (
+                          !discardedFirstParty &&
+                          created.session.token !== previous
+                        )
+                          await ctx.context.internalAdapter.deleteSession(
+                            created.session.token,
                           );
                       }
                     }
@@ -435,22 +464,15 @@ export function popupHandoff(deps?: HandoffDependencies): BetterAuthPlugin {
             }
             if (
               embedded ||
+              (ctx.context as PriorContext)[isolatedCallback] ||
               ctx.headers?.get("x-feedbackland-scope") === "embedded" ||
               ctx.headers?.has("authorization")
             ) {
-              const names = new Set(
-                Object.values(ctx.context.authCookies).map(
-                  (cookie) => cookie.name,
-                ),
+              stripAuthCookies(
+                ctx.context.authCookies,
+                ctx.responseHeaders,
+                headers,
               );
-              const cookies = splitSetCookieHeader(
-                headers.get("set-cookie") ?? "",
-              );
-              headers.delete("set-cookie");
-              for (const cookie of cookies) {
-                if (!names.has(cookie.slice(0, cookie.indexOf("=")).trim()))
-                  headers.append("set-cookie", cookie);
-              }
             }
           }),
         },

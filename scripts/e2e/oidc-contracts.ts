@@ -4,6 +4,7 @@ import { betterAuth } from "better-auth";
 import { buildAuthOptions } from "../../lib/auth/options";
 import type { OidcMetadata } from "../../lib/auth/oidc";
 import { createOidcMock } from "../../ci/oidc-mock";
+import { popupCallbackContracts } from "./popup-callback-contracts";
 
 export async function oidcContracts(
   deps: Parameters<typeof buildAuthOptions>[0],
@@ -14,6 +15,7 @@ export async function oidcContracts(
     const metadata = (await (
       await fetch(mock.issuer + "/.well-known/openid-configuration")
     ).json()) as OidcMetadata;
+    await popupCallbackContracts(deps, metadata);
     const createProvider = async (
       document: OidcMetadata,
       tokenAuthMethod?: string,

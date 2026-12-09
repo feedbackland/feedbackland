@@ -448,10 +448,13 @@ async function socialBrowser(
           .waitFor();
         assert.equal(frame.url(), before);
         assert(
-          (await context.cookies(base)).find(
-            (cookie) => cookie.name === adminCookie.name,
-          )?.value === adminCookie.value,
-          "Embedded callback replaced the earlier first-party cookie",
+          (await context.cookies(base)).some(
+            (cookie) =>
+              cookie.name === adminCookie.name &&
+              cookie.value === adminCookie.value &&
+              cookie.expires === adminCookie.expires,
+          ),
+          "Embedded callback changed the earlier first-party credential or its expiry",
         );
         // Returning provider callbacks must also keep account tokens absent.
         await social(drawer, frame, email, { noOpener: coop });
@@ -516,7 +519,9 @@ async function socialBrowser(
       await social(drawer, frame, email, { noOpener: true });
       assert.equal(
         (await fresh.cookies(base)).filter((cookie) =>
-          cookie.name.endsWith("better-auth.session_token"),
+          /better-auth\.(?:session_token|session_data|account_data|dont_remember)(?:\.\d+)?$/.test(
+            cookie.name,
+          ),
         ).length,
         0,
         "Embedded callback left a first-party cookie",
@@ -550,7 +555,9 @@ async function socialBrowser(
       });
       assert.equal(
         (await expired.cookies(base)).filter((cookie) =>
-          cookie.name.endsWith("better-auth.session_token"),
+          /better-auth\.(?:session_token|session_data|account_data|dont_remember)(?:\.\d+)?$/.test(
+            cookie.name,
+          ),
         ).length,
         0,
       );
