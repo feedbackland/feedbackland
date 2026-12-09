@@ -267,7 +267,8 @@ export async function popularBoardAndArchive(mock: Mock) {
   await sql`insert into user_upvote("userId","contentId") select id,${only.id} from "user" where id like 'supporter-%'`.execute(
     db,
   );
-  await sql`insert into comment("postId",content,"plainText","moderationState") select ${only.id},'Discussion','Discussion','screened' from generate_series(1,1100)`.execute(
+  const discussion = "Updated status to reflect today's discussion";
+  await sql`insert into comment("postId",content,"plainText","moderationState") select ${only.id},${discussion},${discussion},'screened' from generate_series(1,1100)`.execute(
     db,
   );
   await sql`insert into comment("postId",content,"plainText","moderationState","isStatusChange")
@@ -287,7 +288,7 @@ export async function popularBoardAndArchive(mock: Mock) {
   assert.equal(limited.signals?.recentCommentCount, 1024);
   assert.equal(limited.reach, 1025);
   assert.equal(formatReach(limited.reach, 0, true), "At least 1025 people");
-  await db.deleteFrom("comment").where("content", "=", "Discussion").execute();
+  await db.deleteFrom("comment").where("content", "=", discussion).execute();
   await publish();
   const [historyOnly] = (await getInsightsQuery()).insights;
   assert.equal(historyOnly.signals?.commentsLimited, false);

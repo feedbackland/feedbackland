@@ -312,6 +312,7 @@ export async function phaseOne(image: string, runId: string, check: Check) {
             "0007_search_relevance",
             "0008_query_search",
             "0009_content_integrity",
+            "0010_discussion_index",
           ],
         );
         assert.equal(

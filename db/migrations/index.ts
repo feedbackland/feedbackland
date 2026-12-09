@@ -9,6 +9,7 @@ import * as m0006 from "./0006_ai_onboarding";
 import * as m0007 from "./0007_search_relevance";
 import * as m0008 from "./0008_query_search";
 import * as m0009 from "./0009_content_integrity";
+import * as m0010 from "./0010_discussion_index";
 export const migrations = {
   "0001_init": m0001,
   "0002_password_recovery": m0002,
@@ -19,4 +20,5 @@ export const migrations = {
   "0007_search_relevance": m0007,
   "0008_query_search": m0008,
   "0009_content_integrity": m0009,
+  "0010_discussion_index": m0010,
 } satisfies Record<string, Migration>;

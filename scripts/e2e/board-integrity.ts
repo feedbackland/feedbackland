@@ -88,7 +88,23 @@ export async function boardIntegrity() {
       })),
     )
     .execute();
+  await migrateAndSeed(
+    Object.fromEntries(
+      Object.entries(migrations).filter(([id]) => id < "0010"),
+    ),
+  );
+  const discussionPredicate = async () =>
+    (
+      await sql<{
+        predicate: string;
+      }>`select pg_get_expr(indpred, indrelid) as predicate
+      from pg_index where indexrelid='comment_insights_activity_idx'::regclass`.execute(
+        db,
+      )
+    ).rows[0].predicate;
+  assert.match(await discussionPredicate(), /starts_with/);
   await migrateAndSeed();
+  assert.match(await discussionPredicate(), /^\(?NOT "isStatusChange"\)?$/i);
   assert.equal(
     (await db.selectFrom("user_upvote").selectAll().execute()).length,
     1,
