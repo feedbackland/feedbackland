@@ -18,7 +18,7 @@ const pgImage =
   "pgvector/pgvector@sha256:2358fcba361ed2233a5ed81b5fe4ca779ccb304120ce531a3bf51c0ed7e2bc11";
 async function snapshot(pool: Pool) {
   const tables = await pool.query<{ name: string }>(
-    "select tablename as name from pg_tables where schemaname='public' order by 1",
+    "select tablename as name from pg_tables where schemaname=current_schema() order by 1",
   );
   const counts: Record<string, number> = {};
   for (const { name } of tables.rows) {
@@ -175,6 +175,17 @@ export async function phaseFive(
     );
     dbPort = JSON.parse(await docker("inspect", database))[0].NetworkSettings
       .Ports["5432/tcp"][0].HostPort;
+    await docker(
+      "exec",
+      database,
+      "psql",
+      "-U",
+      "postgres",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-c",
+      "create schema board_data; create extension vector with schema public; alter database postgres set search_path=board_data,public",
+    );
     const pool = poolFor("postgres"),
       app = await startApp("a", "postgres");
     let imagePath = "",
@@ -541,6 +552,7 @@ export async function phaseFive(
       await docker("exec", database, "cat", archive + "/source.json"),
     );
     assert.equal(inventory.database, "postgres");
+    assert.equal(inventory.applicationSchema, "board_data");
     assert.equal(inventory.board, "Fixture board");
     assert(inventory.setupAt && inventory.checkedAt && inventory.vectorSchema);
     const checksum = await docker(
@@ -554,7 +566,7 @@ export async function phaseFive(
       /expected configured board/,
     );
     await pool.query(
-      "create role backup_probe login; grant select on public.settings to backup_probe",
+      "create role backup_probe login; grant usage on schema board_data to backup_probe; grant select on board_data.settings to backup_probe",
     );
     await assert.rejects(backup("limited", "Fixture board"), /pg_dump: error/);
     assert.equal(
@@ -583,6 +595,9 @@ export async function phaseFive(
     for (const target of ["same_schema", "relocated"]) {
       await check("backup/restore-" + target, async () => {
         await docker("exec", database, "createdb", "-U", "postgres", target);
+        await pool.query(
+          `alter database "${target}" set search_path=board_data,public`,
+        );
         const restored = poolFor(target);
         if (target === "relocated")
           await restored.query(

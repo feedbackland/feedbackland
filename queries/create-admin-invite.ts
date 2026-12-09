@@ -1,18 +1,16 @@
 import "server-only";
+import { sql } from "kysely";
 import { DomainError } from "@/lib/domain-error";
-import { db } from "@/db/db";
-import { lock, locks } from "@/db/locks";
-import { requireAdmin, type Actor } from "@/lib/auth/authorization";
+import { adminWrite } from "./admin-write";
+import type { Actor } from "@/lib/auth/authorization";
 export async function createAdminInviteQuery(input: Actor & { email: string }) {
-  return db.transaction().execute(async (trx) => {
-    await lock(trx, locks.membership);
-    await requireAdmin(trx, input);
+  return adminWrite(input, async (trx) => {
     const email = input.email.trim().toLowerCase();
     const existing = await trx
       .selectFrom("admin_invites")
       .select("id")
       .where("email", "=", email)
-      .where("expiresAt", ">", new Date())
+      .where("expiresAt", ">", sql<Date>`clock_timestamp()`)
       .executeTakeFirst();
     if (existing) throw new DomainError("CONFLICT", "INVITE_EXISTS");
     return trx

@@ -27,7 +27,7 @@ export async function adminUsage(actor: Actor, signal?: AbortSignal) {
       rows: [activity],
     } = await sql<{ posts: number; comments: number }>`select
       (select count(*)::int from feedback where "createdAt">=clock_timestamp()-interval '30 days') as posts,
-      (select count(*)::int from comment where "createdAt">=clock_timestamp()-interval '30 days' and content not like 'Updated status to%') as comments`.execute(
+      (select count(*)::int from comment where "createdAt">=clock_timestamp()-interval '30 days' and not "isStatusChange") as comments`.execute(
       trx,
     );
     return { usage: usage.rows, activity };

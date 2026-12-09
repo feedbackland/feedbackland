@@ -17,11 +17,13 @@ export function SignUpInDialog({
   includeAnonymous = false,
   onClose,
   onSuccess,
+  closeOnSuccess = true,
 }: {
   open: boolean;
   initialSelectedMethod: "sign-up" | "sign-in";
   includeAnonymous?: boolean;
   onClose: () => void;
+  closeOnSuccess?: boolean;
   onSuccess?: (session: Session | null) => void;
 }) {
   const [selectedMethod, setSelectedMethod] = useState<Method>(
@@ -36,7 +38,7 @@ export function SignUpInDialog({
   };
   const handleOnSuccess = (session: Session | null) => {
     onSuccess?.(session);
-    close();
+    if (closeOnSuccess) close();
   };
 
   return (

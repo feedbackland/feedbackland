@@ -23,7 +23,7 @@ export const getActivityFeedMetaDataQuery = async ({
       .selectFrom("comment")
       .innerJoin("feedback", "comment.postId", "feedback.id")
       .leftJoin("user", "comment.authorId", "user.id")
-      .where("comment.content", "not like", "Updated status to%")
+      .where("comment.isStatusChange", "=", false)
       .select([
         "comment.id",
         sql<FeedbackCategory | null>`null`.as("category"),

@@ -167,6 +167,7 @@ type Attempt = {
   state: "started" | "passed" | "failed";
   servedModel?: string;
   provider?: string;
+  byok: boolean | null;
   httpStatus?: number | null;
   reason?: string;
   moderation?: "allow" | "refuse" | "unavailable";
@@ -212,7 +213,7 @@ export function matchesEmbeddingReceipt(
 ) {
   // OpenAI's own endpoint can echo its native model ID on OpenRouter.
   return (
-    row.servedModel === requestedModel ||
+    (!!row.provider && row.servedModel === requestedModel) ||
     (requestedModel === "openai/text-embedding-3-small" &&
       row.provider === "OpenAI" &&
       row.servedModel === "text-embedding-3-small")
@@ -441,7 +442,7 @@ export async function measureRelease({
     T extends {
       failure?: { status: number | null; reason: string };
       usage: { inputTokens?: number; outputTokens?: number; cost?: unknown };
-      receipt?: { model: unknown; provider: unknown; byok: boolean };
+      receipt?: { model: unknown; provider: unknown; byok: boolean | null };
     },
   >(
     caseId: string,
@@ -529,6 +530,7 @@ export async function measureRelease({
           case: caseId,
           requestedModel,
           state: "started",
+          byok: null,
           inputTokens: null,
           outputTokens: null,
           costUsd: null,
@@ -550,6 +552,7 @@ export async function measureRelease({
       row.elapsedMs = Math.round(performance.now() - start);
       row.servedModel = safeName(result.receipt?.model);
       row.provider = safeName(result.receipt?.provider);
+      row.byok = result.receipt?.byok ?? null;
       row.inputTokens = tokenCount(result.usage.inputTokens);
       row.outputTokens = tokenCount(result.usage.outputTokens);
       row.costUsd = finiteAmount(result.usage.cost);
@@ -569,12 +572,18 @@ export async function measureRelease({
       throw new MeasurementError(
         "The fixture account routed a request through BYOK",
       );
+    const qualifying =
+      !result.failure || result.failure.reason === "provider-refusal";
+    if (qualifying && row?.byok !== false)
+      throw new MeasurementError(
+        "Qualifying response lacks explicit platform billing evidence",
+      );
     if (
       requestedModel === base.model &&
       ((row?.servedModel &&
         row.servedModel !== base.model &&
         row.servedModel !== chatListing?.canonical_slug) ||
-        (!result.failure && !(row?.provider && row.servedModel)))
+        (qualifying && !(row?.provider && row.servedModel)))
     )
       throw new MeasurementError(
         "Chat response lacks a matching release model and provider receipt",

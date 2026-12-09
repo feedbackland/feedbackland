@@ -24,12 +24,12 @@ export function changeFeedbackStatuses(
         update feedback f set status=${input.status}::feedback_status from locked p
         where f.id=p.id and p.status is distinct from ${input.status}::feedback_status returning f.id
       ), history as (
-        insert into comment("postId","authorId",content,"plainText",revision,"moderationState")
+        insert into comment("postId","authorId",content,"plainText",revision,"moderationState","isStatusChange")
         select id,${input.userId},
           case when ${input.status}::text is null then 'Updated status to none'
           else 'Updated status to <span data-type="status" data-id="'||id||'" data-label="'||
             replace(${input.status}::text,' ','-')||'">'||${input.status}::text||'</span>' end,
-          ${"Updated status to " + (input.status ?? "none")},1,'disabled' from changed
+          ${"Updated status to " + (input.status ?? "none")},1,'disabled',true from changed
       )
       select p.id,c.id is not null as changed from locked p left join changed c using(id)`.execute(
       trx,

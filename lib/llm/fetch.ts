@@ -51,7 +51,7 @@ export type ModelWireState = Pick<
   Dispatch,
   "capability" | "signal" | "usage" | "error"
 > & {
-  receipt?: { model: unknown; provider: unknown; byok: boolean };
+  receipt?: { model: unknown; provider: unknown; byok: boolean | null };
 };
 export const dispatchContext = new AsyncLocalStorage<Dispatch>();
 const metadataPaths = {
@@ -145,12 +145,20 @@ export function observeStreamFrame(ctx: ModelWireState, frame: unknown) {
   if (data.error) ctx.error = responseError(200, data, null);
 }
 function observeReceipt(ctx: ModelWireState, data: Record<string, unknown>) {
-  if (data.model === undefined && data.provider === undefined && !data.usage)
-    return;
+  const metadata = object(object(data.error).metadata);
+  const model = data.model ?? metadata.model_slug;
+  const provider = data.provider ?? metadata.provider_name;
+  if (model === undefined && provider === undefined && !data.usage) return;
+  const byok = object(data.usage).is_byok;
   ctx.receipt = {
-    model: data.model ?? ctx.receipt?.model,
-    provider: data.provider ?? ctx.receipt?.provider,
-    byok: object(data.usage).is_byok === true || ctx.receipt?.byok === true,
+    model: model ?? ctx.receipt?.model,
+    provider: provider ?? ctx.receipt?.provider,
+    byok:
+      ctx.receipt?.byok === true || byok === true
+        ? true
+        : byok === false || ctx.receipt?.byok === false
+          ? false
+          : null,
   };
 }
 async function send(

@@ -43,7 +43,8 @@ const receipt = z.object({
   case: z.string(),
   requestedModel: z.string(),
   servedModel: z.string().optional(),
-  provider: z.string().optional(),
+  provider: z.string().trim().min(1).optional(),
+  byok: z.boolean().nullable(),
   state: z.enum(["passed", "failed"]),
   reason: z.string().optional(),
   moderation: z.enum(["allow", "refuse", "unavailable"]).optional(),
@@ -88,6 +89,11 @@ function moderationReceipts(
       "Invalid successful moderation receipt for " + id,
     );
   } else {
+    if (last.reason === "provider-refusal")
+      assert(
+        matchesChatReceipt(last, candidate),
+        "Unattributed policy refusal for " + id,
+      );
     assert.equal(
       verdict,
       last.reason === "provider-refusal" ? "refuse" : "unavailable",
@@ -211,6 +217,15 @@ export function validateMeasuredReport(
   );
   assert.equal(result.priceSnapshot.date, report.date);
   assert.equal(report.attempts.length, report.paidRequests);
+  for (const attempt of report.attempts) {
+    assert(attempt.byok !== true, "BYOK is ineligible for qualification");
+    if (attempt.state === "passed" || attempt.reason === "provider-refusal")
+      assert.equal(
+        attempt.byok,
+        false,
+        "Missing platform billing receipt for " + attempt.case,
+      );
+  }
   assert.equal(
     report.unpricedRequests,
     report.attempts.filter((r) => r.costUsd === null).length,

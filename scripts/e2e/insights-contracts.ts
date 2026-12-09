@@ -204,7 +204,7 @@ async function concurrency(mock: Mock) {
   await sql`insert into user_upvote("contentId","userId") select f.id,u.id from feedback f cross join "user" u where f.title in ('Fixture 1','Fixture 201')`.execute(
     db,
   );
-  await sql`insert into comment("postId",content,"plainText","moderationState") select id,t,t,'screened' from feedback cross join (values ('One comment'),('Updated status to planned')) c(t) where title='Fixture 1'`.execute(
+  await sql`insert into comment("postId",content,"plainText","moderationState","isStatusChange") select id,t,t,'screened',history from feedback cross join (values ('One comment',false),('Updated status to planned',true)) c(t,history) where title='Fixture 1'`.execute(
     db,
   );
   await setBudget(77);

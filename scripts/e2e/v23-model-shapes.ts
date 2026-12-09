@@ -21,7 +21,12 @@ const textBytes = (messages: { content: string }[]) =>
 export function shapeStream(
   model: string,
   text: string,
-  usage: { prompt_tokens: number; completion_tokens: number; cost: number },
+  usage: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    cost: number;
+    is_byok?: boolean | null;
+  },
 ) {
   const frame = (choices: unknown[], extra = {}) =>
     "data: " +

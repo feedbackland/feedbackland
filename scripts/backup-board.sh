@@ -14,7 +14,7 @@ case "$mode" in
   compose)
     # Inspect only the connection coordinates inside the selected app. Credentials
     # never cross into the host shell or the container command's arguments.
-    database=$(docker compose -p "$source_name" exec -T app node -e '
+    coordinates=$(docker compose -p "$source_name" exec -T app node -e '
       let url;
       try { url = new URL(process.env.DATABASE_URL); }
       catch { console.error("The selected app has no usable database URL."); process.exit(1); }
@@ -25,12 +25,22 @@ case "$mode" in
         console.error("Use a private libpq service for this app database.");
         process.exit(1);
       }
-      process.stdout.write(name);
+      const {Client} = require("pg");
+      const client = new Client({connectionString:url.href});
+      (async () => {
+        await client.connect();
+        const {rows:[row]} = await client.query("select current_schema() as schema");
+        if (!row.schema || /[\r\n]/.test(row.schema)) throw new Error();
+        process.stdout.write(name+"\n"+row.schema);
+      })().catch(() => { console.error("Could not identify the application schema."); process.exitCode=1; }).finally(()=>client.end());
     ')
+    database=$(printf '%s\n' "$coordinates" | sed -n '1p')
+    application_schema=$(printf '%s\n' "$coordinates" | sed -n '2p')
     pg() { docker compose -p "$source_name" exec -T -e PGUSER=postgres -e PGDATABASE="$database" db "$@"; }
     ;;
   service)
     pg() { PGSERVICE="$source_name" "$@"; }
+    application_schema=$(pg psql -X -qAt -v ON_ERROR_STOP=1 -c "select current_schema()")
     ;;
   *) echo 'Choose compose or service.' >&2; exit 2 ;;
 esac
@@ -44,11 +54,11 @@ cleanup() {
 trap cleanup 0
 trap 'exit 1' HUP INT TERM
 
-pg psql -X -qAt -v ON_ERROR_STOP=1 -v expected_board="$board" > "$dir/source.json" <<'SQL'
+pg psql -X -qAt -v ON_ERROR_STOP=1 -v expected_board="$board" -v application_schema="$application_schema" > "$dir/source.json" <<'SQL'
 select json_build_object('database', current_database(), 'server', inet_server_addr(),
-  'port', inet_server_port(), 'board', "platformTitle", 'setupAt', "setupCompletedAt",
+  'port', inet_server_port(), 'applicationSchema', :'application_schema', 'board', "platformTitle", 'setupAt', "setupCompletedAt",
   'vectorSchema', (select extnamespace::regnamespace::text from pg_extension where extname = 'vector'),
-  'checkedAt', clock_timestamp()) from public.settings
+  'checkedAt', clock_timestamp()) from :"application_schema".settings
 where id = 1 and "setupCompletedAt" is not null and "platformTitle" = :'expected_board';
 SQL
 if [ ! -s "$dir/source.json" ]; then

@@ -2,9 +2,9 @@ import "server-only";
 import { DomainError } from "@/lib/domain-error";
 import { sql } from "kysely";
 import { validateImages, trimDetached } from "../lib/images/store";
-import { db } from "../db/db";
+import { adminWrite } from "./admin-write";
 import { lock, locks } from "../db/locks";
-import { requireAdmin, type Actor } from "../lib/auth/authorization";
+import type { Actor } from "../lib/auth/authorization";
 import { revision } from "../lib/revision";
 import { SETTINGS_FIELDS } from "./get-settings";
 export async function updateSettingsQuery(
@@ -16,9 +16,7 @@ export async function updateSettingsQuery(
     logoImageId?: string | null;
   },
 ) {
-  return db.transaction().execute(async (trx) => {
-    await lock(trx, locks.membership);
-    await requireAdmin(trx, input);
+  return adminWrite(input, async (trx) => {
     let prior: string | null = null;
     if (input.logoImageId !== undefined) {
       await lock(trx, locks.images);

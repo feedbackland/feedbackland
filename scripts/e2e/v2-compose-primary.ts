@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  frozenSearchPairs,
+  renderedSearchReplay,
+} from "./signed-search-replay";
+import { inviteBrowser } from "./invite-browser";
 import { boardHttpRelay } from "./board-http-relay";
 import { once } from "node:events";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -65,6 +70,36 @@ export function syntheticSearchPairs(
   }));
 }
 
+// Everything is release-sensitive by default, including new files, build inputs
+// and caller code. Only prose documents may change after the measured commit.
+export async function verifyMeasurementSource(
+  measured: string,
+  applied: string,
+  cwd = process.cwd(),
+) {
+  await command("git", [
+    "-C",
+    cwd,
+    "merge-base",
+    "--is-ancestor",
+    measured,
+    applied,
+  ]);
+  await command("git", [
+    "-C",
+    cwd,
+    "diff",
+    "--quiet",
+    measured,
+    applied,
+    "--",
+    ".",
+    ":(top,exclude)README.md",
+    ":(top,exclude)SELFHOSTING.md",
+    ":(top,glob,exclude)docs/**/*.md",
+  ]);
+}
+
 async function searchCalibration(path?: string, approvalPath?: string) {
   const fixtures = await releaseFixtures();
   if (path || approvalPath) {
@@ -91,31 +126,9 @@ async function searchCalibration(path?: string, approvalPath?: string) {
       "",
       "Use the clean release checkout",
     );
-    await command("git", [
-      "merge-base",
-      "--is-ancestor",
-      measurementCommit,
-      appliedCommit,
-    ]);
-    await command("git", [
-      "diff",
-      "--quiet",
-      measurementCommit,
-      appliedCommit,
-      "--",
-      "lib/llm",
-      "lib/search",
-      "lib/ai-request-limits.ts",
-      "lib/ask-ai.ts",
-      "lib/jobs/insight-analysis.ts",
-      "queries/get-feedback-corpus.ts",
-      "scripts/ai-*.ts",
-      "scripts/measure-ai.ts",
-      "scripts/fixtures",
-      "package-lock.json",
-      ":(exclude)lib/llm/defaults.ts",
-    ]);
+    await verifyMeasurementSource(measurementCommit, appliedCommit);
     return {
+      frozen: undefined,
       measured: {
         measurementCommit,
         appliedCommit,
@@ -135,6 +148,7 @@ async function searchCalibration(path?: string, approvalPath?: string) {
     };
   }
   return {
+    frozen: await frozenSearchPairs(fixtures.search),
     measured: undefined,
     cutoff: defaults.searchMaxDistance,
     pairs: syntheticSearchPairs(fixtures.search),
@@ -260,6 +274,7 @@ async function exerciseCalibratedSearch(
     pairs: entries.length,
     surfaces: 2,
     ...(synthetic && { syntheticMembershipChecks }),
+    ids,
   };
 }
 
@@ -306,7 +321,9 @@ export async function verifyPrimaryCompose(
     await browser.close();
   }
   return {
-    source: report ? "measured fixture vectors" : "offline synthetic vectors",
+    source: report
+      ? "measured fixture vectors"
+      : "offline synthetic topology and signed browser replay",
     ...(calibration.measured && { ...calibration.measured, image }),
     passes,
   };
@@ -373,10 +390,16 @@ async function runCompose(
       await writeFile(
         fixture,
         JSON.stringify(
-          calibration.pairs.map((pair) => ({
+          (calibration.frozen ?? calibration.pairs).map((pair, i) => ({
+            id: pair.id,
+            frozen: calibration.frozen?.[i] && {
+              query: calibration.frozen[i].queryVector,
+              board: calibration.frozen[i].board,
+              activity: calibration.frozen[i].activity,
+            },
             text: pair.query,
-            query: pair.queryVector,
-            intent: pair.intent,
+            query: calibration.pairs[i]?.queryVector ?? pair.queryVector,
+            intent: calibration.pairs[i]?.intent,
           })),
         ),
       );
@@ -593,7 +616,12 @@ async function runCompose(
         }
       };
       const lanJourney = await runLan();
-      if (!configured) return { local, lan: lanJourney };
+      if (!configured)
+        return {
+          local,
+          lan: lanJourney,
+          invites: await inviteBrowser(page, endpoint.base, sql),
+        };
 
       const search = await exerciseCalibratedSearch(
         page,
@@ -602,6 +630,66 @@ async function runCompose(
         calibration.pairs,
         !calibration.measured,
       );
+      const { ids, ...searchEvidence } = search;
+      let rendered;
+      if (calibration.frozen) {
+        for (const [i, pair] of calibration.frozen.entries()) {
+          const vector = (v: number[]) =>
+            quote("[" + v.join(",") + "]") + "::vector";
+          if (ids[i])
+            await sql(
+              "update feedback set embedding=" +
+                vector(pair.document) +
+                " where id=" +
+                quote(ids[i]),
+            );
+          else
+            ids.push(
+              await sql(
+                'insert into feedback(title,description,"plainText","moderationState",embedding) values (' +
+                  [
+                    quote(pair.title),
+                    quote(pair.post),
+                    quote(pair.post),
+                    "'screened'",
+                    vector(pair.document),
+                  ].join(",") +
+                  ") returning id",
+              ),
+            );
+          const distance = Number(
+            await sql(
+              "select embedding <=> " +
+                vector(pair.queryVector) +
+                " from feedback where id=" +
+                quote(ids[i]),
+            ),
+          );
+          assert(
+            Math.abs(distance - pair.distance) < 1e-6,
+            pair.id + " frozen distance",
+          );
+        }
+        rendered = await renderedSearchReplay(
+          page,
+          endpoint.base,
+          calibration.frozen,
+          ids,
+          async (surface) => {
+            await sql(
+              "update rate_limit set \"windowStart\"=clock_timestamp()-interval '61 seconds' where key like 'search-embedding:%' or key like 'search-text:%'",
+            );
+            await writeFile(join(directory, "search-surface"), surface);
+          },
+          async () =>
+            (await compose("logs", "--no-color", "mock"))
+              .split(/\r?\n/)
+              .flatMap(
+                (line) => line.match(/P12_REPLAY (.+)$/)?.slice(1) ?? [],
+              ),
+        );
+        await rm(join(directory, "search-surface"));
+      }
       await compose("stop", "app");
       // A stopped cohort can rotate the environment after its last lease
       // expires. Wait for the actual lease to drain before the changed boot.
@@ -660,7 +748,7 @@ async function runCompose(
         lan: lanJourney,
         indexEvidence,
         changedSameWidthModel: "recovered after rebuild",
-        search,
+        search: { ...searchEvidence, rendered },
       };
     } finally {
       await page.close();

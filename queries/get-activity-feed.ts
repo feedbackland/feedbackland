@@ -1,4 +1,5 @@
 import "server-only";
+import { searchSources } from "@/lib/search/candidates";
 
 import { db } from "@/db/db";
 import { sql } from "kysely";
@@ -108,7 +109,7 @@ export async function getActivityFeedQuery({
         .selectFrom("comment")
         .select(eb.fn.countAll<string>().as("commentCount"))
         .whereRef("comment.postId", "=", "feedback.id")
-        .where("comment.content", "not like", "Updated status to%")
+        .where("comment.isStatusChange", "=", false)
         .as("commentCount"),
     "user.id as authorId",
     "user.name as authorName",
@@ -121,7 +122,7 @@ export async function getActivityFeedQuery({
     .innerJoin("feedback", "comment.postId", "feedback.id")
     .leftJoin("user", "comment.authorId", "user.id")
     .$if(!result && !unscreenedOnly, (q) =>
-      q.where("comment.content", "not like", "Updated status to%"),
+      q.where("comment.isStatusChange", "=", false),
     )
     .select([
       "comment.id",
@@ -153,15 +154,22 @@ export async function getActivityFeedQuery({
     feedbackCTE.unionAll(commentsCTE).as("activity"),
   );
 
-  if (!result && status) {
-    // status is a post-only concept ⇒ only feedback records
-    activityQuery = db.selectFrom(feedbackCTE.as("activity"));
-  }
-
-  if (!result && excludeFeedback) {
-    activityQuery = db.selectFrom(commentsCTE.as("activity"));
-  } else if (!result && excludeComments) {
-    activityQuery = db.selectFrom(feedbackCTE.as("activity"));
+  if (!result) {
+    const kinds = searchSources({
+      surface: "activity",
+      filters: {
+        status,
+        categories,
+        excludeFeedback,
+        excludeComments,
+        orderBy,
+      },
+    });
+    if (!kinds.includes("comment"))
+      activityQuery = db.selectFrom(feedbackCTE.as("activity"));
+    else if (!kinds.includes("post"))
+      activityQuery = db.selectFrom(commentsCTE.as("activity"));
+    if (!kinds.length) activityQuery = activityQuery.where(sql<boolean>`false`);
   }
 
   if (!result && unscreenedOnly)

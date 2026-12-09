@@ -23,33 +23,16 @@
 
 ## Run it yourself
 
-> **Implementation status** — P09 includes setup, sign-in and recovery, comments,
-> voting, administration, PostgreSQL-backed attachments, moderation and draft improvements.
-> Board and admin search work without a provider key. A verified embedding model enables
-> semantic search, automatic indexing and an operator-controlled rebuild.
-> By default, board and Activity search can ask Gemini Hydrogen for related
-> terms when the embedding finds borderline matches. The query is the only
-> user content sent to OpenRouter during search. Feedbackland checks the terms
-> against posts and comments locally. This uses at most one extra request per
-> new search under the board's daily AI allowance. If the check is unavailable,
-> search uses its existing matches. Administrators can turn the check off in
-> **Admin → Settings → AI → Advanced settings and privacy**.
-> This branch is a development milestone. Use only a new disposable database.
-> See the [contributor checks](SELFHOSTING.md#run-it-with-docker).
-
-Feedbackland is self-hosted. You run it, you own the data, and it needs one
-thing: a Postgres database.
-
-**Click a button** — no terminal, no Docker, nothing to install:
-
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/feedbackland/feedbackland)
-
-**Or run it with Docker**, if you'd rather:
+Build the P12 candidate from its checkout with Docker and Compose. Start with a new database and an unused project name.
 
 ```bash
-curl -fsSL -o compose.yml https://raw.githubusercontent.com/feedbackland/feedbackland/main/compose.yml
-docker compose up
+git clone --branch single-tenant-self-hosting https://github.com/feedbackland/feedbackland.git
+cd feedbackland
+docker build --tag feedbackland:dev .
+FEEDBACKLAND_IMAGE=feedbackland:dev docker compose -p feedbackland-demo up
 ```
+
+Open `http://localhost:3000`. For PowerShell and the full candidate check, see [Run it with Docker](SELFHOSTING.md#run-it-with-docker).
 
 Setup asks for its one-time code, your product's name, your name, your email
 and a password. The generated code is in the private startup log.
@@ -58,16 +41,22 @@ and a password. The generated code is in the private startup log.
 
 ## The widget
 
-One component, one prop, added to your app in 30 seconds:
+Install the published v2 widget and give it your board’s HTTPS origin.
 
 ```bash
-npm install feedbackland-react
+npm install feedbackland-react@2.12.1
 ```
 
 ```tsx
 import { FeedbackButton } from "feedbackland-react";
 
-<FeedbackButton url="https://feedback.yourcompany.com" />;
+export function BoardDrawer() {
+  return <FeedbackButton platformId="" url="https://feedback.yourcompany.com" />;
+}
+
+export function BoardPopover() {
+  return <FeedbackButton platformId="" url="https://feedback.yourcompany.com" widget="popover" />;
+}
 ```
 
 That's the whole integration. It opens your full board in a slide-in drawer, or
@@ -81,9 +70,7 @@ a lightweight popover form. Style the button or bring your own.
 
 ## AI insights
 
-Insights and Ask AI are planned for later milestones. P07 adds the server-side
-OpenRouter client, privacy settings and request accounting that those features
-will use. The board runs without an API key. [AI configuration](SELFHOSTING.md#ai-configuration-in-this-development-milestone)
+Connect OpenRouter in Admin to generate insight reports and ask questions about board feedback. Board and Activity search support exact text without a key. With semantic search enabled, OpenRouter receives the search query and Feedbackland checks candidate text locally. [AI configuration](SELFHOSTING.md#ai-configuration-in-this-development-milestone)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/insights_dark_mode.png">

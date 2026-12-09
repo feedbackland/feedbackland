@@ -1,12 +1,9 @@
 import "server-only";
 import { DomainError } from "@/lib/domain-error";
-import { db } from "@/db/db";
-import { lock, locks } from "@/db/locks";
-import { requireAdmin, type Actor } from "@/lib/auth/authorization";
+import { adminWrite } from "./admin-write";
+import type { Actor } from "@/lib/auth/authorization";
 export async function deleteAdminQuery(input: Actor & { adminId: string }) {
-  return db.transaction().execute(async (trx) => {
-    await lock(trx, locks.membership);
-    await requireAdmin(trx, input);
+  return adminWrite(input, async (trx) => {
     const admins = await trx
       .selectFrom("user")
       .select("id")

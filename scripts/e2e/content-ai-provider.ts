@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+import { existsSync, readFileSync } from "node:fs";
 import { queryIntentPrompt } from "../../lib/search/query-intent-input";
 import { connectionChat } from "../../lib/ai-request-limits";
 import { insightAnswer } from "./insights-fixture";
@@ -41,7 +42,13 @@ async function main() {
   let embeddingsOffline = false;
   let fixtureWidth = Number(process.env.P12_FIXTURE_WIDTH ?? 0);
   const calibrationVectors: {
+    id: string;
     text: string;
+    frozen?: {
+      query: number[];
+      board: string[] | null;
+      activity: string[] | null;
+    };
     query: number[];
     intent?: string | null;
   }[] =
@@ -57,6 +64,53 @@ async function main() {
     console.log("Embedding fixture offline " + embeddingsOffline);
   });
   fixture.handler = async (request) => {
+    if (calibrationVectors.length && existsSync("/certs/search-surface")) {
+      const surface = readFileSync("/certs/search-surface", "utf8");
+      const embedding = request.url === "/api/v1/embeddings";
+      const messages = request.body.messages as
+        { role: string; content: unknown }[] | undefined;
+      const text = embedding
+        ? (request.body.input as unknown[])?.[0]
+        : messages?.[1]?.content;
+      const pair = calibrationVectors.find((row) => row.text === text);
+      const valid =
+        pair?.frozen &&
+        (surface === "board" || surface === "activity") &&
+        (embedding
+          ? JSON.stringify(request.body.input) === JSON.stringify([text])
+          : request.url === "/api/v1/chat/completions" &&
+            isDeepStrictEqual(messages, [
+              { role: "system", content: queryIntentPrompt },
+              { role: "user", content: text },
+            ]) &&
+            pair.frozen[surface]);
+      console.log(
+        "P12_REPLAY " +
+          surface +
+          " " +
+          (pair?.id ?? "unexpected") +
+          " " +
+          (valid ? (embedding ? "embedding" : "intent") : "denied"),
+      );
+      if (
+        !valid ||
+        !pair?.frozen ||
+        (surface !== "board" && surface !== "activity")
+      )
+        return json(request.response, {}, 400);
+      if (embedding)
+        return json(request.response, {
+          model: request.body.model,
+          data: [{ index: 0, embedding: pair.frozen.query }],
+          usage: { prompt_tokens: 12, total_tokens: 12, cost: 0.000002 },
+        });
+      return chat(
+        request.response,
+        0.001,
+        "stop",
+        JSON.stringify({ terms: pair.frozen[surface] }),
+      );
+    }
     if (request.url === "/api/v1/embeddings") {
       if (fixtureWidth || calibrationVectors.length) {
         const input = request.body.input as string[];

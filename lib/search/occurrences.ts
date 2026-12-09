@@ -1,6 +1,4 @@
-// Compare explicit event counts only. The semantic index has already matched
-// the subject. A count of people, devices or other objects can coexist with
-// repeated events, so the repeated statement takes precedence.
+// Recognize explicit counts within a locally corroborated event description.
 const repeated: Record<string, RegExp> = {
   en: /\b(?:twice|(?:several|multiple|many|two|three|[2-9]|[1-9]\d+) times|more than once|over and over|repeatedly)\b(?! as | the (?:size|length|height|width|speed|price)| (?:larger|smaller|faster|slower|more|less)\b)/u,
   es: /\b(?:varias veces|muchas veces|dos veces|mas de una vez|repetidamente)\b/u,

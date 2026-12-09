@@ -4,6 +4,7 @@ Generated from TypeScript import and re-export declarations using tsconfig modul
 
 | Module | Importers |
 |---|---|
+| `queries/admin-write.ts` | `queries/create-admin-invite.ts`, `queries/delete-admin-invite.ts`, `queries/delete-admin.ts`, `queries/update-settings.ts` |
 | `queries/check-rate-limit.ts` | `lib/auth/handoff-store.ts`, `lib/auth/server.ts`, `lib/llm/ask-ai.ts`, `lib/llm/settings-store.ts`, `lib/llm/usage.ts`, `lib/rate-limit.ts`, `lib/recovery.ts`, `lib/setup.ts` |
 | `queries/content-write.ts` | `queries/create-comment.ts`, `queries/create-feedback-post.ts`, `queries/update-comment.ts`, `queries/update-feedback-post.ts` |
 | `queries/create-admin-invite.ts` | `trpc/create-admin-invite.ts` |
@@ -44,6 +45,7 @@ Generated from TypeScript import and re-export declarations using tsconfig modul
 | `queries/update-user.ts` | `trpc/update-user.ts` |
 | `queries/upvote-comment.ts` | `trpc/upvote-comment.ts` |
 | `queries/upvote-feedback-post.ts` | `trpc/upvote-feedback-post.ts` |
+| `queries/vote.ts` | `queries/upvote-comment.ts`, `queries/upvote-feedback-post.ts` |
 | `trpc/ai-onboarding.ts` | `trpc/index.ts` |
 | `trpc/create-admin-invite.ts` | `trpc/index.ts` |
 | `trpc/create-comment.ts` | `trpc/index.ts` |

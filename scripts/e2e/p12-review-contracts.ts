@@ -1,3 +1,4 @@
+import { candidateContracts } from "./candidate-contracts";
 import { releaseRequestShapes } from "../ai-release-shapes";
 import { shapeStream } from "./v23-model-shapes";
 import { validateMeasuredReport } from "../ai-calibration-evidence";
@@ -424,7 +425,7 @@ function provider(
     embeddingCost,
     stopAt,
     cheaperCatalogueOnly,
-    byok,
+    byok = false,
     exhaustedOnRefresh,
     listing,
     servedChat,
@@ -442,7 +443,7 @@ function provider(
     embeddingCost?: number;
     stopAt?: number;
     cheaperCatalogueOnly?: boolean;
-    byok?: boolean;
+    byok?: boolean | null;
     exhaustedOnRefresh?: boolean;
     listing?:
       | "missing"
@@ -554,8 +555,16 @@ function provider(
       assert.equal(body.dimensions, 768);
       embeddingInputs.push(body.input[0]);
       return Response.json({
-        ...(embeddingReceipt ?? { model: defaults.embeddingModel }),
-        usage: { prompt_tokens: 12, total_tokens: 12, cost: embeddingCost },
+        ...(embeddingReceipt ?? {
+          model: defaults.embeddingModel,
+          provider: "OpenAI",
+        }),
+        usage: {
+          prompt_tokens: 12,
+          total_tokens: 12,
+          cost: embeddingCost,
+          is_byok: byok,
+        },
         data: [
           {
             index: 0,
@@ -611,6 +620,7 @@ function provider(
       content = shape.reply;
       if (shape.feature === "ask-ai")
         return shapeStream(servedModel, content, {
+          is_byok: byok,
           prompt_tokens: 22,
           completion_tokens: 12,
           cost: 0.0001,
@@ -969,6 +979,8 @@ async function calibrationContracts() {
   assert.match(noPriceFallback.result.error ?? "", /Embedding costs/);
   const varyingRoutes = await run({ cheaperCatalogueOnly: true });
   assert.match(varyingRoutes.result.error ?? "", /Embedding costs/);
+  const unknownFunding = await run({ byok: null });
+  assert.match(unknownFunding.result.error ?? "", /platform billing/);
   const privateRoute = await run({ byok: true });
   assert.match(privateRoute.result.error ?? "", /through BYOK/);
   assert.equal(privateRoute.requests.length, 1);
@@ -1132,6 +1144,31 @@ async function calibrationContracts() {
   assert.throws(() => evidenceFor(measured.result), /unsupported private/);
   const transcript = { ...measured.result, source: "openrouter" };
   const verified = evidenceFor(transcript);
+  for (const byok of [true, null, undefined])
+    assert.throws(() =>
+      evidenceFor({
+        ...transcript,
+        attempts: transcript.attempts.map((row, i) =>
+          i ? row : { ...row, byok },
+        ),
+      }),
+    );
+  const refusalReceipt = transcript.attempts.find(
+    (a) => a.moderation === "refuse",
+  )!;
+  const withRefusal = (provider?: string) => ({
+    ...transcript,
+    attempts: transcript.attempts.map((a) =>
+      a === refusalReceipt
+        ? { ...a, state: "failed", reason: "provider-refusal", provider }
+        : a,
+    ),
+  });
+  evidenceFor(withRefusal(refusalReceipt.provider));
+  assert.throws(
+    () => evidenceFor(withRefusal()),
+    /Unattributed policy refusal/,
+  );
   const nativeReceipt = { model: "text-embedding-3-small", provider: "OpenAI" };
   const native = await run({ embeddingReceipt: nativeReceipt });
   assert.equal(
@@ -1141,6 +1178,7 @@ async function calibrationContracts() {
   );
   evidenceFor({ ...native.result, source: "openrouter" });
   for (const receipt of [
+    { model: defaults.embeddingModel, provider: undefined },
     { ...nativeReceipt, provider: "Other" },
     { model: nativeReceipt.model, provider: undefined },
     { ...nativeReceipt, model: "text-embedding-3-large" },
@@ -1399,6 +1437,7 @@ async function observerContracts() {
 }
 
 export async function verifyP12ReviewContracts() {
+  await candidateContracts();
   await verifyModerationFormats();
   const flagged = {
     flagged_input: "private fixture",
@@ -1488,7 +1527,7 @@ export async function verifyP12ReviewContracts() {
   const frequency = compileQueryIntent(
     "The warehouse alarm rings several times at closing.",
     {
-      terms: ["chime", "warehouse alarm"],
+      terms: ["chime", "bell", "warehouse alarm"],
     },
   );
   assert(
@@ -1520,6 +1559,41 @@ export async function verifyP12ReviewContracts() {
       "A chime for one employee",
       "The chime plays repeatedly even when only one person enters.",
       0.44,
+      0.55,
+    ),
+  );
+  const receipts = compileQueryIntent("The export receipt arrives twice.", {
+    terms: ["export receipt", "duplicate receipt", "twice"],
+  });
+  assert(
+    !receipts(
+      "Sidebar preference",
+      "I have to click the sidebar twice.",
+      0.45,
+      0.55,
+    ),
+  );
+  assert(
+    receipts(
+      "Duplicate export receipt",
+      "The export receipt arrived again. I configured billing only once.",
+      0.45,
+      0.55,
+    ),
+  );
+  assert(
+    !receipts(
+      "Export receipt settings",
+      "The export receipt arrives exactly once. I click the sidebar twice.",
+      0.45,
+      0.55,
+    ),
+  );
+  assert(
+    receipts(
+      "Export and billing",
+      "I configure billing only once but the export receipt arrives twice.",
+      0.45,
       0.55,
     ),
   );

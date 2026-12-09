@@ -36,12 +36,14 @@ export async function readSurfaces(actor: Actor) {
     .values([
       {
         postId: older.id,
+        isStatusChange: true,
         content: "Updated status to planned",
         plainText: "Updated status to planned",
         moderationState: "disabled",
       },
       {
         postId: older.id,
+        isStatusChange: true,
         content: "Updated status to done",
         plainText: "Updated status to done",
         moderationState: "disabled",

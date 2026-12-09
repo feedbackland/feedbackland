@@ -11,7 +11,7 @@ export type SessionIdentity = {
     expiresAt: Date | string;
   };
 };
-export function canAdministerSession(
+export function freshFirstPartySession(
   value: SessionIdentity | null | undefined,
   now = Date.now(),
 ) {
@@ -20,11 +20,17 @@ export function canAdministerSession(
   const expires = new Date(value.session.expiresAt).getTime();
   return (
     value.user.id === value.session.userId &&
-    value.user.role === "admin" &&
     value.session.scope === "first-party" &&
     Number.isFinite(created) &&
     created <= now &&
     created > now - ADMIN_SESSION_MAX_AGE_MS &&
     expires > now
   );
+}
+
+export function canAdministerSession(
+  value: SessionIdentity | null | undefined,
+  now = Date.now(),
+) {
+  return value?.user.role === "admin" && freshFirstPartySession(value, now);
 }

@@ -70,7 +70,7 @@ export function oidcProvider(config: {
       (item) => item.id === "oidc",
     );
     if (!provider) throw new Error("OIDC provider construction failed");
-    // genericOAuth 1.7.6's discovery fetch cannot be bounded or supplied a
+    // The genericOAuth discovery fetch cannot be bounded or supplied a
     // document. Configure its returned provider before registration instead.
     // Its getUserInfo closure uses this same provider's idToken configuration
     // and the SDK's shared verifier for signature, issuer, audience and nonce.

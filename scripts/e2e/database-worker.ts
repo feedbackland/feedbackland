@@ -13,6 +13,7 @@ import { membershipAndReplies } from "./v19-auth-invariants";
 import { revisions } from "./v21-state-transitions";
 import { vectorDistance, vectorMetadata } from "../../db/vector";
 import { sweep } from "../../lib/housekeeping";
+import { boardIntegrity } from "./board-integrity";
 import { checkRateLimit } from "../../queries/check-rate-limit";
 import { readSurfaces } from "./v8-search";
 import {
@@ -178,6 +179,7 @@ async function schemaAssertions() {
 async function main() {
   neutraliseAuthEnv();
   const mode = process.argv[2] ?? "all";
+  if (mode === "board-integrity") return boardIntegrity();
   if (mode === "existing-schema") {
     await sql`create table unrelated_fixture (id integer primary key)`.execute(
       db,

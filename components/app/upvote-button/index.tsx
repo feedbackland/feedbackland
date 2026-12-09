@@ -71,6 +71,7 @@ export function UpvoteButton({
       upvote.mutate({
         postId,
         allowUndo,
+        voted: !allowUndo || !hasUserUpvote,
       });
     } else {
       setShowSignUpInDialog(true);

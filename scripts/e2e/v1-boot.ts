@@ -195,6 +195,20 @@ export async function phaseOne(image: string, runId: string, check: Check) {
         });
         await node("scripts/codegen.ts", ["--verify"], fixture.url);
       }
+      await withDb(fixtureUrl(port18), (pool) =>
+        pool.query("create database board_integrity"),
+      );
+      const integrityUrl = fixtureUrl(port18, "board_integrity");
+      await withDb(integrityUrl, async (pool) => {
+        await pool.query(
+          "create extension vector; create schema board_data; alter database board_integrity set search_path=board_data,public",
+        );
+      });
+      await node(
+        "scripts/e2e/database-worker.ts",
+        ["board-integrity"],
+        integrityUrl,
+      );
       await node(
         "scripts/print-auth-ddl.ts",
         ["--verify"],
@@ -297,6 +311,7 @@ export async function phaseOne(image: string, runId: string, check: Check) {
             "0006_ai_onboarding",
             "0007_search_relevance",
             "0008_query_search",
+            "0009_content_integrity",
           ],
         );
         assert.equal(

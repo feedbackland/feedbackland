@@ -151,14 +151,78 @@ export function compileQueryIntent(query: string, intent: QueryIntent) {
       return true;
     const language = detect((title + " " + body).slice(0, 512));
     if (!language || !languages.has(language)) return true;
-    if (repeated) {
-      const description = normalize(title + " " + body);
-      if (describesRepeatedEvents(description, language)) {
-        if (distance <= radius * 0.9) return true;
-      } else if (describesSingleEvent(description, language)) return false;
-    }
     const stem = stemmers[language] ?? ((word: string) => word);
     const { cues, quantities } = index(language, stem);
+    if (repeated) {
+      // A frequency describes its own event. Never borrow the heading or an
+      // unrelated clause to supply a subject for "twice" or "only once".
+      const generic = new Set(
+        "this that with from would like want same every only several times once twice repeat repeated repeatedly single multiple before after when than many"
+          .split(" ")
+          .map(stem),
+      );
+      const subjects = [
+        ...new Set(
+          [normalize(query), ...terms]
+            .flatMap((term) => term.split(" "))
+            .map(stem),
+        ),
+      ].filter(
+        (word) =>
+          (word.length >= 4 || unspaced.test(word)) &&
+          !quantities.has(word) &&
+          !generic.has(word) &&
+          !describesRepeatedEvents(word, language),
+      );
+      const topical = (clause: string) =>
+        clause
+          .split(" ")
+          .map(stem)
+          .some((word) =>
+            subjects.some((subject) =>
+              unspaced.test(subject)
+                ? word.includes(subject)
+                : sameWord(word, subject),
+            ),
+          );
+      let single = false;
+      let previous = "";
+      for (const section of [title, body]) {
+        previous = "";
+        for (const part of section.split(
+          /[.!?;\n。！？；]+|\b(?:and|but|while|whereas)\b/iu,
+        )) {
+          const clause = normalize(part);
+          if (!clause) continue;
+          const reference =
+            language === "en" &&
+            clause.match(/\b(?:this|that) single (\w+)\b/u)?.[1];
+          if (
+            reference &&
+            topical(previous) &&
+            previous.split(" ").includes(reference) &&
+            describesSingleEvent(previous + " " + clause, language)
+          )
+            single = true;
+          if (topical(clause)) {
+            if (
+              describesRepeatedEvents(clause, language) &&
+              distance <= radius * 0.9
+            )
+              return true;
+            if (
+              describesSingleEvent(clause, language) ||
+              (previous &&
+                topical(previous) &&
+                describesSingleEvent(previous + " " + clause, language))
+            )
+              single = true;
+          }
+          previous = clause;
+        }
+      }
+      if (single) return false;
+    }
     const needed = distance > radius * 0.9 ? 2 : 1;
     const evidence = new Set<string>();
     // A heading often names the request while a sentence in the body names

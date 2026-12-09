@@ -2,7 +2,7 @@
 
 Run your own feedback board. Your data, your domain, your costs.
 
-> **Implementation status:** P11 includes AI onboarding, active status, transactional boot, one-time setup,
+> **Implementation status:** P12 includes AI onboarding, active status, transactional boot, one-time setup,
 > email sign-in/out, comments/voting and session-scoped administration. The drawer
 > uses its own signed bearer session; a first-party administrator cookie never
 > grants it administrative rights. Social sign-in, password reset and operator
@@ -11,91 +11,27 @@ Run your own feedback board. Your data, your domain, your costs.
 > Board and Activity search support exact text and optional semantic matching. Administrators can generate background insight reports. Automated backups and one-click release packaging are later milestones.
 > Use a new disposable database and an isolated checkout without hosted credentials.
 
-**Pick the path that sounds like you:**
-
-|                                                                     |                                                                                                                                          |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| **[Deploy it online in one click](#deploy-it-online-in-one-click)** | No terminal, no Docker, nothing to install. Click a button, answer two questions, wait a few minutes. **Start here if you're not sure.** |
-| **[Run it with Docker](#run-it-with-docker)**                       | You're comfortable with a terminal and want it on your own machine or server.                                                            |
-
----
-
-## Deploy it online in one click
-
-This gives you a real, public feedback board on an `https://` address, with a
-database and backups. You don't install anything.
-
-### What you'll need
-
-- A **GitHub account** (free — the deploy platform signs you in with it)
-- About **five minutes**
-- Roughly **$7/month**. See [what it costs](#what-it-costs) before you start —
-  there is a free option, but it deletes your database after 30 days.
-
-That's the whole list. No API keys, no configuration files, no Docker.
-
-### Steps
-
-**1. Click the button:**
-
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/feedbackland/feedbackland)
-
-**2. Sign in** with GitHub and let it create the project. You don't need to
-fork or copy anything — it reads this repository directly.
-
-**3. Keep the generated setup code private.**
-
-Use the 32-byte random code from the private startup log, or supply `SETUP_CODE`
-as 64 hexadecimal characters or canonical padded base64 encoding of 32 random
-bytes. A memorable phrase or repeated value is refused. Never put this code in a
-public URL or screenshot. It is consumed after successful setup.
-
-**4. Wait for it to finish**, then open the address it gives you. It looks like
-`https://feedbackland-something.onrender.com`.
-
-**5. Fill in the form**: your setup code, your product's name, your name, your
-email, and a password.
-
-> [!TIP]
-> If the deploy fails or the page won't load, the platform's own logs say why —
-> and [Troubleshooting](#troubleshooting) covers the usual causes. You can
-> delete the project and click the button again as many times as you like;
-> nothing is left behind.
-
-Your board is live. You're signed in as its admin, and because the address is
-already `https://`, you can put the feedback widget on your own site straight
-away.
-
-> [!TIP]
-> You can point your own domain (like `feedback.yourcompany.com`) at it later
-> from the platform's dashboard. Nothing in Feedbackland needs to change.
-
-### What it costs
-
-Render will offer you free options during setup. They're genuinely useful for
-having a look, and genuinely unsuitable for keeping:
-
-|              | Free                                                                       | Paid                         |
-| ------------ | -------------------------------------------------------------------------- | ---------------------------- |
-| **Database** | **Deleted after 30 days.** Your board disappears with it.                  | ~$7/month, kept indefinitely |
-| **App**      | Sleeps when idle; the first visit after that takes around a minute to load | ~$7/month, always awake      |
-
-If this is a real feedback board, choose the paid database. The sleeping app is
-more tolerable — but it's worth knowing that a sleeping board also means the
-feedback widget on your site takes that minute to open the first time.
-
-> [!NOTE]
-> Feedbackland doesn't charge anything and never sees your data. This is what
-> the hosting provider charges to run it for you.
-
----
-
 ## Run it with Docker
 
-For this one you'll need **Docker** (Docker Desktop, or Docker Engine with the
-Compose plugin) and a terminal.
+Use Docker Engine with Compose or Docker Desktop running Linux containers. Build the image from the same checkout as the Compose file. The published image and managed-host release blueprint are scheduled for later phases.
 
-**P10 contributor verification (development only)**
+```bash
+git clone --branch single-tenant-self-hosting https://github.com/feedbackland/feedbackland.git
+cd feedbackland
+docker build --tag feedbackland:dev .
+FEEDBACKLAND_IMAGE=feedbackland:dev docker compose -p feedbackland-demo up
+```
+
+In PowerShell, after cloning, entering the checkout and building the image, start the board with these commands.
+
+```powershell
+$env:FEEDBACKLAND_IMAGE = 'feedbackland:dev'
+docker compose -p feedbackland-demo up
+```
+
+Open `http://localhost:3000/setup`. Enter the one-time setup code from the private app log, the product name and the first administrator’s name, email and password. Run `docker compose -p feedbackland-demo down` to stop the board. The project keeps its data volume across restarts.
+
+### Contributor verification
 
 Use an isolated checkout without hosted dotenv files or credentials. The
 committed Compose file mounts the Postgres 18 parent data directory correctly
@@ -110,8 +46,10 @@ npm run typecheck
 npm run build
 docker build --tag feedbackland:ci .
 npx playwright install --with-deps chromium firefox webkit
-npm run verify -- --phase 6a --image feedbackland:ci --artifacts artifacts/self-hosting
+npm run verify -- --phase 6 --image feedbackland:ci --artifacts artifacts/self-hosting
 ```
+
+Phase 6 is the cumulative candidate check run by CI. It uses local fixtures for provider traffic. To verify independently approved live measurements against the built image, add both `--calibration-report /private/report.json` and `--calibration-approval /private/heading-approval.json` to the same phase-6 command. Use a clean checkout of the measured source. Only documentation changes can follow measurement. Keep both records private. Hosted transition checks and P12 operator evidence require separate sign-off.
 
 Run the full browser matrix on Linux; CI uses Ubuntu 24.04. The Windows
 Playwright WebKit 1.64.1 port was observed to send cookies despite
@@ -148,53 +86,11 @@ command. For schema development, `npm run db:auth-ddl` needs its **own empty
 database**, and `npm run db:codegen` needs the migrated application database;
 both accept `DATABASE_URL` or the isolated checkout's `.env.local`. Their
 `-- --verify` mode compares output and fails on drift. Never run the auth-DDL
-command against the application database. The single pre-RC migration is edited
-in place, so recreate only the disposable development database after changing it.
+command against the application database. The migration sequence supports upgrades from previous candidate databases.
 
-For manual inspection, build the same local image and select it explicitly:
-
-```bash
-docker build --tag feedbackland:dev .
-FEEDBACKLAND_IMAGE=feedbackland:dev docker compose -p feedbackland-p04-demo up
-```
-
-Choose an unused project name in place of `feedbackland-p04-demo`. Ensure your
-shell has no inherited `DATABASE_URL` or hosted credentials before starting.
-PowerShell uses `$env:FEEDBACKLAND_IMAGE = 'feedbackland:dev'` followed by
-`docker compose -p feedbackland-p04-demo up`. Open `http://localhost:3000`;
-follow `/setup` and use the code from this project's private app log, then fill
-in the five fields. Email sign-in works after claim. Stop that project with
-`docker compose -p feedbackland-p04-demo down`. Its volume preserves posts
-across restarts. Never reuse a production volume. If boot reports missing settings
-on a populated database, restore rather than treating it as an unclaimed install.
-
-For a standalone copy of the committed Compose file (macOS/Linux):
-
-```bash
-curl -fsSL -o compose.yml https://raw.githubusercontent.com/feedbackland/feedbackland/694c5437976c498c123506b9a88953ae4cf999d2/compose.yml
-```
-
-On Windows use `curl.exe`. This download alone does not supply an application
-image: until a release is published, build from a checkout and set
-`FEEDBACKLAND_IMAGE` as above. The default `:1` reference is reserved for the
-future release and is not a release installation path.
-
-The download is pinned to the initial P01 Compose revision and remains available
-after the feature branch is deleted. A checkout always contains its matching
-Compose revision. If you customize `POSTGRES_PASSWORD`, use URL-unreserved
+If you customize `POSTGRES_PASSWORD`, use URL-unreserved
 characters (`A-Z`, `a-z`, digits, `-._~`) or also set `DATABASE_URL` with the password
 percent-encoded. Keep the password in the URL and the database service consistent.
-
-### Everyday commands
-
-```bash
-docker compose up -d      # start in the background
-docker compose logs -f    # watch the logs
-docker compose down       # stop (your data is kept)
-docker compose pull       # fetch the latest version
-```
-
----
 
 ## Images and storage
 
@@ -267,6 +163,8 @@ On macOS use `shasum -a 256 -c sha256.txt`. Restore into a new private database 
 )
 ```
 
+If the source used a custom application schema, take its name from `source.json` (`applicationSchema`). Configure the restored application's role or database to use that schema first on its search path before starting the app. In service mode, configure the backup service with the same application search path.
+
 For an external target, create a new empty database and a separate protected libpq service pointing to it. Verify its endpoint and database, then run `pg_restore --dbname='service=feedbackland-restore' --no-owner --no-privileges --no-comments --single-transaction --exit-on-error < "$archive/feedbackland.dump"`.
 
 If the target already provides pgvector in a different schema, have the extension owner move it to the recorded source schema before running the restore. If you created that schema on the target, use the archive inventory with `pg_restore --use-list` and omit only that schema's already-created entry. Stop if relocation is unavailable. Compare counts, hashes, references and the logo before starting the app or housekeeping. Set the restored app's `DATABASE_URL` to the new database, restore the original secrets and start it privately. Verify an existing account can sign in and that its attachments render before switching traffic.
@@ -313,6 +211,8 @@ Embedding inputs preserve a Unicode prefix of up to 8,000 tokens, including cont
 Each attempted model request, including an allowed retry, consumes an allowance. An explicit administrator **Test again** may use up to 40 additional requests per UTC day across the instance. Usage records distinguish a reported zero price from a missing price. OpenRouter key spend limits control the monetary amount.
 
 ---
+
+On upgrade, Feedbackland marks historical status comments whose stored markup matches its old status writer. Ambiguous free text, including “Updated status to none”, stays visible as discussion. Newly generated status changes carry an explicit event flag.
 
 ## Background insight reports
 
@@ -443,18 +343,12 @@ Do not reuse setup codes, put recovery codes in URLs or retain reset links in lo
 ## Troubleshooting
 
 **The deploy failed, or the page won't load.**
-Open the service's logs in your hosting dashboard — the reason is almost always
-in the last few lines. You can delete the whole project and click the deploy
-button again; nothing is left behind, and a second attempt costs you nothing.
+Read the app and database logs for your Compose project with `docker compose -p feedbackland-demo logs`. Keep setup codes private.
 
 **I've lost my setup code.**
 If you haven't finished setup yet, change the `SETUP_CODE` setting in your
 hosting dashboard to a new random 32-byte hex/base64 code and restart. If you _have_ finished setup,
 you don't need it again — sign in with the email and password you chose.
-
-**My board disappeared after about a month.**
-That's the free database being deleted — see [what it costs](#what-it-costs).
-Move to a paid database before this happens; there's no recovery afterwards.
 
 **Port 3000 is already in use** _(Docker)_.
 Something else on your machine is using it. Change the first number in
@@ -463,8 +357,7 @@ Something else on your machine is using it. Change the first number in
 
 **The widget won't open on my website.**
 Browsers refuse to embed an insecure page inside a secure one, so a board on
-`http://localhost` can't be embedded on an `https://` site. Deploy it online —
-that address is `https://` from the start.
+`http://localhost` can't be embedded on an `https://` site. Serve the board from its own HTTPS origin before embedding it on an HTTPS site.
 
 **I want to use my own database.**
 Remove the `db` service from `compose.yml` and point `DATABASE_URL` at your

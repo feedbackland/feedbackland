@@ -94,6 +94,7 @@ function fenceResetIssuance(context: AuthContext) {
         const grant = await withCredentialAdapter(trx, context, () =>
           adapter.createVerificationValue(data),
         );
+        if (!grant) throw invalidGrant();
         // Self-issued means delivery to the account's email. An administrator
         // can issue only for someone else. An unmarked legacy grant has neither authority.
         await trx

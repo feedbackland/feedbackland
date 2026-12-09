@@ -49,7 +49,10 @@ type Semantic = {
   physical: VectorMetadata;
   maxDistance: number;
 };
-function sources({ surface, filters }: SearchScope) {
+export function searchSources({
+  surface,
+  filters,
+}: Pick<SearchScope, "surface" | "filters">) {
   const result: Candidate["kind"][] = [];
   if (!filters.excludeFeedback) result.push("post");
   if (
@@ -68,8 +71,7 @@ function conditions(kind: Candidate["kind"], scope: SearchScope) {
     if (filters.status) clauses.push(sql`i.status=${filters.status}`);
     if (filters.categories?.length)
       clauses.push(sql`i.category in (${sql.join(filters.categories)})`);
-  } else if (!filters.unscreenedOnly)
-    clauses.push(sql`i.content not like 'Updated status to%'`);
+  } else if (!filters.unscreenedOnly) clauses.push(sql`not i."isStatusChange"`);
   if (filters.unseenOnly)
     clauses.push(
       sql`not exists(select 1 from activity_seen s where s."itemId"=i.id and s."userId"=${scope.userId})`,
@@ -84,7 +86,7 @@ export function semanticCandidates(
   limit: number,
   resultCount = limit,
 ) {
-  const queries = sources(scope).map((kind) => {
+  const queries = searchSources(scope).map((kind) => {
     const table = sql.table(kind === "post" ? "feedback" : "comment");
     const distance = vectorDistance(
       sql.ref("i.embedding"),
@@ -185,7 +187,7 @@ export async function materialize(
   const room = resultLimit - candidates.length;
   // The semantic tail is chronological. A wholly exact session honors the list's selected sort.
   const tieBreak = semantic ? sql`kind,id` : sql`id desc,kind`;
-  const exact = sources(scope).map((kind) => {
+  const exact = searchSources(scope).map((kind) => {
     const table = sql.table(kind === "post" ? "feedback" : "comment");
     const match =
       kind === "post"
@@ -196,9 +198,7 @@ export async function materialize(
       sortKey = sql`i.upvotes`;
     if (!semantic && scope.filters.orderBy === "comments") {
       const visible =
-        scope.surface === "activity"
-          ? sql`and c.content not like 'Updated status to%'`
-          : sql``;
+        scope.surface === "activity" ? sql`and not c."isStatusChange"` : sql``;
       sortKey =
         kind === "comment"
           ? sql`0::bigint`

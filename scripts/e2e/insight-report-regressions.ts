@@ -270,13 +270,13 @@ export async function popularBoardAndArchive(mock: Mock) {
   await sql`insert into comment("postId",content,"plainText","moderationState") select ${only.id},'Discussion','Discussion','screened' from generate_series(1,1100)`.execute(
     db,
   );
-  await sql`insert into comment("postId",content,"plainText","moderationState")
-    select ${only.id},'Updated status to done','Updated status to done','screened' from generate_series(1,12000)`.execute(
+  await sql`insert into comment("postId",content,"plainText","moderationState","isStatusChange")
+    select ${only.id},'Updated status to done','Updated status to done','screened',true from generate_series(1,12000)`.execute(
     db,
   );
   await sql`analyze comment`.execute(db);
   const plan = await sql`explain (format json) select "createdAt" from comment
-    where "postId"=${only.id} and not starts_with(content,'Updated status to')
+    where "postId"=${only.id} and not "isStatusChange"
     order by "createdAt" desc,id limit 1025`.execute(db);
   assert.match(JSON.stringify(plan.rows), /comment_insights_activity_idx/);
   await publish();

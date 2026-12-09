@@ -149,6 +149,7 @@ export interface Comment {
   embedding: string | null;
   embeddingSkipped: Generated<boolean>;
   id: Generated<string>;
+  isStatusChange: Generated<boolean>;
   moderationState: string;
   parentCommentId: string | null;
   plainText: string;

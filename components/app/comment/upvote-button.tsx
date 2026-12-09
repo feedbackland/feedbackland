@@ -71,6 +71,7 @@ export function CommentUpvoteButton({
       upvote.mutate({
         commentId,
         allowUndo,
+        voted: !allowUndo || !hasUserUpvote,
       });
     } else {
       setShowSignUpInDialog(true);

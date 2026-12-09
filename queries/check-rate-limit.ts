@@ -12,7 +12,7 @@ export async function consumeRateLimitWindow(
   connection = db,
 ) {
   const result = await sql<{ count: number; window: string }>`
-      INSERT INTO "public"."rate_limit" ("key", "count", "windowStart")
+      INSERT INTO "rate_limit" ("key", "count", "windowStart")
       VALUES (${key}, 1, now())
       ON CONFLICT ("key") DO UPDATE SET
         "count" = CASE

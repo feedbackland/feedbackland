@@ -8,16 +8,20 @@ export const upvoteFeedbackPost = userProcedure
     z.object({
       postId: z.uuid(),
       allowUndo: z.boolean().optional(),
+      voted: z.boolean().optional(),
     }),
   )
-  .mutation(async ({ input: { postId, allowUndo }, ctx: { userId } }) => {
-    try {
-      return await upvoteFeedbackPostQuery({
-        userId,
-        postId,
-        allowUndo,
-      });
-    } catch (error) {
-      throw error;
-    }
-  });
+  .mutation(
+    async ({ input: { postId, allowUndo, voted }, ctx: { userId } }) => {
+      try {
+        return await upvoteFeedbackPostQuery({
+          userId,
+          postId,
+          allowUndo,
+          voted,
+        });
+      } catch (error) {
+        throw error;
+      }
+    },
+  );

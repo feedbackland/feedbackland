@@ -2,7 +2,7 @@ import "server-only";
 import { DomainError } from "@/lib/domain-error";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/schema";
-import { canAdministerSession } from "./session-policy";
+import { canAdministerSession, freshFirstPartySession } from "./session-policy";
 export type Actor = { userId: string; sessionId?: string | null };
 // Never accept a role/canAdminister flag from a request or caller. Re-read under
 // the membership lock when a mutation depends on administrative authority.
@@ -20,6 +20,7 @@ async function actorRow(trx: Kysely<DB>, actor: Actor, hold = false) {
       "auth_session.expiresAt",
       "auth_session.scope",
       "user.role",
+      "user.email",
       sql<Date>`clock_timestamp()`.as("now"),
     ]);
   if (!hold) return query.executeTakeFirst();
@@ -30,6 +31,22 @@ async function actorRow(trx: Kysely<DB>, actor: Actor, hold = false) {
     now: Date;
   }>`select clock_timestamp() as now`.execute(trx);
   return { ...row, now: rows[0].now };
+}
+export async function inviteRecipient(
+  trx: Kysely<DB>,
+  actor: Actor,
+  hold = false,
+) {
+  const row = await actorRow(trx, actor, hold);
+  if (
+    !row ||
+    !freshFirstPartySession(
+      { user: { id: row.userId }, session: row },
+      row.now.getTime(),
+    )
+  )
+    throw new DomainError("UNAUTHORIZED", "UNAUTHORIZED");
+  return row.email;
 }
 export async function canAdminister(
   trx: Kysely<DB>,
