@@ -2,11 +2,13 @@
 
 Originally dated October 18, 2026.
 
-**Execution update for December 1, 2026.** P01–P12 implementation landed on
-`single-tenant-self-hosting` through PR #23. All 45 automated phase-6 groups
-passed on the merged commit `cc03d757`. The P00 owner record and the P12 live
-checks remain open. P13 starts after PR #10 merges into `main`.
-[Acceptance run](https://github.com/feedbackland/feedbackland/actions/runs/46610605285) · [P00 owner record](../../../deploy/retirement/RECORD.md) · [P12 evidence](../reviews/2026-11-17-p12-integration-evidence.md)
+**Execution update for December 9, 2026.** PR #10 collects the P01–P12 implementation,
+the P00 operator record, and the P12 fixture and release repairs from PRs #24 and #25.
+Default search passed all 20 signed pairs on both the public board and Activity.
+The remaining P12 checks cover the revised moderation format, independent results
+review and live account consent. The release owner deferred the P00 hosted signup
+freeze. P13 starts after PR #10 merges into `main`.
+[Integration PR](https://github.com/feedbackland/feedbackland/pull/10) · [P00 owner record](../../../deploy/retirement/RECORD.md) · [P12 evidence](../reviews/2026-11-17-p12-integration-evidence.md#december-3-signed-default-search)
 **Baseline:** `e159987a9d15d09c0b08c505cf644f34b8470f14`, branch
 `single-tenant-self-hosting`. **Integration PR:** [#10](https://github.com/feedbackland/feedbackland/pull/10).
 
@@ -644,10 +646,15 @@ sets, manual evidence and the design-to-implementation ledger.
       off and independent positive controls. Exercise application responses,
       persisted state and logs under reflected provider failures.
 - [x] Map the 41 review rows to cumulative checks and operational obligations.
-- [ ] Qualify Gemini 4 Hydrogen (`google/gemini-4-hydrogen`) as the sole chat model. Record its served revision, moderation, headings, maximum requests, privacy and measured costs. Verify search width and cutoff with the configured embedding model, then record real Connect behavior.
-      Record query-only candidate recall and false positives separately from
-      the administrator's optional Hydrogen relevance check. The default-search
-      cutoff still requires the original separating-distance test.
+- [x] Verify default search on the 20 signed pairs in the public board and Activity.
+      Record raw vector distances and the final inclusion or exclusion after
+      query-only refinement at the shipping radius. Verify replay and what leaves
+      the board. [Signed search results](../reviews/2026-11-17-p12-integration-evidence.md#december-3-signed-default-search)
+- [ ] Qualify Gemini 4 Hydrogen (`google/gemini-4-hydrogen`) as the sole chat model.
+      On the release candidate, record its served revision, independently reviewed
+      moderation and headings, maximum requests, privacy and measured costs. Verify
+      the configured search width and default decisions in the formal measured run,
+      then complete the live Connect checks.
 - [ ] Complete #10's integration merge after review, passing candidate
       evidence, P00 and release-owner authorization.
 

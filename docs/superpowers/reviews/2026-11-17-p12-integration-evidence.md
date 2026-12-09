@@ -203,6 +203,20 @@ A separate development comparison used the 68 text-only examples from the retire
 
 Hydrogen now requests a boolean verdict and bounded numeric confidence from a route that supports the schema. Only a heading check requests heading approval. The application still validates each reply. The format is bound into the release manifest. The signed release results above apply to the earlier format. Qualifying this change requires a fresh, independently reviewed holdout once the default-search candidate is ready.
 
+### December 3 signed default search
+
+The production image `sha256:32053b98596a64d6f260046dfb48121e0ba3200b284e24af7cb75a0f12df6724`, built from `7744f178`, passed the original signed search corpus. Chromium entered each query on the public board as a guest and on Activity as an administrator. The check compared the responses and the rendered rows. [Search repair](https://github.com/feedbackland/feedbackland/pull/25) · [45 passing automated groups](https://github.com/feedbackland/feedbackland/actions/runs/47128562571)
+
+| Signed criterion | Public board | Administrator Activity |
+| --- | ---: | ---: |
+| Related post visible | 10/10 | 10/10 |
+| Unrelated post excluded | 10/10 | 10/10 |
+| Identical results on replay with zero additional provider calls | 20/20 | 20/20 |
+
+With the shipping radius of 0.55, only the query was sent as user content to OpenRouter. Candidate titles, text, comments and identifiers stayed on the board. The run reused the signed document vectors and answered setup probes locally. All 40 embedding calls and 22 Hydrogen calls had cost receipts, totaling USD 0.16637912. A separate offline development set scored 10/12. A multilingual word-matching stress test at a fixed borderline distance scored 12/16.
+
+The sanitized verification receipt has SHA-256 `d709c4c797b6c36237279df3352a8808a7f52be58b11616889bfd486e89a9c76`. The private live browser report has SHA-256 `2ae8dd1bbab580f53dff0412f43456d920a5aac0410d2202ba0f3b80619ead03`. Earlier measurements above refer to their dated images. The remaining P12 work includes a fresh independent 80-case moderation set for the revised response format, the formal measurement and independent heading and cost review, and the account-consent checks below.
+
 ## Live Connect and operator record
 
 Record a UTC date, exact artifact and browser versions, the expected versus observed result, and a sanitized evidence reference for each case. Use a disposable domain, instance and provider keys. Public redirect attribution exposes the callback board address, so use a domain approved for listing. Keep callback codes, full key identifiers, screenshots of account details and customer data private.
