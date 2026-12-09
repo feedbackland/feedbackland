@@ -279,7 +279,7 @@ export async function popularBoardAndArchive(mock: Mock) {
   const plan = await sql`explain (format json) select "createdAt" from comment
     where "postId"=${only.id} and not "isStatusChange"
     order by "createdAt" desc,id limit 1025`.execute(db);
-  assert.match(JSON.stringify(plan.rows), /comment_insights_activity_idx/);
+  assert.match(JSON.stringify(plan.rows), /comment_post_discussion_idx/);
   await publish();
   const [limited] = (await getInsightsQuery()).insights;
   assert.equal(limited.signals?.votesLimited, true);

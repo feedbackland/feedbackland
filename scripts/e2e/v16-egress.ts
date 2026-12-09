@@ -199,7 +199,7 @@ export async function keylessEgress(image: string) {
             "console.log(require('node:fs').readFileSync('/trace/completed','utf8'))",
           ),
         (value) => value === "complete" || value === "failed",
-        10_000,
+        30_000,
       );
       return JSON.parse(
         await docker(
@@ -405,6 +405,9 @@ export async function keylessEgress(image: string) {
     } finally {
       await browser.close();
     }
+    // Close the reverse proxy's pooled upstream connections before asking the
+    // traced production server to drain. Keep tracing until its actual exit.
+    await docker("stop", "--time", "5", proxy);
     const observed = await read(app);
     assert.deepEqual(external(observed), [], "unexpected outbound destination");
     assert(

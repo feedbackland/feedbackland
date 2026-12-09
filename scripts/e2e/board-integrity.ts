@@ -88,23 +88,38 @@ export async function boardIntegrity() {
       })),
     )
     .execute();
-  await migrateAndSeed(
-    Object.fromEntries(
-      Object.entries(migrations).filter(([id]) => id < "0010"),
-    ),
+  const throughNine = Object.fromEntries(
+    Object.entries(migrations).filter(([id]) => id < "0010"),
   );
-  const discussionPredicate = async () =>
+  await migrateAndSeed(throughNine);
+  const predicate = async (index: string) =>
     (
       await sql<{
         predicate: string;
       }>`select pg_get_expr(indpred, indrelid) as predicate
-      from pg_index where indexrelid='comment_insights_activity_idx'::regclass`.execute(
-        db,
-      )
-    ).rows[0].predicate;
-  assert.match(await discussionPredicate(), /starts_with/);
+      from pg_index where indexrelid=to_regclass(${index})`.execute(db)
+    ).rows[0]?.predicate;
+  const oldIndex = "comment_insights_activity_idx";
+  assert.match((await predicate(oldIndex)) ?? "", /starts_with/);
+  await migrateAndSeed({
+    ...throughNine,
+    "0010_discussion_index": {
+      async up(trx) {
+        await sql`drop index comment_insights_activity_idx;
+          create index comment_insights_activity_idx on comment("postId", "createdAt" desc, id)
+          where not "isStatusChange"`.execute(trx);
+      },
+    },
+  });
+  assert.match(
+    (await predicate(oldIndex)) ?? "",
+    /^\(?NOT "isStatusChange"\)?$/i,
+  );
   await migrateAndSeed();
-  assert.match(await discussionPredicate(), /^\(?NOT "isStatusChange"\)?$/i);
+  assert.equal(await predicate(oldIndex), undefined);
+  const perPost = (await predicate("comment_post_discussion_idx")) ?? "";
+  assert.match(perPost, /"postId" IS NOT NULL/i);
+  assert.match(perPost, /NOT "isStatusChange"/i);
   assert.equal(
     (await db.selectFrom("user_upvote").selectAll().execute()).length,
     1,
