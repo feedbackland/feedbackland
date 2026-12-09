@@ -1,553 +1,387 @@
-# Self-Hosting Feedbackland
+# Self-hosting Feedbackland
 
-Deploy your own instance — your data, your domain, your costs.
+Run your own feedback board. Your data, your domain, your costs.
 
-This guide is a sequence of small, verifiable steps. Follow them in order
-and you will end up with a running Feedbackland on your own Vercel project,
-backed by your own Supabase database and Firebase auth. **Allow ~15 minutes.**
+> **Implementation status:** P12 includes AI onboarding, active status, transactional boot, one-time setup,
+> email sign-in/out, comments/voting and session-scoped administration. The drawer
+> uses its own signed bearer session; a first-party administrator cookie never
+> grants it administrative rights. Social sign-in, password reset and operator
+> recovery are available. Posts, comments and logos can include images stored in PostgreSQL.
+> Optional OpenRouter moderation, generated post titles and draft improvements are available.
+> Board and Activity search support exact text and optional semantic matching. Administrators can generate background insight reports. Automated backups and one-click release packaging are later milestones.
+> Use a new disposable database and an isolated checkout without hosted credentials.
 
-## What you're building
+## Run it with Docker
 
-```
-                  ┌───────────────────────────┐
-                  │   Vercel (Next.js host)   │
-                  └─────────────┬─────────────┘
-                                │
-        ┌───────────────────────┼───────────────────────┐
-        │                       │                       │
-        ▼                       ▼                       ▼
-  ┌───────────┐         ┌───────────────┐       ┌──────────────┐
-  │ Supabase  │         │   Firebase    │       │  OpenRouter  │
-  │ Postgres  │         │     Auth      │       │     LLM      │
-  │ + Storage │         │ (Google/email)│       │   provider   │
-  └───────────┘         └───────────────┘       └──────────────┘
-```
-
-Four services, all free to start. You'll gather **10 environment values**
-across them, paste them into Vercel, and ship.
-
-## Before you start
-
-**On your machine:**
-
-- A [GitHub](https://github.com) account
-- [Git](https://git-scm.com) installed
-- *(Optional, for local testing only)* [Node.js 20+](https://nodejs.org) and `npm`
-
-**Accounts you'll create (all free):**
-
-| Service                                 | What it does                | Free tier                                                      |
-| --------------------------------------- | --------------------------- | -------------------------------------------------------------- |
-| [Supabase](https://supabase.com)        | Postgres database + image storage | 2 projects · 500 MB DB · 1 GB storage |
-| [Firebase](https://firebase.google.com) | User authentication         | Generous Spark plan, no credit card required                   |
-| [OpenRouter](https://openrouter.ai)     | LLM for insights, search, rewrite | Pay-as-you-go · free models available                    |
-| [Vercel](https://vercel.com)            | Hosts the Next.js app       | Hobby plan is free for non-commercial use                      |
-
-> [!IMPORTANT]
-> **Supabase free-tier projects pause after 7 days of inactivity.** Paused
-> projects don't auto-wake — you have to click **Restore project** in the
-> Supabase dashboard before they accept requests again. For a board that
-> sees regular use this won't trigger. If you expect long quiet stretches,
-> consider upgrading the project to Pro or pinging the database on a
-> schedule.
-
-> [!TIP]
-> Keep a scratch text editor open as you go. You'll collect **10 values**
-> across the next steps and paste them all into a single `.env` file before
-> deploying.
-
----
-
-## Step 1 — Fork the repository
-
-Forking gives you your own copy and a one-click path to redeploy when
-Feedbackland ships updates.
-
-1. Go to the [Feedbackland repository](https://github.com/feedbackland/feedbackland).
-2. Click **Fork** (top-right). Use the defaults.
-3. Clone your fork locally and create an empty `.env`:
-
-   ```bash
-   git clone https://github.com/YOUR_USERNAME/feedbackland.git
-   cd feedbackland
-   cp .env.example .env
-   ```
-
-Open the new `.env` file. It should look like this:
-
-```env
-SELF_HOSTED=true
-NEXT_PUBLIC_SELF_HOSTED=true
-DATABASE_URL=
-NEXT_PUBLIC_SUPABASE_PROJECT_ID=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-OPENROUTER_API_KEY=
-FIREBASE_PROJECT_ID=
-FIREBASE_CLIENT_EMAIL=
-FIREBASE_PRIVATE_KEY=""
-FIREBASE_DATABASE_URL=
-```
-
-Leave the two `SELF_HOSTED` lines as `true`. You'll fill the other 8 values
-in the steps below.
-
----
-
-## Step 2 — Set up Supabase (Postgres + storage)
-
-### 2.1 — Create a project
-
-1. Go to [supabase.com](https://supabase.com) and sign in.
-2. Click **New project**.
-3. Fill in:
-   - **Name:** anything (e.g. `feedbackland`)
-   - **Database Password:** click **Generate a password** and **save it
-     somewhere safe right now** — you'll need it in step 2.5.
-   - **Region:** the one closest to your users.
-4. Click **Create new project**. Provisioning takes ~30 seconds.
-
-### 2.2 — Enable the `vector` extension (do this first!)
-
-> [!WARNING]
-> **Do this before running the schema.** The schema uses Postgres'
-> `halfvec` type (for semantic search). If the `vector` extension isn't
-> enabled first, the schema will fail.
-
-1. In the Supabase sidebar, click **Database** → **Extensions**.
-2. Search for **`vector`**.
-3. Click the toggle to enable it. Keep the schema set to the default
-   (`extensions`).
-
-### 2.3 — Run the database schema
-
-1. Open `db/schema.sql` from your local clone in any text editor. Select
-   everything and copy.
-2. Back in Supabase, click the **SQL Editor** in the sidebar (the `>_` icon).
-3. Paste the SQL into the editor.
-4. Click **Run** (bottom-right, or `Ctrl/Cmd+Enter`).
-
-You should see **"Success. No rows returned"** — that's the all-clear.
-
-> **What this script does for you:**
->
-> - Creates every table, index, foreign key, and enum the app needs.
-> - Creates a public `images` storage bucket so uploaded screenshots are
->   reachable from a browser.
-> - Adds one policy on that bucket allowing image uploads.
->
-> You don't need to touch Supabase Storage manually — the script handles it.
-
-**If you see `type "extensions.halfvec" does not exist`**, the vector
-extension isn't on. Go back to step 2.2, then re-run the SQL.
-
-### 2.4 — Disable the Data API (recommended)
-
-Feedbackland talks to Postgres directly and uses Supabase Storage for
-images. It does **not** use Supabase's REST Data API (PostgREST), so you
-can switch it off to shrink your attack surface.
-
-1. **Project Settings** (gear icon) → **Data API**.
-2. Toggle **Enable Data API** to **off** and confirm.
-
-### 2.5 — Collect three Supabase values
-
-You need three things from Supabase. Add each one to your `.env` as you go.
-
-| Value                                | Where to find it                                                       |
-| ------------------------------------ | ---------------------------------------------------------------------- |
-| **Project Reference ID**             | Project Settings → General → **Reference ID** (short alphanumeric)     |
-| **`anon` / `public` API key**        | Project Settings → API → **`anon` `public`** under Project API keys    |
-| **Transaction-pooler connection string** | Click **Connect** at the top of any project page → **Transaction** tab |
-
-The connection string looks like:
-
-```
-postgresql://postgres.abcdefghijkl:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:6543/postgres
-```
-
-Replace `[YOUR-PASSWORD]` with the database password from step 2.1.
-
-**Paste into `.env`:**
-
-```env
-DATABASE_URL=postgresql://postgres.abcdefghijkl:your-password@aws-0-us-east-1.pooler.supabase.com:6543/postgres
-NEXT_PUBLIC_SUPABASE_PROJECT_ID=abcdefghijkl
-NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIs...
-```
-
----
-
-## Step 3 — Set up Firebase (authentication)
-
-### 3.1 — Create a project
-
-1. Go to [console.firebase.google.com](https://console.firebase.google.com).
-2. Click **Create a project** (or **Add project**).
-3. Name it (e.g. `feedbackland`).
-4. **Disable Google Analytics** when prompted — it simplifies setup and
-   Feedbackland doesn't use it.
-5. Click **Create project**, then **Continue** when it finishes.
-
-### 3.2 — Register a web app and wire in its config
-
-1. On the project overview, click the **Web** icon (`</>`).
-2. Give it a nickname (e.g. `feedbackland-web`). **Do not** check
-   "Also set up Firebase Hosting."
-3. Click **Register app**. Firebase shows a snippet like:
-
-   ```js
-   const firebaseConfig = {
-     apiKey: "AIzaSy...",
-     authDomain: "your-project.firebaseapp.com",
-     projectId: "your-project",
-     storageBucket: "your-project.firebasestorage.app",
-     messagingSenderId: "123456789",
-     appId: "1:123456789:web:abc123",
-   };
-   ```
-
-4. Open `firebaseConfig.ts` at the **root of your local repo** and replace
-   the existing values with your own:
-
-   ```ts
-   export const firebaseConfig = {
-     apiKey: "YOUR_API_KEY",
-     authDomain: "YOUR_PROJECT.firebaseapp.com",
-     projectId: "YOUR_PROJECT",
-     storageBucket: "YOUR_PROJECT.firebasestorage.app",
-     messagingSenderId: "YOUR_SENDER_ID",
-     appId: "YOUR_APP_ID",
-   };
-   ```
-
-5. Save. **Keep the `export const firebaseConfig` line intact** — only the
-   values change.
-
-> **Is it safe to commit this file?** Yes. Firebase web API keys are
-> intentionally public — they're client-side identifiers, not secrets.
-> Firebase protects your project by restricting which domains may use them
-> (you'll lock that down in step 7). The **real secrets** (private key,
-> client email) go into your `.env` and are never committed.
-
-### 3.3 — Enable sign-in methods
-
-1. Sidebar → **Build** → **Authentication** → **Get started**.
-2. Open the **Sign-in method** tab.
-3. Enable each provider you want:
-   - **Email/Password** — click it, toggle **Enable**, **Save**.
-   - **Google** — click it, toggle **Enable**, pick a support email, **Save**.
-   - *(Optional)* **Microsoft** — supported by the app, but enabling it
-     in Firebase requires registering an OAuth application in **Microsoft
-     Entra** (Azure AD) and pasting its client ID + secret back here.
-     Skip unless you need Microsoft SSO; see Firebase's
-     [Microsoft provider docs](https://firebase.google.com/docs/auth/web/microsoft-oauth)
-     if you do.
-
-### 3.4 — Generate Admin SDK credentials
-
-1. Sidebar **gear icon** → **Project settings** → **Service accounts** tab.
-2. Click **Generate new private key**, confirm. A JSON file downloads.
-3. Open the downloaded JSON. Find `project_id`, `client_email`, and
-   `private_key`.
-
-**Paste into `.env`:**
-
-```env
-FIREBASE_PROJECT_ID=your-project
-FIREBASE_CLIENT_EMAIL=firebase-adminsdk-xxxxx@your-project.iam.gserviceaccount.com
-FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIEv...your full key here...\n-----END PRIVATE KEY-----\n"
-FIREBASE_DATABASE_URL=https://your-project.firebaseio.com
-```
-
-> [!IMPORTANT]
-> - **`FIREBASE_PRIVATE_KEY` must be wrapped in double quotes.** The
->   literal `\n` characters inside (two-character escapes, not actual
->   newlines) are handled by the app at runtime.
-> - **`FIREBASE_DATABASE_URL` is required by the config but unused in
->   self-hosted mode.** Substitute your Firebase project ID into the URL
->   shown above — any valid-looking value works because Feedbackland skips
->   the Realtime Database when `SELF_HOSTED=true`.
-
----
-
-## Step 4 — Get an OpenRouter API key
-
-1. Go to [openrouter.ai](https://openrouter.ai) and sign up.
-2. Open **Keys** in your dashboard → **Create key** → copy it.
-
-**Paste into `.env`:**
-
-```env
-OPENROUTER_API_KEY=sk-or-v1-...
-```
-
-> OpenRouter is pay-as-you-go with several free-tier models. Feedbackland's
-> defaults are cheap; expect single-digit cents for a typical small board.
-
----
-
-## Step 5 — Verify your `.env` is complete
-
-Before deploying, your `.env` should have **all 10 lines filled**:
-
-```env
-SELF_HOSTED=true                       # left as-is
-NEXT_PUBLIC_SELF_HOSTED=true           # left as-is
-DATABASE_URL=postgresql://...          # step 2.5
-NEXT_PUBLIC_SUPABASE_PROJECT_ID=...    # step 2.5
-NEXT_PUBLIC_SUPABASE_ANON_KEY=...      # step 2.5
-OPENROUTER_API_KEY=sk-or-v1-...        # step 4
-FIREBASE_PROJECT_ID=...                # step 3.4
-FIREBASE_CLIENT_EMAIL=...              # step 3.4
-FIREBASE_PRIVATE_KEY="-----BEGIN..."   # step 3.4 — quoted, with literal \n's
-FIREBASE_DATABASE_URL=https://...      # step 3.4
-```
-
-Any empty line means you missed a step — go back and finish it before
-proceeding.
-
----
-
-## Step 6 — Deploy to Vercel
-
-### 6.1 — Commit your Firebase config
-
-You edited `firebaseConfig.ts` in step 3.2. Vercel deploys from GitHub, so
-that change has to be pushed before deploying:
+Use Docker Engine with Compose or Docker Desktop running Linux containers. Build the image from the same checkout as the Compose file. The published image and managed-host release blueprint are scheduled for later phases.
 
 ```bash
-git add firebaseConfig.ts
-git commit -m "Configure Firebase web app"
-git push
+git clone --branch single-tenant-self-hosting https://github.com/feedbackland/feedbackland.git
+cd feedbackland
+docker build --tag feedbackland:dev .
+FEEDBACKLAND_IMAGE=feedbackland:dev docker compose -p feedbackland-demo up
 ```
 
-### 6.2 — Import the project
+After the candidate merges into `main`, omit `--branch single-tenant-self-hosting` when cloning. In PowerShell, after cloning, entering the checkout and building the image, start the board with these commands.
 
-1. Go to [vercel.com](https://vercel.com) and sign in with GitHub.
-2. **Add New** → **Project**.
-3. Find and **Import** your forked repository.
-4. Leave the Framework Preset on **Next.js**. No build settings need to
-   change.
+```powershell
+$env:FEEDBACKLAND_IMAGE = 'feedbackland:dev'
+docker compose -p feedbackland-demo up
+```
 
-### 6.3 — Paste your env vars in one shot
+Open `http://localhost:3000/setup`. Enter the one-time setup code from the private app log, the product name and the first administrator’s name, email and password. Run `docker compose -p feedbackland-demo down` to stop the board. The project keeps its data volume across restarts.
 
-Vercel auto-parses `.env`-formatted text pasted into its environment
-variable form.
+### Contributor verification
 
-1. Scroll to **Environment Variables**.
-2. Click inside the **Name** field of the first empty row.
-3. **Paste the entire contents of your `.env` file.** Vercel detects all
-   10 key-value pairs in one go — the long quoted `FIREBASE_PRIVATE_KEY`
-   stays as a single value with its `\n` escapes intact.
-4. Confirm all 10 variables are listed correctly.
-5. Click **Deploy**.
+Use an isolated checkout without hosted dotenv files or credentials. The
+committed Compose file mounts the Postgres 18 parent data directory correctly
+and owns its database volume. Use only a new disposable database at this stage.
 
-The build typically takes 2–4 minutes (the embeddable widget workspace
-builds first, then Next.js). You'll see a "Congratulations" screen with
-your deployment URL when it's done.
-
----
-
-## Step 7 — Authorize your domain in Firebase
-
-After Vercel deploys, your app lives at something like
-`your-app.vercel.app`. Firebase blocks sign-in attempts from any domain
-that isn't on its allowlist, so you need to add the Vercel domain now.
-
-1. Copy your Vercel deployment URL.
-2. Back in the [Firebase Console](https://console.firebase.google.com),
-   open your project.
-3. **Build** → **Authentication** → **Settings** tab → **Authorized
-   domains**.
-4. **Add domain**. Paste your URL **without** `https://` (e.g.
-   `your-app.vercel.app`). Click **Add**.
-
-If you add a custom domain to Vercel later, repeat this step for it too.
-
----
-
-## Step 8 — Create your first organization
-
-The onboarding lives at a fixed path; the root URL isn't mapped to
-anything in self-hosted mode.
-
-1. **Go to `<your-vercel-url>/get-started`** (e.g.
-   `https://your-app.vercel.app/get-started`).
-2. Enter your **product/organization name**. The form auto-fills a URL
-   slug from it — this becomes the path segment your board lives at
-   (e.g. `your-app.vercel.app/my-org`). Edit it if you prefer something
-   else; lowercase letters / digits / hyphens only.
-3. Click **Create platform**. The app creates an *unclaimed* organization
-   and redirects you to `<your-vercel-url>/<your-org>/claim`.
-4. On the claim screen, **sign up with the provider** you enabled in
-   step 3.3 (Google, Email/Password, or Microsoft). The account you sign
-   in with becomes the org's first admin.
-5. You'll see a short widget-integration step (optional — you can wire
-   up the embeddable widget later). Click **Proceed to your platform**.
-6. Land on your new feedback board, signed in as admin.
-
-🎉 That's it — your instance is live. Bookmark the board URL; from now
-on open it directly. `/get-started` is one-time only.
-
----
-
-## Optional — Use a custom domain
-
-1. In Vercel, open the project's **Domains** tab.
-2. Add your domain and follow Vercel's DNS instructions.
-3. Once it resolves, repeat **Step 7** to add the new domain to Firebase's
-   authorized list. Otherwise sign-in will fail on the new domain.
-
-## Optional — Local development
-
-If you want to run Feedbackland locally to test changes:
+From that checkout, with Node 24 and a Linux Docker engine:
 
 ```bash
-npm install
-npm run widget-dev
+export SOURCE_COMMIT="$(git rev-parse HEAD)"
+npm ci
+npm run build -w feedbackland-react
+npm run typecheck
+npm run build
+docker build --build-arg SOURCE_COMMIT="$SOURCE_COMMIT" --tag feedbackland:ci .
+npx playwright install --with-deps chromium firefox webkit
+npm run verify -- --phase 6 --image feedbackland:ci --artifacts artifacts/self-hosting
 ```
 
-Then open <http://localhost:3000>. `localhost` is automatically authorized
-by Firebase, so sign-in works immediately without any extra config.
+Phase 6 is the cumulative candidate check run by CI. It uses local fixtures for provider traffic. To verify independently approved live measurements against the built image, add both `--calibration-report /private/report.json` and `--calibration-approval /private/heading-approval.json` to the same phase-6 command. Use a clean checkout of the measured source. The source check permits later changes only to `README.md`, `SELFHOSTING.md` and Markdown files under `docs/`. Keep both records private. Hosted transition checks and P12 operator evidence require separate sign-off.
 
-> [!NOTE]
-> Use `npm run widget-dev` (not `npm run dev`) the first time. The repo
-> ships the embeddable React widget as a workspace at `feedbackland-react/`,
-> and Next.js imports its built output from `feedbackland-react/dist/`.
-> That `dist/` is gitignored, so on a fresh clone it doesn't exist yet —
-> `npm run dev` alone will fail with a `feedbackland-react` import error.
-> `npm run widget-dev` builds the widget in watch mode alongside the Next
-> dev server, so everything works from a clean checkout. After the first
-> build you can switch to plain `npm run dev` until you next change the
-> widget.
+Run the full browser matrix on Linux; CI uses Ubuntu 24.04. The Windows
+Playwright WebKit 1.64.1 port was observed to send cookies despite
+`credentials: "omit"`. This is reproduced by a plain Fetch test without
+Feedbackland. The server also discards ambient cookies on explicitly embedded
+requests, and the Linux cookie-isolation assertion remains mandatory.
 
-> Local dev shares the same Supabase / Firebase / OpenRouter setup as your
-> deployed instance — so changes you make through the local UI hit the
-> production database. If that's not what you want, create a second
-> Supabase project for development and swap the credentials.
+The verification runner uses only its own temporary Compose project, database,
+ports and volumes, and removes them afterward. It does not read your `.env`.
+It migrates fresh databases and checks the root board, public API/CORS,
+restart persistence, rollback/retry, simultaneous boots, schema/revisions,
+serialized admin query invariants, TLS and source/import boundaries. Its PG15/18,
+vector/halfvec, extension-schema and transaction-pooler fixtures are pinned.
+The injected-secret logging check includes removing the injection on restart.
+The cumulative phase-5 run also checks real setup, email flows in Chromium,
+Firefox and WebKit, cookie/bearer isolation, avatar preservation, immutable
+session scope, absolute admin age, final-write revalidation, invite consumption,
+CSRF, failed-password throttles and rollback compensation. HTTPS mock OIDC,
+COOP and Helmet fixtures exercise real popup callbacks and polling in all three
+engines; Mailpit checks actual reset delivery. Two replicas exercise discovery
+retry/cancellation, and PostgreSQL faults exercise interrupted recovery. Phase 5 also exercises attachment uploads, quotas across two replicas,
+image lifetimes and recovery into two fresh databases. Real Google/Microsoft and Safari
+device checks remain release work.
 
-## Staying up to date
+The separate development smoke check also owns its database and chooses free
+ports; it never stops an existing Postgres service:
 
-When Feedbackland ships new releases, pull them into your fork:
+```bash
+node --import tsx scripts/e2e/dev-smoke.ts
+```
 
-1. On your GitHub fork page, click **Sync fork** → **Update branch**.
-2. Vercel detects the new commit and rebuilds automatically.
-3. Check `db/migrations/` for any `.sql` file newer than your last update. Run
-   each one in order in the Supabase **SQL Editor**, the same way you ran
-   `db/schema.sql` during setup. Every migration is idempotent, so running one
-   twice is harmless.
+Boot runs in Next instrumentation in both modes. Do not run a separate migration
+command. For schema development, `npm run db:auth-ddl` needs its **own empty
+database**, and `npm run db:codegen` needs the migrated application database;
+both accept `DATABASE_URL` or the isolated checkout's `.env.local`. Their
+`-- --verify` mode compares output and fails on drift. Never run the auth-DDL
+command against the application database. The migration sequence supports upgrades from previous candidate databases.
 
-For breaking changes, check the
-[Releases](https://github.com/feedbackland/feedbackland/releases) page for
-migration notes.
+If you customize `POSTGRES_PASSWORD`, use URL-unreserved
+characters (`A-Z`, `a-z`, digits, `-._~`) or also set `DATABASE_URL` with the password
+percent-encoded. Keep the password in the URL and the database service consistent.
 
-### Insights on the Vercel Hobby plan
+## Images and storage
 
-Generating insights reads your whole board and calls the model several times,
-so it asks Vercel for up to 300 seconds. The Hobby plan caps functions at 60
-seconds, which is plenty for a few hundred posts but can time out on a large
-board. If **Generate** fails with a timeout, upgrade the project to Pro (or
-self-host the app somewhere without a function ceiling).
+Anyone who can post on a configured board can upload an image. Attach a file,
+paste an image, or drop it into the editor. The editor accepts source files up
+to 25 MB, resizes photos to a longest edge of 2,000 pixels, and shows an upload
+indicator until the attachment is ready. GIFs retain their animation. Browser
+re-encoding generally removes photo metadata. Direct uploads and untouched GIFs
+can retain EXIF, including location. Remove sensitive metadata before sharing.
+
+The server accepts static PNG, JPEG and WebP, and GIFs with at most 100 frames,
+60 seconds of declared animation and 40 million canvas pixels across frames.
+Every image must fit within 10,000 pixels per side and 40 million pixels. These
+are container checks. The server stores and serves the accepted bytes.
+
+| Environment variable | Bytes | What it limits |
+| --- | ---: | --- |
+| `MAX_IMAGE_BYTES` | 4,000,000 by default | Encoded file. Set between 1 and 4,000,000. |
+| `MAX_PENDING_IMAGE_BYTES` | 200,000,000 by default | Combined bytes in unattached uploads. Zero prevents new uploads. |
+| `MAX_IMAGE_STORAGE_BYTES` | Unlimited by default | Combined stored attachment bytes. Allow additional database space for other data, indexes and backups. |
+
+Apply the same limits to every replica. Admin → System shows current total and
+unattached bytes. Reclaiming requires a preview and confirmation in a fresh
+first-party administrator session. Unsubmitted drafts can lose reclaimed
+attachments. Hourly cleanup removes unattached uploads older than 24 hours.
+Removing an image during an edit can delete it immediately if the pending limit
+is full. Deleting a post or comment removes attachments that lose their last
+reference. Shared images and the current logo survive. An already cached public
+image can remain visible for up to one day.
+
+## Backups and private restore
+
+The database contains accounts, posts, comments, logo and attachment bytes.
+Keep the archive private. Store a separate protected copy of your configuration,
+including any injected `BETTER_AUTH_SECRET`, provider credentials and mail
+settings. Keep both copies outside the database volume.
+
+Use the backup helper from this checkout in a POSIX shell. Give it the exact title shown on the board and an existing private destination on the host. It makes a new directory per run, checks the source board, reads back the full custom-format archive and records its SHA-256. A failed run leaves earlier backups available.
+
+For the bundled database, use the same Compose project, directory and Compose files that started the board. The helper reads the running app's database coordinates and selects that project's database service. Substitute your own project and title below.
+
+```sh
+project=feedbackland-p04-demo
+archive=$(sh scripts/backup-board.sh compose "$project" 'My feedback board' "$HOME/private-backups") || exit 1
+cat "$archive/source.json"
+```
+
+For an external database or a custom connection, configure a private libpq service in `pg_service.conf` with the host, port, database, role and TLS settings from the app's effective `DATABASE_URL`. Supply the password through a protected passfile. Use compatible PostgreSQL client tools on the host. Verify the endpoint and database independently against the running deployment, especially when cloned boards share a title.
+
+```sh
+archive=$(sh scripts/backup-board.sh service feedbackland-source 'My feedback board' "$HOME/private-backups") || exit 1
+cat "$archive/source.json"
+```
+
+Check the database, board title, setup timestamp and vector schema in that inventory before accepting the archive. The backup contains PostgreSQL's consistent snapshot at dump time. For a **planned cutover**, put the source in maintenance, drain requests and stop every writer, including app replicas, background jobs and other database clients. Take the final dump through the verified libpq service while the apps are stopped. Keep writers stopped until the destination is verified and traffic has switched. Record source table counts, image IDs and SHA-256 hashes, image references and the logo during that same quiet interval. Keep the source database for rollback.
+
+For **incident recovery**, record which archive and recovery time you selected. Changes after that snapshot require separate recovery. Use a fresh target and the inventory from that recovery point. Verify the archive checksum after copying it and before restoring.
+
+```sh
+(cd "$archive" && sha256sum -c sha256.txt) || exit 1
+```
+
+On macOS use `shasum -a 256 -c sha256.txt`. Restore into a new private database on the intended cluster, using compatible PostgreSQL and pgvector versions and a restore client at least as new as the dump client. For the bundled service on the selected project, this example assumes the source vector schema is `public` and the target database name is unused.
+
+```sh
+(
+  set -eu
+  docker compose -p "$project" exec -T db createdb -U postgres feedbackland_restore
+  docker compose -p "$project" exec -T db pg_restore -U postgres -d feedbackland_restore --no-owner --no-privileges --no-comments --single-transaction --exit-on-error < "$archive/feedbackland.dump"
+)
+```
+
+If the source used a custom application schema, take its name from `source.json` (`applicationSchema`). Configure the restored application's role or database to use that schema first on its search path before starting the app. In service mode, configure the backup service with the same application search path.
+
+For an external target, create a new empty database and a separate protected libpq service pointing to it. Verify its endpoint and database, then run `pg_restore --dbname='service=feedbackland-restore' --no-owner --no-privileges --no-comments --single-transaction --exit-on-error < "$archive/feedbackland.dump"`.
+
+If the target already provides pgvector in a different schema, have the extension owner move it to the recorded source schema before running the restore. If you created that schema on the target, use the archive inventory with `pg_restore --use-list` and omit only that schema's already-created entry. Stop if relocation is unavailable. Compare counts, hashes, references and the logo before starting the app or housekeeping. Set the restored app's `DATABASE_URL` to the new database, restore the original secrets and start it privately. Verify an existing account can sign in and that its attachments render before switching traffic.
 
 ---
+
+## AI configuration in this development milestone
+
+Open **Admin → Settings → AI** after creating the board. **Connect OpenRouter** redirects on localhost and publicly indexed HTTPS boards. On a private board it opens OpenRouter separately and asks you to paste its one-time code. **Connect without listing** also uses this flow. You can paste a regular OpenRouter key directly. The board checks the key and model before enabling AI. **Confirm it’s yours** opens the key in your OpenRouter account, where you can set a dollar spend limit.
+
+**Skip for now** leaves the board available. **Not now** hides an Activity reminder for your account for 14 days. **Keep AI off** applies to every administrator while retaining the key. **Undo** can restore your previous key for five minutes if no newer settings change superseded yours. **Remove key** clears the stored copy. Revoke the original in OpenRouter to stop other uses.
+
+If the account needs credit, you can add credit and close the tab. Visible settings pages check every 15 seconds. A single maintenance worker checks approximately every five minutes for up to seven days within the ordinary request allowance. After expiry, use **Test again**. Availability and budget changes appear in open board and admin tabs. The usage table reports missing prices separately. Estimates stay unavailable where tokenization, image billing, routing or observed usage cannot support a dollar amount.
+
+Set `OPENROUTER_API_KEY` to screen new and edited feedback and comments, generate post titles and categories, and enable **Improve my draft**. Draft improvements send text only and preserve attached images. Without a key, posting and editing work, posts use the first sentence as their title, and the draft button is hidden.
+
+The board and admin Activity feed support exact text search without an AI key. With a verified embedding model, a new search can also find related items. Later pages use the same database snapshot across replicas until the search ticket expires, ten minutes after issuance. A search holds at most 1,000 results, including exact matches on items still waiting for an embedding. If the ticket expires or the index generation changes, **Start a new search** keeps the query. Provider outages or an exhausted budget leave existing pages usable.
+
+The only user content sent to OpenRouter during a search is the query. When the embedding finds borderline matches, the default relevance check can use one additional chat request to generate related terms. Feedbackland compares those terms with post and comment text locally. Reopening the same search or loading later pages reuses its results. Administrators can disable the check under **Admin → Settings → AI → Advanced settings and privacy**. Background indexing is a separate operation that sends indexable text to the embedding model.
+
+Upgrading from the earlier search preview moves its saved preference into the new query-only setting and removes the old permission to send excerpts. Older replicas reading the migrated database cannot enable that permission again.
+
+**Admin → System → Search index** shows the physical width, provider verification and indexing progress. Updating the model, even at the same width, requires an explicit rebuild. Review the affected rows and estimated batches before confirming. Rebuilds clear existing vectors, can briefly block writes and retire semantic search snapshots. When `AI_EMBEDDING_DIMENSIONS` is set it fixes the rebuild width. A single renewable maintenance worker indexes pending items under the shared daily allowance. Each successful provider batch saves its progress. Failed provider calls back off, and editing an item makes a previously skipped revision eligible again. A confirmed rebuild also repairs missing or mismatched cosine indexes on both posts and comments.
+
+For new posts, the board asks for a title and category within the discretionary budget. Moderation evaluates the feedback and any eligible attachments and separately approves the proposed heading. If the heading is unavailable or unapproved, the board uses the first sentence of the feedback. A status change and its system-generated history entry are saved together.
+
+A moderation refusal leaves the submission in the editor. A provider outage allows publication and records the reason. **Activity → Unscreened** lists the current revisions that lack full screening, including attachments that received text-only screening. **System → Moderation coverage** shows the current count and the number of distinct surviving items published without full screening in the last 24 hours. At the board’s full daily allowance, anonymous submissions receive HTTP 429 with `code: "DAILY_LIMIT"` and an ISO `resetsAt` at the next UTC midnight. The board displays that instant in the viewer’s timezone. Cross-origin clients can read the `Retry-After` header. Signed-in submissions can still be published with a coverage event. A busy screening worker asks the author to retry in five seconds.
+
+| Environment setting | Default | Effect |
+| --- | --- | --- |
+| `OPENROUTER_API_KEY` | Unset | Credential for requests to OpenRouter. Keep it in your server environment. |
+| `OPENROUTER_MODEL` | `google/gemini-4-hydrogen` | Chat model ID. |
+| `AI_SEARCH_MAX_DISTANCE` | `0.55` | Inclusive maximum cosine distance for semantic candidates, from 0 to 2. Smaller values narrow the results. |
+| `OPENROUTER_EMBEDDING_MODEL` | `openai/text-embedding-3-small` | The small and large OpenAI text-embedding-3 models have tokenizer profiles. `none` disables embedding calls. |
+| `OPENROUTER_PRIVACY` | `deny` | `deny` requests providers that decline data collection. `zdr` also requires zero data retention. `allow` permits collection. |
+| `AI_TIMEOUT_MS` | `15000` | Request timeout in milliseconds, from 1,000 through 120,000. |
+| `AI_DAILY_CALL_LIMIT` | `5000` | Ordinary model requests per UTC day, from 10 through 1,000,000. Moderation can use the full limit. Other calls share the first 80%. |
+| `AI_EMBEDDING_DIMENSIONS` | `768` | Physical vector width selected at database creation. |
+
+Use identical AI settings on every replica. To change environment overrides, stop all replicas, allow the previous configuration leases to expire (20 seconds), then restart with the new values. A replica that detects a configuration mismatch suspends AI requests. Environment settings override their stored fields. An explicit administrative off setting takes precedence over an environment key.
+
+Embedding inputs preserve a Unicode prefix of up to 8,000 tokens, including continuous multilingual prose. Wide indexes use smaller request batches to stay within the provider response limit. An unset width uses the physical index width after a rebuild. Invalid OpenRouter settings suspend AI and produce a startup diagnostic while the board remains available.
+
+Each attempted model request, including an allowed retry, consumes an allowance. An explicit administrator **Test again** may use up to 40 additional requests per UTC day across the instance. Usage records distinguish a reported zero price from a missing price. OpenRouter key spend limits control the monetary amount.
+
+---
+
+On upgrade, Feedbackland recognizes an old status comment when its exact stored markup and the post's current status come from the same original database transaction. An ordinary comment can contain identical markup. Rows whose history is ambiguous after later writes or a restore stay visible as discussion. Newly generated status changes carry an explicit event flag. Editing one into a discussion makes it visible in Activity.
+
+## Background insight reports
+
+Open **Admin → Insights** and choose **Generate insights**. You can leave the page and return, including through another replica. The board runs one analysis at a time and keeps the last successful report visible until its replacement is ready.
+
+A run reads up to 2,000 of the newest open posts. It freezes up to 700 characters of plain text per post and up to 2 MiB for the snapshot. The report shows how many posts it read and omitted. OpenRouter receives the bounded post text, titles and categories. Feedback votes and comments contribute to the rankings locally.
+
+Each batch holds up to 200 posts and 64,000 bytes of model input. A run with multiple batches needs one additional request to merge themes. Before the first call, the board reserves the entire plan within 80% of the shared daily AI allowance. An allowance too small for the plan is shown before any paid request. Usage counts the requests actually sent. Unused reservations expire at UTC midnight.
+
+The report shows identified supporters and anonymous post counts separately. For ranking, each anonymous post contributes one demand signal. Participation scores use up to the newest 1,024 votes and 1,024 discussion comments per post. The score details identify limited samples, and reach is displayed as a lower bound when votes were sampled. A run combines matching titles across all batches and sends up to 200 candidate themes to the final merge. Up to 60 themes appear in the report. Opening a theme loads its underlying posts in pages.
+
+If a provider request fails, the run ends. If the worker stops, the board marks the run failed after five minutes without a heartbeat. The previous report stays available, and an administrator can start a fresh run. Each fresh run needs its own reservation. If the full plan exceeds the daily share even on an unused day, increase `AI_DAILY_CALL_LIMIT` before restarting the analysis.
+
+#### Revert background insights to P09
+
+Stop every application replica and leave PostgreSQL running. From the P10 checkout, run the following once against the board database before starting P09. For an external database use the same file with `psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f scripts/ops/prepare-p09-insights-rollback.sql`.
+
+```sh
+docker compose stop app
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d feedbackland < scripts/ops/prepare-p09-insights-rollback.sql
+```
+
+The transaction fails interrupted work, clears temporary input and plans, and moves failed-run metadata to `insight_rollback_history`. P09 then reads the last successful summary, or shows its first-run state if there has been no success. Successful reports and daily usage remain available. The transaction can be run again after an interruption. Start the P09 application only after it commits.
+
+---
+
+## Authentication in this development milestone
+
+A successful setup clears its code permanently. Changing or removing `SETUP_CODE`
+after claim never reopens setup. Before claim, rotate it with another random
+32-byte code and restart. Setup admits five attempts per client IP per 15 minutes
+and refuses attempts if its limiter is unavailable. Keep startup logs private.
+
+Set `APP_URL` to the board's exact public HTTPS origin for Secure cookies and
+stable origin checks. Without it, the origin is inferred from forwarded request
+headers and the cookie remains non-Secure; trusted ingress must overwrite those
+headers. First-party sessions use HttpOnly, SameSite=Lax cookies. Drawer sessions
+use a signed bearer in local storage, with memory fallback when storage is denied.
+Explicitly embedded auth/tRPC requests ignore ambient cookies on the server too.
+Signing out of the drawer leaves the first-party sign-in intact.
+
+Administrative rights require a matching, unexpired first-party admin session
+created within the last seven days; rolling expiry does not extend that age.
+Sign out and sign in again on the standalone board when this window expires.
+The same admin account in a drawer can manage only its own content.
+
+Password sign-in allows ten failed attempts per normalized email per 15 minutes,
+regardless of IP. An in-flight attempt reserves one of those ten slots before
+password verification; successful and non-authentication-error attempts refund
+their slots. Interrupted attempts conservatively occupy a slot until that window
+expires. A targeted account lockout for that interval is possible.
+Per-IP limits are best effort without a trusted ingress. Set `CLIENT_IP_HEADER`
+for that ingress and `TRUSTED_PROXIES` to its IPs/CIDRs when it supplies a
+multi-hop forwarded chain; both limiters use the same resolver.
+
+Provider avatars remain remote URLs, so browsers contact that provider and a
+backup does not contain the image bytes. Email accounts cannot set arbitrary
+avatar URLs. Provider sign-in refreshes name/avatar; name-only edits preserve
+the provider avatar. Provider access, refresh and ID tokens are not persisted.
+
+### Social sign-in
+
+Set a fixed HTTPS `APP_URL`, then configure a provider's credentials from
+`.env.example`. Register the exact callback shown in **Admin > System**:
+`APP_URL/api/auth/callback/google`, `/microsoft` or `/oidc`. A provider button
+appears only when configured and available. OIDC requires an HTTPS issuer and
+HTTPS endpoints in its discovery document. Generic OIDC discovery validates
+issuer/JWKS metadata within ten seconds; failed discovery retries automatically
+after a minute. **Retry discovery** on System advances a shared epoch so other
+replicas converge within five seconds plus the bounded construction time. A
+failed retry preserves the last working provider. Board pages, settings, Google,
+Microsoft and password sign-in stay available during discovery.
+The token endpoint uses `client_secret_basic` when discovery omits the method
+or offers both Basic and POST. For a client registered for a particular method,
+set `OIDC_TOKEN_ENDPOINT_AUTH_METHOD` to `client_secret_basic` or
+`client_secret_post`. The issuer must advertise support for the selected method.
+
+Each sign-in opens a confirmation page outside the widget. Allow that popup,
+confirm the board and choose your account. Keep the widget open until it reports
+success; polling also works when the provider severs the opener. Sign-out stays
+on the board and does not sign you out of your identity provider. Account linking
+is disabled: use the original method when an email is already registered.
+
+### Password reset
+
+For email delivery, set `APP_URL`, `SMTP_URL` (`smtp://` or `smtps://`) and
+`SMTP_FROM`, then restart every replica. The System page reports whether mail is
+enabled. Without mail, the reset dialog asks the user to contact an administrator.
+An administrator can generate a one-time reset link for an existing non-admin
+password account under **Admin > Admins**. This also works with an inferred app
+origin. Give the link privately to that account owner. Administrators and
+social-only accounts cannot receive an administrator-generated reset link.
+At redemption, the issuer must still be an administrator and the recipient must
+still be a non-admin password account. A successful reset revokes every session
+and all outstanding reset links for the account. Changing the password while
+signed in also invalidates outstanding reset links.
+
+When upgrading an existing installation to this version, stop the previous
+replicas before serving authentication traffic on the new version. The migration
+expires previously issued reset links because those records did not identify
+their issuer. Request new links after the upgrade.
+
+### Recover administrator access
+
+Temporarily configure `RECOVERY_CODE` as 32 random bytes in hex or canonical
+padded base64, then restart all replicas. Keep it private. Visit `/recover`, enter
+the code, an existing administrator's password-account email and a new password,
+then review and confirm the displayed email. Recovery allows five attempts per
+client IP per fifteen minutes and refuses attempts when its limiter is unavailable.
+
+If no administrators remain, recovery can promote an existing password account.
+It cannot create an account or convert a social-only identity. If necessary,
+register a password account first. Recovery revokes the target account's sessions.
+An interrupted attempt may already have changed the password; no administrator
+access is reported until the final transaction commits. A live claim reserves
+that account for fifteen minutes. Retry with the same code after the claim
+expires. If its reset committed and the credential still matches, use the
+password from that attempt. If another password change intervened, the retry
+sets the newly submitted password before granting administrator access.
+Successful recovery revokes outstanding reset links as well as sessions.
+
+**After success, remove `RECOVERY_CODE` from every replica and restart them.**
+The recovery route then returns HTTP 404. To perform a new recovery after an
+already recovered account was subsequently demoted or changed its password,
+rotate to a new random code.
+Do not reuse setup codes, put recovery codes in URLs or retain reset links in logs.
 
 ## Troubleshooting
 
-### Build fails on Vercel
+**The deploy failed, or the page won't load.**
+Read the app and database logs for your Compose project with `docker compose -p feedbackland-demo logs`. Keep setup codes private.
 
-- **`Missing environment variable: ...`** — Project dashboard →
-  **Settings** → **Environment Variables**. All 10 must be present. The
-  most-missed ones are `SELF_HOSTED` and `NEXT_PUBLIC_SELF_HOSTED`.
-- **`Firebase: Error (auth/invalid-credential)` during build** —
-  `FIREBASE_PRIVATE_KEY` is malformed. It must include the full value from
-  `-----BEGIN PRIVATE KEY-----` to `-----END PRIVATE KEY-----` and remain
-  wrapped in double quotes. Don't strip or alter the `\n` sequences.
+**I've lost my setup code.**
+If you haven't finished setup yet, change the `SETUP_CODE` setting in your
+hosting dashboard to a new random 32-byte hex/base64 code and restart. If you _have_ finished setup,
+you don't need it again — sign in with the email and password you chose.
 
-### SQL schema fails in Supabase
+**Port 3000 is already in use** _(Docker)_.
+Something else on your machine is using it. Change the first number in
+`compose.yml`, for example `"3001:3000"`, then open
+[http://localhost:3001](http://localhost:3001) instead.
 
-- **`type "extensions.halfvec" does not exist`** — The `vector` extension
-  isn't enabled. Repeat step 2.2 exactly, then **reset the database**
-  (see next bullet) and re-run the SQL.
-- **`type "..." already exists` / `relation "..." already exists`** on a
-  re-run — The schema's `CREATE TYPE` / `CREATE INDEX` / `CREATE POLICY`
-  statements aren't idempotent. If your first run failed partway through,
-  you can't just run it again. Easiest reset: in the Supabase SQL Editor,
-  run this once, then paste in the schema again:
-  ```sql
-  DROP SCHEMA IF EXISTS public CASCADE;
-  CREATE SCHEMA public;
-  DELETE FROM storage.buckets WHERE id = 'images';
-  DROP POLICY IF EXISTS "Allow anon uploads"  ON storage.objects;
-  DROP POLICY IF EXISTS "Allow anon updates"  ON storage.objects;
-  DROP POLICY IF EXISTS "Allow anon deletes"  ON storage.objects;
-  ```
-  Alternatively, delete the Supabase project from its dashboard and
-  start a new one (free-tier projects are fast to recreate).
-- **Permission errors** — Always run the SQL from Supabase's built-in
-  **SQL Editor**, not from an external client. The web editor runs as
-  superuser; external clients usually don't.
+**The widget won't open on my website.**
+Browsers refuse to embed an insecure page inside a secure one, so a board on
+`http://localhost` can't be embedded on an `https://` site. Serve the board from its own HTTPS origin before embedding it on an HTTPS site.
 
-### Sign-in doesn't work in production
+**I want to use my own database.**
+Remove the `db` service from `compose.yml` and point `DATABASE_URL` at your
+own Postgres. Two things it needs:
 
-- **`auth/unauthorized-domain` error** — You skipped or forgot step 7.
-  Add your exact Vercel domain (no `https://` prefix) under Firebase
-  → Authentication → Settings → Authorized domains.
-- **Google popup closes without signing in** — Same fix: missing
-  authorized domain.
-- **Sign-in tries to authenticate against the wrong Firebase project**
-  (e.g. you see Feedbackland's demo account picker, or `auth/api-key-not-valid`)
-  — You forgot to commit your edited `firebaseConfig.ts` (step 6.1).
-  Vercel built the app with the repo's default config. Push the file:
-  ```bash
-  git add firebaseConfig.ts
-  git commit -m "Configure Firebase web app"
-  git push
-  ```
-  Vercel will redeploy automatically.
+- **The `pgvector` extension.** Available on RDS, Cloud SQL, Neon, Supabase and
+  most managed Postgres. Without it the first startup stops and tells you so.
+- **`?sslmode=require` on the end of the URL** if your provider requires an
+  encrypted connection — most managed ones do.
 
-### "Supabase project is paused"
+---
 
-Free-tier projects pause after 7 days with no requests, and the app will
-fail to reach the database while a project is paused. Open the Supabase
-dashboard, click your project, and use the **Restore project** button.
-After a minute it'll accept requests again.
+## Next steps
 
-### Image uploads fail
+Everything here is optional — your board already works without any of it —
+and each is covered in the sections that follow this guide as they land.
+The [AI configuration](#ai-configuration-in-this-development-milestone) section lists the available server settings.
 
-Re-run the SQL from step 2.3 — the storage bucket and its policies are
-created at the bottom of that script. If you ran a partial schema or
-copied only the table definitions, the bucket may be missing.
-
-### Visiting the root URL shows a 404
-
-This is expected on a fresh self-hosted deploy. The root path is not
-mapped to anything in the app — the homepage lives at
-`/<your-org-subdomain>` (created in step 8), and the onboarding page
-lives at `/get-started`. After you create your first organization, you'll
-access the board at `<your-vercel-url>/<your-org-subdomain>`.
-
-### Local `npm run dev` fails with `Cannot find module 'feedbackland-react/dist/...'`
-
-On a first run, use `npm run widget-dev` instead — it builds the
-embeddable widget workspace (whose `dist/` is gitignored) alongside the
-Next dev server. See the **Optional — Local development** section above.
-
-### Postgres connection fails with an SSL or TLS error
-
-Some networks reject unencrypted Postgres connections. If you see
-`The server does not support SSL` or similar at deploy time, append
-`?sslmode=require` to the end of your `DATABASE_URL` and redeploy:
-
-```
-postgresql://postgres.ref:pwd@aws-0-region.pooler.supabase.com:6543/postgres?sslmode=require
-```
-
-This is rarely needed — Supabase's Transaction Pooler accepts the
-default unsecured handshake from most providers including Vercel — but
-it's the first thing to try if you hit a TLS-related connection error.
-
-### Anything else
-
-Open a [Discussion](https://github.com/feedbackland/feedbackland/discussions)
-or [Issue](https://github.com/feedbackland/feedbackland/issues) — happy to
-help.
+- **Add the widget** — drop a feedback button into your own app.
+- **Use your own domain** — `feedback.yourcompany.com`, with HTTPS.
+- **Sign in with Google**, alongside email and password.
+- **Password resets by email** — optional; without it you can still generate
+  reset links from the admin area.
+- **Upgrading** — the database updates itself; you just take the new version.
+- **Settings reference** — everything configurable. All optional except the
+  database.

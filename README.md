@@ -2,7 +2,7 @@
 
 # Feedbackland
 
-**Open-source user feedback: an embeddable widget, a feedback board, and AI-powered insights.**
+**Self-hosted user feedback: an embeddable widget, a feedback board, and AI-powered insights.**
 
 <p>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
@@ -10,9 +10,8 @@
 </p>
 
 <p>
-  <a href="https://demo.feedbackland.com">Live demo</a> ·
-  <a href="https://feedbackland.com">feedbackland.com</a> ·
-  <a href="SELFHOSTING.md">Self-host</a>
+  <a href="SELFHOSTING.md">Get started</a> ·
+  <a href="feedbackland-react/README.md">Widget docs</a>
 </p>
 
 </div>
@@ -22,21 +21,47 @@
   <img src="screenshots/homepage_light_mode.png" alt="A Feedbackland feedback board, where users post, upvote, and comment">
 </picture>
 
-## The widget
+## Run it yourself
 
-One component, one prop, added to your app in 30 seconds:
+Build the P12 candidate from its checkout with Docker and Compose. Start with a new database and an unused project name.
 
 ```bash
-npm install feedbackland-react
+git clone --branch single-tenant-self-hosting https://github.com/feedbackland/feedbackland.git
+cd feedbackland
+docker build --tag feedbackland:dev .
+FEEDBACKLAND_IMAGE=feedbackland:dev docker compose -p feedbackland-demo up
+```
+
+After the candidate merges into `main`, omit `--branch single-tenant-self-hosting` when cloning. Open `http://localhost:3000`. For PowerShell and the full candidate check, see [Run it with Docker](SELFHOSTING.md#run-it-with-docker).
+
+Setup asks for its one-time code, your product's name, your name, your email
+and a password. The generated code is in the private startup log.
+
+[Full instructions →](SELFHOSTING.md)
+
+## The widget
+
+Install the published v2 widget and give it your board’s HTTPS origin.
+
+```bash
+npm install feedbackland-react@2.12.1
 ```
 
 ```tsx
 import { FeedbackButton } from "feedbackland-react";
 
-<FeedbackButton platformId="your-platform-id" />
+export function BoardDrawer() {
+  return <FeedbackButton platformId="" url="https://feedback.yourcompany.com" />;
+}
+
+export function BoardPopover() {
+  return <FeedbackButton platformId="" url="https://feedback.yourcompany.com" widget="popover" />;
+}
 ```
 
-That's the whole integration. It opens your full board in a slide-in drawer, or a lightweight popover form. Style the button or bring your own. [Widget docs →](feedbackland-react/README.md)
+That's the whole integration. It opens your full board in a slide-in drawer, or
+a lightweight popover form. Style the button or bring your own.
+[Widget docs →](feedbackland-react/README.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/widget_opened_dark_mode.png">
@@ -45,18 +70,20 @@ That's the whole integration. It opens your full board in a slide-in drawer, or 
 
 ## AI insights
 
-One click turns your whole board into a short, ranked list of underlying needs — scored by reach, momentum, severity, and effort. Or just ask: a built-in chat answers questions about your feedback.
+Connect OpenRouter in Admin to generate insight reports and ask questions about board feedback. Board and Activity search support exact text without a key. With semantic search enabled, OpenRouter receives the search query and Feedbackland checks candidate text locally. [AI configuration](SELFHOSTING.md#ai-configuration-in-this-development-milestone)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/insights_dark_mode.png">
   <img src="screenshots/insights_light_mode.png" alt="Ranked insights generated from feedback posts">
 </picture>
 
-## Free & open source
+## Open source, and yours
 
 - **MIT-licensed** — free for any and all purposes.
-- **Hosted free** at [feedbackland.com](https://feedbackland.com).
-- **Or self-host** on free tiers in ~15 minutes → [SELFHOSTING.md](SELFHOSTING.md)
+- **No hosted account required, no telemetry or phone-home.** There is no Feedbackland
+  service; there is only your instance.
+- **One `pg_dump` takes everything** — posts, comments, accounts and images —
+  so moving or leaving is a restore away.
 
 ## License
 

@@ -1,58 +1,42 @@
-"server-only";
-
-import { db } from "@/db/db";
-import {
-  clean,
-  generateSQLEmbedding,
-  getImageUrls,
-  getPlainText,
-  isInappropriateCheck,
-} from "@/lib/utils-server";
-
+import "server-only";
+import { textContent } from "@/lib/utils-server";
+import { prepareContent, commitContent } from "./content-write";
 export async function createCommentQuery({
-  orgId,
   content,
   authorId,
+  sessionId,
   postId,
   parentCommentId,
+  signal,
 }: {
-  orgId: string;
   content: string;
   authorId: string;
+  sessionId: string | null | undefined;
   postId: string;
   parentCommentId: string | null;
+  signal?: AbortSignal;
 }) {
-  try {
-    const imageUrls = getImageUrls(content);
-    const plainText = getPlainText(content);
-
-    const [isInappropriate, embedding] = await Promise.all([
-      isInappropriateCheck({
-        orgId,
-        plainText,
-        imageUrls,
-      }),
-      generateSQLEmbedding(plainText),
-    ]);
-
-    if (isInappropriate) {
-      throw new Error("inappropriate-content");
-    }
-
-    const comment = await db
+  const text = textContent(content);
+  const input = await prepareContent({
+    actor: { userId: authorId, sessionId },
+    target: { kind: "reply", postId, parentCommentId },
+    text: text.plainText,
+    imageIds: text.imageIds,
+    signal,
+  });
+  return commitContent(input, "comment", (trx) =>
+    trx
       .insertInto("comment")
       .values({
-        content: clean(content),
+        content: text.content,
+        plainText: text.plainText,
         authorId,
         postId,
         parentCommentId,
-        embedding,
+        revision: "1",
+        moderationState: input.coverage.state,
       })
       .returningAll()
-      .executeTakeFirstOrThrow();
-
-    return comment;
-  } catch (error) {
-    throw error;
-  }
+      .executeTakeFirstOrThrow(),
+  );
 }

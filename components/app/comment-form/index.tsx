@@ -1,8 +1,11 @@
 "use client";
+import { contentMessage } from "@/lib/content-message";
 
+import { encode } from "he";
 import { Button } from "@/components/ui/button";
 import { Tiptap } from "@/components/ui/tiptap";
-import { cn, processImagesInHTML } from "@/lib/utils";
+import { hasPendingUpload } from "@/components/ui/minimal-tiptap/upload";
+import { cn } from "@/lib/utils";
 import { SendIcon, XIcon } from "lucide-react";
 import { useTRPC } from "@/providers/trpc-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -32,7 +35,7 @@ export function CommentForm({
 }: {
   postId: string;
   parentCommentId: string | null;
-  replyToAuthorId?: string;
+  replyToAuthorId?: string | null;
   replyToAuthorName?: string | null;
   scrollIntoView?: boolean;
   showCloseButton?: boolean;
@@ -43,7 +46,7 @@ export function CommentForm({
 }) {
   const queryClient = useQueryClient();
   const trpc = useTRPC();
-  const { session } = useAuth();
+  const { session, isLoaded } = useAuth();
   const elementRef = useRef<HTMLDivElement>(null);
   const hasScrolledRef = useRef(false); // Ref to track if we've already scrolled once
 
@@ -68,7 +71,7 @@ export function CommentForm({
   }, [scrollIntoView]);
 
   const initialContent = !!(replyToAuthorId && replyToAuthorName)
-    ? `<span class="mention" data-type="mention" data-id="${replyToAuthorId}" data-label="${replyToAuthorName}">@${replyToAuthorName}</span>&nbsp;`
+    ? `<span class="mention" data-type="mention" data-id="${encode(replyToAuthorId)}" data-label="${encode(replyToAuthorName)}">@${encode(replyToAuthorName)}</span>&nbsp;`
     : "";
 
   const [value, setValue] = useState(initialContent);
@@ -97,14 +100,17 @@ export function CommentForm({
 
         setValue("");
         onSuccess?.();
+        onClose?.();
       },
-      onError: () => {
-        setErrormessage("Something went wrong. Please try again.");
+      onError: (error) => {
+        setErrormessage(
+          contentMessage(error, "Could not save the changes. Try again."),
+        );
       },
     }),
   );
 
-  const onSubmit = async (session: Session) => {
+  const onSubmit = (session: Session) => {
     if (!value || value.trim().length === 0) {
       setErrormessage("Please enter a comment");
       return;
@@ -115,29 +121,31 @@ export function CommentForm({
       return;
     }
 
-    const content = await processImagesInHTML(value);
+    if (saveComment.isPending || hasPendingUpload(value)) return;
+    const content = value;
 
-    await saveComment.mutateAsync({
+    saveComment.mutate({
       postId,
       parentCommentId,
       content,
     });
-
-    onClose?.();
   };
 
-  useKey("Escape", () => {
-    handleOnClose();
-  });
-
   // Check if text exists beyond the initial mention (if any)
-  const hasText = value?.replace(initialContent, "").trim().length > 0;
+  const hasText =
+    !hasPendingUpload(value) &&
+    value?.replace(initialContent, "").trim().length > 0;
 
   const handleOnClose = () => {
     // Reset to initial state, not just empty
     setValue(initialContent);
     onClose?.();
   };
+
+  useKey("Escape", handleOnClose);
+
+  if (!isLoaded)
+    return <p className="text-muted-foreground text-sm">Loading sign-in…</p>;
 
   return (
     <>
@@ -151,7 +159,11 @@ export function CommentForm({
         }}
       />
       <div ref={elementRef} className={cn("flex flex-col gap-2", className)}>
-        <div className="relative flex items-start gap-2">
+        <div
+          inert={saveComment.isPending}
+          aria-busy={saveComment.isPending}
+          className="relative flex items-start gap-2"
+        >
           {showCloseButton && (
             <Button
               type="submit"
@@ -166,6 +178,7 @@ export function CommentForm({
           )}
 
           <Tiptap
+            disabled={saveComment.isPending}
             placeholder={`Add a comment...`}
             value={value}
             onChange={onChange}

@@ -1,18 +1,7 @@
-import { userProcedure } from "@/lib/trpc";
-import { getUserSessionQuery } from "@/queries/get-user-session";
+import "server-only";
+import { publicProcedure } from "@/lib/trpc";
 import z from "zod/v4";
 
-export const getUserSession = userProcedure
+export const getUserSession = publicProcedure
   .input(z.object({}))
-  .query(async ({ ctx: { orgId, userId } }) => {
-    try {
-      const session = await getUserSessionQuery({
-        orgId,
-        userId,
-      });
-
-      return session;
-    } catch (error) {
-      throw error;
-    }
-  });
+  .query(({ ctx }) => ctx.session ?? null);

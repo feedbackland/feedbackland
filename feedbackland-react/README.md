@@ -2,7 +2,7 @@
 
 # feedbackland-react
 
-**A feedback button for your React app. One component, one prop, done.**
+**A feedback button for your React app. Drawer and popover widgets for your feedback board.**
 
 It connects to your [Feedbackland](https://github.com/feedbackland/feedbackland) board — free and open source (MIT).
 
@@ -23,27 +23,28 @@ It connects to your [Feedbackland](https://github.com/feedbackland/feedbackland)
 ## Install
 
 ```bash
-npm install feedbackland-react
+npm install feedbackland-react@2.12.1
 ```
 
-## Use
+## Use with a self-hosted board
+
+Use the board origin as `url` and pass an empty `platformId` with the published v2 widget.
 
 ```tsx
 import { FeedbackButton } from "feedbackland-react";
 
-<FeedbackButton platformId="your-platform-id" />
+export function BoardDrawer() {
+  return <FeedbackButton platformId="" url="https://feedback.yourcompany.com" />;
+}
+
+export function BoardPopover() {
+  return <FeedbackButton platformId="" url="https://feedback.yourcompany.com" widget="popover" />;
+}
 ```
 
-That's it. No CSS import, no provider, no config.
-
-Your `platformId` is on your board's admin **Widget** page, which shows a ready-to-copy snippet with the ID filled in. No board yet? Create one free at [feedbackland.com](https://feedbackland.com).
+For an existing hosted board, pass its platform ID from **Admin → Widget**.
 
 ## Drawer or popover
-
-```tsx
-<FeedbackButton platformId="..." />                  // drawer (default)
-<FeedbackButton platformId="..." widget="popover" /> // popover
-```
 
 **Drawer** — clicking the button slides in a panel with your full feedback board. Users post, vote, and comment without leaving your app.
 

@@ -1,13 +1,12 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { SSOButtonGoogle } from "@/components/app/sso/sso-button-google";
-import { SSOButtonMicrosoft } from "@/components/app/sso/sso-button-microsoft";
 import { SignInEmailForm } from "./email-form";
 import { useState } from "react";
 import { Mail, VenetianMaskIcon } from "lucide-react";
 import { Method } from "../sign-up-in";
 import { Session } from "@/hooks/use-auth";
+import { SocialSignIn } from "../social-sign-in";
 
 export function SignIn({
   onSuccess,
@@ -32,10 +31,7 @@ export function SignIn({
     <>
       {!isEmailSelected ? (
         <div className="flex flex-col space-y-4">
-          <SSOButtonGoogle onSuccess={handleOnSuccess} />
-
-          <SSOButtonMicrosoft onSuccess={handleOnSuccess} />
-
+          <SocialSignIn onSuccess={handleOnSuccess} />
           <Button
             variant="outline"
             size="lg"

@@ -22,7 +22,7 @@ export function UpvoteButton({
   hasUserUpvote: boolean;
   className?: React.ComponentProps<"div">["className"];
 }) {
-  const { session } = useAuth();
+  const { session, isLoaded } = useAuth();
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const {
@@ -63,7 +63,7 @@ export function UpvoteButton({
     session: Session;
     allowUndo?: boolean;
   }) => {
-    if (isUpvotePending) {
+    if (!isLoaded || isUpvotePending) {
       return;
     }
 
@@ -71,6 +71,7 @@ export function UpvoteButton({
       upvote.mutate({
         postId,
         allowUndo,
+        voted: !allowUndo || !hasUserUpvote,
       });
     } else {
       setShowSignUpInDialog(true);
@@ -80,6 +81,9 @@ export function UpvoteButton({
   return (
     <>
       <Button
+        disabled={!isLoaded}
+        aria-label={isLoaded ? "Upvote feedback" : "Checking sign-in…"}
+        title={isLoaded ? undefined : "Checking sign-in…"}
         variant={hasUserUpvote ? "default" : "outline"}
         size="sm"
         className={cn(

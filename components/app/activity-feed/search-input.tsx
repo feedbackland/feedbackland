@@ -1,5 +1,6 @@
 "use client";
 
+import { useAiAdmin } from "@/components/app/ai-settings/status";
 import { useState } from "react";
 import {
   InputGroup,
@@ -9,22 +10,26 @@ import {
 } from "@/components/ui/input-group";
 import { SearchIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { searchInputValue } from "@/lib/search/text";
 import { useDebounce } from "react-use";
 
 export const ActivityFeedSearchInput = ({
   onDebouncedChange,
+  value,
   delay = 500,
   className,
 }: {
   onDebouncedChange: (value: string) => void;
+  value: string;
   delay?: number;
   className?: React.ComponentProps<"div">["className"];
 }) => {
-  const [inputValue, setInputValue] = useState("");
+  const { status } = useAiAdmin();
+  const [inputValue, setInputValue] = useState(value);
 
   useDebounce(
     () => {
-      onDebouncedChange(inputValue.length >= 2 ? inputValue : "");
+      onDebouncedChange(searchInputValue(inputValue));
     },
     delay,
     [inputValue],
@@ -37,7 +42,11 @@ export const ActivityFeedSearchInput = ({
       </InputGroupAddon>
       <InputGroupInput
         type="text"
-        placeholder="Search activity..."
+        placeholder={
+          status?.state === "off" && !status.keptOffAt
+            ? "Searching exact words · Search by meaning with AI"
+            : "Search activity..."
+        }
         value={inputValue}
         onChange={(e) => setInputValue(e.target.value)}
         onKeyDown={(e) => {
