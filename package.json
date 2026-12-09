@@ -19,6 +19,7 @@
     "predev": "npm run identity",
     "verify": "tsx --conditions=react-server scripts/verify.ts",
     "measure:ai": "tsx --conditions=react-server scripts/measure-ai.ts",
+    "review:ai": "tsx --conditions=react-server scripts/ai-review-packet.ts",
     "db:auth-ddl": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/print-auth-ddl.ts",
     "db:codegen": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/codegen.ts"
   },
@@ -31,6 +32,7 @@
     "@better-auth/kysely-adapter": "1.7.6",
     "@hookform/resolvers": "^5.9.1",
     "@next/bundle-analyzer": "^16.3.5",
+    "@orama/stemmers": "3.1.18",
     "@radix-ui/react-accordion": "^1.2.20",
     "@radix-ui/react-alert-dialog": "^1.1.23",
     "@radix-ui/react-aspect-ratio": "^1.1.15",
@@ -137,6 +139,7 @@
     "superjson": "^2.2.6",
     "tailwind-merge": "^3.7.0",
     "tailwindcss-animate": "^1.0.7",
+    "tinyld": "1.3.4",
     "tippy.js": "^6.3.7",
     "tw-animate-css": "^1.4.0",
     "unique-names-generator": "^4.7.1",

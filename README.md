@@ -27,6 +27,13 @@
 > voting, administration, PostgreSQL-backed attachments, moderation and draft improvements.
 > Board and admin search work without a provider key. A verified embedding model enables
 > semantic search, automatic indexing and an operator-controlled rebuild.
+> By default, board and Activity search can ask Gemini Hydrogen for related
+> terms when the embedding finds borderline matches. The query is the only
+> user content sent to OpenRouter during search. Feedbackland checks the terms
+> against posts and comments locally. This uses at most one extra request per
+> new search under the board's daily AI allowance. If the check is unavailable,
+> search uses its existing matches. Administrators can turn the check off in
+> **Admin → Settings → AI → Advanced settings and privacy**.
 > This branch is a development milestone. Use only a new disposable database.
 > See the [contributor checks](SELFHOSTING.md#run-it-with-docker).
 

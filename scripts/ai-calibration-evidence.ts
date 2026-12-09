@@ -7,11 +7,17 @@ import { defaults } from "../lib/llm/defaults";
 import { retryModerationAsText } from "../lib/llm/content";
 import { validCosineVector } from "../lib/vector-values";
 import { calibrationWidth, searchCutoff } from "./ai-calibration-search";
+import {
+  compileQueryIntent,
+  corroborationDistance,
+  parseQueryIntent,
+} from "../lib/search/query-intent";
 import { releaseFixtures, sha256 } from "./ai-release-fixtures";
 import { releaseRequestShapes } from "./ai-release-shapes";
 import {
   estimateEmbeddingCost,
   matchesChatReceipt,
+  matchesEmbeddingReceipt,
   releaseManifest,
   reviewReceipt,
   validateLabelReview,
@@ -105,7 +111,7 @@ const evidence = z.object({
     version: z.string().refine(isHydrogenRevision),
   }),
   bounds: z.object({
-    maxUsd: money.positive(),
+    maxUsd: z.union([money.positive(), z.literal("unlimited")]),
     maxRequests: z.number().int().positive(),
     maxCandidates: z.literal(1),
   }),
@@ -152,7 +158,15 @@ const evidence = z.object({
       embeddingPrices: z.object({ prompt: money, request: money }).optional(),
     }),
     search: z.object({
-      searchMaxDistance: z.number().min(0).max(2),
+      searchMaxDistance: z.number().min(0).max(2).nullable(),
+      appliedRadius: z.literal(defaults.searchMaxDistance),
+      queryPlans: z.array(
+        z.object({
+          id: z.string(),
+          text: z.string().max(65536),
+          returned: z.boolean(),
+        }),
+      ),
       distances: z.array(pair.extend({ distance: z.number().min(0).max(2) })),
     }),
     searchVectors: z.array(pair.extend({ query: vector, document: vector })),
@@ -207,7 +221,8 @@ export function validateMeasuredReport(
   );
   assert(
     report.paidRequests <= report.bounds.maxRequests &&
-      report.observedCostUsd <= report.bounds.maxUsd,
+      (report.bounds.maxUsd === "unlimited" ||
+        report.observedCostUsd <= report.bounds.maxUsd),
     "Measurement exceeds its bounds",
   );
   const [candidate] = report.candidates;
@@ -231,6 +246,7 @@ export function validateMeasuredReport(
   ]);
   const chatCases = new Set([
     "diagnostic-chat",
+    ...fixtures.search.map((p) => p.id + "/intent"),
     ...expectedShapes.map((s) => s.id),
     ...[...fixtures.selection, ...fixtures.heldOut].flatMap((f) => [
       f.id + "/screen",
@@ -333,12 +349,18 @@ export function validateMeasuredReport(
     "Held-out validation is incomplete",
   );
   for (const test of fixtures.heldOut) {
-    moderationReceipts(
+    const receipts = moderationReceipts(
       report.attempts,
       candidate,
       test.id + "/screen",
       test.verdict,
     );
+    if (test.stratum === "vision")
+      assert.equal(
+        receipts.length,
+        1,
+        "Vision case reached a text-only retry: " + test.id,
+      );
   }
   const embeddings = [];
   for (const id of embeddingCases) {
@@ -348,7 +370,7 @@ export function validateMeasuredReport(
       rows.length === 1 &&
         row.state === "passed" &&
         row.requestedModel === result.embeddingModel &&
-        row.servedModel === result.embeddingModel,
+        matchesEmbeddingReceipt(row, result.embeddingModel),
       "Missing embedding receipt for " + id,
     );
     if (id.endsWith("/post-embedding")) embeddings.push(row);
@@ -373,10 +395,27 @@ export function validateMeasuredReport(
     );
   }
   assert.equal(
-    searchCutoff(result.search.distances, result.search.searchMaxDistance)
+    searchCutoff(result.search.distances, result.search.appliedRadius)
       .searchMaxDistance,
     result.search.searchMaxDistance,
   );
+  assert.equal(result.search.queryPlans.length, fixtures.search.length);
+  for (const [i, pair] of fixtures.search.entries()) {
+    const row = result.search.queryPlans[i];
+    assert.equal(row.id, pair.id);
+    checked(pair.id + "/intent");
+    const match = compileQueryIntent(pair.query, parseQueryIntent(row.text));
+    const { distance } = result.search.distances[i];
+    const radius = result.search.appliedRadius;
+    assert.equal(
+      row.returned,
+      distance <= radius &&
+        (distance <= corroborationDistance(radius) ||
+          match(pair.title, pair.post, distance, radius)),
+      pair.id,
+    );
+    assert.equal(row.returned, pair.expected === "related", pair.id);
+  }
   return {
     result,
     measurementCommit: report.sourceCommit,

@@ -14,6 +14,7 @@ export const FEATURES = [
   "insights",
   "embed-write",
   "embed-query",
+  "search-relevance",
   "backfill",
   "check",
   "probe",

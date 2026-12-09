@@ -15,11 +15,22 @@ import {
   type IndexSnapshot,
 } from "../llm/search-index";
 import { usableIndex, recordEmbeddingFailure } from "../llm/embeddings";
-import { callEmbeddings } from "../llm/client";
-import { deadline } from "../llm/deadline";
+import { callChat, callEmbeddings } from "../llm/client";
+import { isGeminiHydrogen } from "../llm/chat-model";
+import { deadline, type Deadline } from "../llm/deadline";
 import { matchesIndexGeneration } from "../llm/settings-store";
 import { enforceSearchEmbeddingLimit, enforceSearchLimit } from "../rate-limit";
-import { materialize, type SearchScope, type StoredResult } from "./candidates";
+import {
+  materialize,
+  needsQueryIntent,
+  type SearchScope,
+  type StoredResult,
+} from "./candidates";
+import {
+  compileQueryIntent,
+  parseQueryIntent,
+  queryIntentInput,
+} from "./query-intent";
 
 export type SearchCursor = { capability: string; nextOrdinal: number };
 type Request = SearchScope & {
@@ -214,7 +225,8 @@ export async function searchPage(request: Request) {
   });
   if (claimed) return claimed;
   try {
-    let semantic: { index: IndexSnapshot; vector: number[] } | undefined;
+    let semantic:
+      { index: IndexSnapshot; vector: number[]; wall: Deadline } | undefined;
     try {
       const index = await indexSnapshot(false, request.signal);
       if (
@@ -222,14 +234,18 @@ export async function searchPage(request: Request) {
         (!request.ip || (await enforceSearchEmbeddingLimit(request.ip)).allowed)
       ) {
         try {
+          const wall = deadline(
+            Math.min(
+              index.config.options.timeoutMs,
+              expiresAt.getTime() - Date.now(),
+            ),
+            request.signal,
+          );
           const [vector] = await callEmbeddings("embed-query", [text], {
             signal: request.signal,
-            content: {
-              config: index.config,
-              wall: deadline(index.config.options.timeoutMs, request.signal),
-            },
+            content: { config: index.config, wall },
           });
-          if (vector) semantic = { index, vector };
+          if (vector) semantic = { index, vector, wall };
         } catch (error) {
           recordEmbeddingFailure(index, error);
         }
@@ -238,22 +254,62 @@ export async function searchPage(request: Request) {
       if (request.signal?.aborted) throw error;
     }
     request.signal?.throwIfAborted();
+    const scan = semantic
+      ? {
+          vector: semantic.vector,
+          physical: semantic.index.physical!,
+          maxDistance: semantic.index.config.options.searchMaxDistance,
+        }
+      : undefined;
+    let match: ReturnType<typeof compileQueryIntent> | undefined;
+    if (
+      semantic &&
+      scan &&
+      semantic.index.config.options.checkSearchRelevance &&
+      isGeminiHydrogen(semantic.index.config.options.model)
+    ) {
+      const { index, wall } = semantic;
+      try {
+        const needed = await contentTransaction(
+          wall.signal,
+          async (trx) => {
+            await admin(trx, request, true);
+            await guardIndex(trx, index);
+            return needsQueryIntent(trx, scope, scan);
+          },
+          "repeatable read",
+        );
+        if (needed) {
+          const checked = await callChat(
+            "search-relevance",
+            queryIntentInput(text),
+            {
+              content: { config: index.config, wall },
+              actor: scope.surface === "activity" ? request.actor : undefined,
+              validateText: parseQueryIntent,
+            },
+          );
+          if (checked.value) match = compileQueryIntent(text, checked.value);
+        }
+      } catch {
+        // The extra check is best effort. Re-authorize and materialize the ordinary
+        // search below even when the provider is unavailable or its reply is invalid.
+        request.signal?.throwIfAborted();
+      }
+    }
     return await contentTransaction(
       request.signal,
       async (trx) => {
         await admin(trx, request, true);
         if (semantic) await guardIndex(trx, semantic.index);
+        // Match the current, authorized rows in the materialization snapshot.
+        // The provider response depends exclusively on the query.
         const { results, truncated } = await materialize(
           trx,
           scope,
           text,
-          semantic
-            ? {
-                vector: semantic.vector,
-                physical: semantic.index.physical!,
-                maxDistance: semantic.index.config.options.searchMaxDistance,
-              }
-            : undefined,
+          scan,
+          match,
         );
         request.signal?.throwIfAborted();
         const row = await trx

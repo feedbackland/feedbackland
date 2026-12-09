@@ -126,6 +126,8 @@ export async function staticFoundations() {
     "db/migrations/0004_moderation_coverage.ts",
     "db/migrations/0005_insight_members.ts",
     "db/migrations/0006_ai_onboarding.ts",
+    "db/migrations/0007_search_relevance.ts",
+    "db/migrations/0008_query_search.ts",
     "trpc/ai-onboarding.ts",
     "trpc/get-system-status.ts",
     "lib/request-diagnostics.ts",

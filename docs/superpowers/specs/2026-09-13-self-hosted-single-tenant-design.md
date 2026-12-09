@@ -1650,6 +1650,17 @@ storage to 128 KiB per session with SQL/application checks.
 
 The unique capability hash is also the initial request's idempotency key:
 one process claims `pending` and spends at most one query embedding call.
+With the default Hydrogen model, candidates beyond two thirds of the configured
+radius can trigger one additional request containing only the canonical query.
+Hydrogen returns multilingual search terms. The board matches those terms
+against the current title and plain text of each eligible post or comment.
+An isolated quantity needs context. When the query describes a repeated event,
+the board compares explicit frequency statements locally so that ordinary
+single occurrences do not qualify on shared topic words alone.
+Candidates in the outer tenth of the radius need two distinct matching words.
+The call shares the embedding deadline and daily allowance. Administrators can
+turn refinement off. A failed or invalid response falls back to vector search.
+Unrecognized languages, clipped text and literal matches retain their vector rank.
 Concurrent attempts return pending status; they never start a second call.
 Failure/crash leaves a failed/expired session requiring a **new search**, not
 an automatic paid retry. Do not hold a connection or transaction during HTTP.
@@ -1866,7 +1877,7 @@ in phase 8.
 | Moderation | the text, and up to 4 stored images if vision is on | every post, comment and edit |
 | Title and category | the post text | every post |
 | Search index | title and text | every post, comment and edit, and the backfill |
-| Search | the query | each search |
+| Search | only the canonical query, for its embedding and optional Hydrogen expansion | once per new semantic search for each eligible operation |
 | Insights | every post title and body | when an admin runs insights |
 | Ask-AI | the board's posts and the question | each question |
 | Improve draft | the draft text | only when the author asks |
@@ -2001,7 +2012,7 @@ the decimal-string `revision`, never `updatedAt`; a
 save against a newer version is refused ("Dana changed these settings a moment
 ago — reload").
 
-**Defaults.** The release chat model is Gemini 4 Hydrogen (`google/gemini-4-hydrogen`). The P12 runner qualifies that exact interactive model against all 40 screening verdicts, the categories and moderated headings of 20 accepted posts, the production connection check and maximum request shapes, then all 80 held-out cases. A failure keeps the release gate open. The same run records output limits and measured costs, qualifies `openai/text-embedding-3-small` for search and computes the midpoint between the largest related-pair and smallest unrelated-pair distances. Overlapping distances fail qualification. The dated release evidence records the model revision and reviewed results.
+**Defaults.** The release chat model is Gemini 4 Hydrogen (`google/gemini-4-hydrogen`). The P12 runner qualifies that exact interactive model against all 40 screening verdicts, the categories and moderated headings of 20 accepted posts, the production connection check and maximum request shapes, then all 80 held-out cases. A failure keeps the release gate open. The same run records output limits and measured costs, qualifies `openai/text-embedding-3-small` for search and records the raw pair distances and their midpoint when the populations separate. Qualification requires the shipping retrieval radius and local query refinement to reproduce every signed verdict on both surfaces. The dated release evidence records the model revision and reviewed results.
 
 By default, vision follows the chat model's `architecture.input_modalities` (on for the
 default) and is re-derived when the model changes unless set explicitly. Under
@@ -2253,7 +2264,9 @@ resolves on the server so they are right on first paint. The tab labels "Insight
 - **The key's own limit**: the page shows the key's spend limit and what
   remains (`limit`, `limit_remaining`), recommends setting one when there is
   none, and links to the key's page.
-- **Search-session creation costs at most one query embedding attempt.** All
+- **Search-session creation costs at most one query embedding attempt.** Default
+  Hydrogen query refinement can add one `search-relevance` attempt for borderline
+  candidates. Administrators can disable it. All
   page reads use the durable shared result snapshot (§ *Search sessions*).
   A new query/session or explicit restart may cost another call. Initial exact
   mode costs none; there is no hidden re-embedding on cache expiry or another

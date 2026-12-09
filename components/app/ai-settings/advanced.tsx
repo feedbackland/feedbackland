@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { Options } from "@/lib/llm/defaults";
 import { envNames } from "@/lib/ai-onboarding-copy";
 import { maxVisionImages } from "@/lib/ai-request-limits";
+import { isGeminiHydrogen } from "@/lib/llm/chat-model";
 import { largeRequestScenarios } from "@/lib/ai-cost-scenarios";
 import { SearchIndex } from "@/app/(first-party)/admin/system/search-index";
 import { useAiAdmin, type AiStatus } from "./status";
@@ -191,6 +192,24 @@ export function Advanced({ status: s }: { status: AiStatus }) {
             />{" "}
             Screen eligible images with vision
           </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={Boolean(field("checkSearchRelevance"))}
+              disabled={
+                !field("checkSearchRelevance") &&
+                !isGeminiHydrogen(field("model"))
+              }
+              onChange={(e) => edit("checkSearchRelevance", e.target.checked)}
+            />{" "}
+            Refine search queries with Gemini Hydrogen
+          </label>
+          <p className="text-sm">
+            When results are near the distance limit, Hydrogen can suggest words
+            for the action you searched for. This sends only your search query
+            and adds up to one paid request per new search. Feedbackland checks
+            posts and comments against those words on this board.
+          </p>
           {(
             [
               ["dailyCallLimit", "Daily model request limit", 10, 1000000, 1],
@@ -235,9 +254,11 @@ export function Advanced({ status: s }: { status: AiStatus }) {
             Screening and titles send new post or comment text. Screening may
             include up to {maxVisionImages} eligible images. Choosing Improve my
             draft sends the unpublished draft text to the chat model. Embeddings
-            send bounded text for indexing and search. Ask AI sends the
-            question, recent conversation and selected post text. Insights sends
-            bounded batches of open posts. Connection checks use fixed samples.
+            send bounded text for indexing and search. The optional Hydrogen
+            search check also sends excerpts from screened result posts. Ask AI
+            sends the question, recent conversation and selected post text.
+            Insights sends bounded batches of open posts. Connection checks use
+            fixed samples.
           </p>
         </details>
         <details>
