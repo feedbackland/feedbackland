@@ -108,6 +108,8 @@ function resolve(row: Row, secret: string, physicalWidth?: number) {
   const valid = llm.valid && saved.success;
   const stored = saved.data ?? {};
   const options = { ...defaults, ...stored } as Options;
+  options.checkSearchRelevance =
+    row.querySearchEnabled ?? options.checkSearchRelevance;
   for (const key of Object.keys(llm.options) as (keyof Options)[]) {
     const value = llm.options[key];
     if (value !== undefined) Object.assign(options, { [key]: value });
@@ -130,7 +132,7 @@ function resolve(row: Row, secret: string, physicalWidth?: number) {
     valid &&
     row.enabled !== false &&
     (!!llm.apiKey || (row.enabled === true && !!row.apiKey));
-  const configToken = (validOptions: boolean) =>
+  const configToken = (validOptions: boolean, legacyRelevance = false) =>
     digest(
       JSON.stringify([
         row.configGeneration,
@@ -144,14 +146,25 @@ function resolve(row: Row, secret: string, physicalWidth?: number) {
         dimensions,
         // Preserve the installed P07/P08 identity when using the new default.
         ...(Object.keys(defaults) as (keyof Options)[])
-          .filter((k) => k !== "searchMaxDistance")
+          .filter(
+            (k) => k !== "searchMaxDistance" && k !== "checkSearchRelevance",
+          )
           .map((k) => options[k]),
         ...(options.searchMaxDistance === defaults.searchMaxDistance
           ? []
           : ["search-distance", options.searchMaxDistance]),
+        ...(legacyRelevance ? ["search-relevance", true] : []),
       ]),
     );
-  const token = configToken(valid);
+  const standardToken = configToken(valid);
+  // Keep the installed key check when the migration moves a preview opt-in
+  // out of the legacy JSON. Later revisions use the shared default identity.
+  const token =
+    row.querySearchEnabled === true &&
+    row.effectiveConfigToken !== standardToken &&
+    row.effectiveConfigToken === configToken(valid, true)
+      ? row.effectiveConfigToken
+      : standardToken;
   // An invalid optional setting can also follow a healthy, keyless boot.
   // A peer with a real key has a different credential digest and identity.
   const emptyCredentials =
@@ -657,6 +670,11 @@ async function writeConfiguration(
     (change.apiKey != null && !keySchema.safeParse(change.apiKey).success)
   )
     throw new AiError("invalid-input");
+  const querySearchEnabled =
+    change.options?.checkSearchRelevance ??
+    row.querySearchEnabled ??
+    options.data.checkSearchRelevance;
+  delete options.data.checkSearchRelevance;
   const key = change.apiKey;
   if (
     change.enabled === true &&
@@ -734,6 +752,7 @@ async function writeConfiguration(
           ? { keepOffAt: null, keepOffBy: null }
           : {}),
       options: options.data,
+      ...(querySearchEnabled !== undefined ? { querySearchEnabled } : {}),
       revision: sql`revision+1`,
       updatedBy: actor.userId,
       updatedAt: sql`clock_timestamp()`,

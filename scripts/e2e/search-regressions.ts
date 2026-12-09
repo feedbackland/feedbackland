@@ -36,6 +36,7 @@ import { json, mockOpenRouter } from "../mock-llm";
 import { eventually } from "./run";
 import { searchTicket } from "./search-ticket";
 import { maintenanceRegressions } from "./search-maintenance-regressions";
+import { verifySearchRelevance } from "./search-relevance";
 
 type Mock = Awaited<ReturnType<typeof mockOpenRouter>>;
 const admin = { userId: "search-admin", sessionId: "search-session" };
@@ -822,6 +823,7 @@ async function main() {
   const mock = await mockOpenRouter();
   try {
     await admissionAndIdentity(mock);
+    await verifySearchRelevance(mock, admin);
     await sessionRegressions(mock);
     await cancellationAtAcquisitionAndPublication(mock);
     await indexingRegressions(mock);

@@ -3,6 +3,11 @@ import { embeddingRequestLimit } from "../ai-request-limits";
 export { embeddingRequestLimit };
 import { z } from "zod";
 import { isGeminiHydrogen } from "./chat-model";
+import {
+  queryIntentFormat,
+  queryIntentPrompt,
+} from "../search/query-intent-input";
+import { canonicalSearchText } from "../search/text";
 import { getConfig } from "../config";
 import { deadline, checkDeadline, type Deadline } from "./deadline";
 import { setTimeout as pause } from "node:timers/promises";
@@ -52,6 +57,7 @@ import {
   type VisionAsset,
 } from "./input-budgets";
 import { embeddingBatch } from "./model-profiles";
+import { hydrogenModerationFormat } from "./content-prompts";
 import {
   providerFetch,
   modelRequest,
@@ -247,6 +253,12 @@ async function execute<T>(
       snapshot ?? (await ready(feature, capability, controls));
     signal = wall.signal;
     signal.throwIfAborted();
+    if (
+      feature === "search-relevance" &&
+      (!config.options.checkSearchRelevance ||
+        !isGeminiHydrogen(config.options.model))
+    )
+      throw new AiError("invalid-input");
     if (vision && !config.options.vision) throw new AiError("invalid-input");
     for (let attempt = 0; ; attempt++) {
       const ctx: Dispatch = {
@@ -350,12 +362,17 @@ async function runChat<T>(
     messages[messages.length - 1] = { role: "user", content: parts };
   }
   const hydrogen = isGeminiHydrogen(options.model);
+  const moderationFormat =
+    hydrogen && feature === "moderation"
+      ? hydrogenModerationFormat(prepared.reviewHeading)
+      : undefined;
   const args = {
     model: engine.chatModel(options.model),
     system: prepared.system,
     messages,
     maxRetries: 0,
     maxOutputTokens: outputTokens[feature],
+    ...(feature === "search-relevance" ? { temperature: 0 } : {}),
     abortSignal: ctx.signal,
     providerOptions: {
       openrouter: {
@@ -369,8 +386,20 @@ async function runChat<T>(
                 : "minimal",
           ...(feature === "insights" ? { exclude: true } : {}),
         },
-        ...(["moderation", "title", "insights", "check"].includes(feature)
-          ? { response_format: { type: "json_object" } }
+        ...([
+          "moderation",
+          "title",
+          "insights",
+          "check",
+          "search-relevance",
+        ].includes(feature)
+          ? {
+              response_format:
+                moderationFormat ??
+                (feature === "search-relevance" && hydrogen
+                  ? queryIntentFormat
+                  : { type: "json_object" }),
+            }
           : {}),
         ...(feature === "ask-ai" && !hydrogen
           ? { feedbackland_cache: prepared.cacheCorpus ? "corpus" : "system" }
@@ -438,7 +467,7 @@ async function runChat<T>(
   setUsage(ctx, result.steps[0].usage);
   checkFinish(result.rawFinishReason, result.finishReason);
   if (
-    (feature === "title" || feature === "rewrite" || feature === "insights") &&
+    ["title", "rewrite", "insights", "search-relevance"].includes(feature) &&
     result.finishReason !== "stop"
   )
     throw new AiError("invalid-response");
@@ -459,6 +488,16 @@ function prepareChatCall(
   input: ChatInput,
   controls: ChatControls<unknown>,
 ) {
+  if (
+    feature === "search-relevance" &&
+    (input.system !== queryIntentPrompt ||
+      !input.text ||
+      canonicalSearchText(input.text) !== input.text ||
+      input.history?.length ||
+      input.items?.length ||
+      input.reviewHeading !== undefined)
+  )
+    throw new AiError("invalid-input");
   const prepared = prepareChat(feature, input);
   const vision = planVision(controls.images ?? []);
   if (

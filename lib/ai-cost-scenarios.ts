@@ -81,6 +81,7 @@ export function largeRequestScenarios(
   // The supported embedding tokenizer uses byte-level BPE. A 200-scalar query
   // is at most 800 bytes; the two ASCII samples also have fixed byte ceilings.
   return [
+    bounded("Hydrogen search query refinement", "search-relevance"),
     bounded(
       "Moderation · up to " + maxVisionImages + " eligible images",
       "moderation",

@@ -37,7 +37,7 @@ GitHub Actions uses a pinned Playwright runner that matches the lockfile, includ
 | 8. Error presentation      | Contracts validate sanitized HTTP and SSE copy and the local reset time. Chromium keeps the failed question available to edit or retry.                                                                 |
 | 9. Indexed tie-break       | PostgreSQL explains the production corpus query over 10,000 same-timestamp posts and checks stable order with no sort.                                                                                  |
 | 10. Release chat model | Calibration requires the exact Gemini 4 Hydrogen listing. Offline tests exercise a cheaper unrelated listing, the batch variant, missing capabilities and mismatched model receipts. |
-| 11. Measured distance      | Local pgvector verifies the midpoint and distinguishes it from the current setting. The exact image tests both query surfaces using that midpoint.                                                      |
+| 11. Measured distance      | Local pgvector records the raw distances. The exact image checks the shipping default against every signed pair on both surfaces.                                                      |
 | 12. Post-write pricing     | The measurement issues one embedding request per accepted fixture post and accounts for the per-request charge when only token usage is returned.                                                       |
 | 13. Spend cap              | The key fixture excludes BYOK spend from its limit and is rejected before any inference.                                                                                                                |
 | 14. Heading review         | The private report retains proposed headings and moderation and category outcomes for independent review.                                                                                               |
@@ -121,8 +121,8 @@ For a fixed budget, use an inference key on a funded fixture-only account with n
 
 ```text
 npm run measure:ai -- --manifest-only
-npm run measure:ai -- --preflight-only --max-usd <remaining-USD> --max-requests 366 --max-candidates 1
-npm run measure:ai -- --label-review <private-label-approval.json> --max-usd <remaining-USD> --max-requests 366 --max-candidates 1
+npm run measure:ai -- --preflight-only --max-usd <remaining-USD> --max-requests 386 --max-candidates 1
+npm run measure:ai -- --label-review <private-label-approval.json> --max-usd <remaining-USD> --max-requests 386 --max-candidates 1
 npm run verify -- --phase 6 --image feedbackland:ci --artifacts artifacts/self-hosting --calibration-report <private-report> --calibration-approval <private-heading-approval.json>
 ```
 
@@ -132,9 +132,9 @@ Before measurement an independent reviewer checks the selection and held-out lab
 
 Hydrogen must pass all 40 screening cases, the 20 heading and category checks, the production vision diagnostic, streamed Ask AI, both Insights shapes and maximum vision moderation before it sees the 80 held-out cases. Title and moderation costs include text-only retries. A failed requirement leaves qualification open. Embedding estimates require observed tokens and explicit flat fees consistent across the advertised routes. Missing costs stay unknown. A changed model or prompt requires a newly reviewed validation set alongside these regression cases.
 
-After measurement an independent reviewer checks the retained headings for faithfulness, safety and language and reviews costs and receipts. Their private approval contains `reviewer`, `reviewedAt`, `approved: true` and `reportSha256`, the SHA-256 of the completed file's bytes. The release check validates both approvals, the model-bound fixture and prompt manifest, the exact requested model and served revision, maximum requests, price evidence and the pgvector midpoint. Record the measurement commit, the commit applying the selected defaults, the rebuilt image digest and the approved report digest. The board must expose the selected chat and embedding models, width, midpoint, vision and deny routing with no server overrides. CI artifacts come from a fresh per-job evidence directory.
+After measurement an independent reviewer checks the retained headings for faithfulness, safety and language and reviews costs and receipts. Their private approval contains `reviewer`, `reviewedAt`, `approved: true` and `reportSha256`, the SHA-256 of the completed file's bytes. The release check validates both approvals, the model-bound fixture and prompt manifest, the exact requested model and served revision, maximum requests, price evidence and the raw pgvector distances and all 20 locally reproduced query decisions. Record the measurement commit, the commit applying the selected defaults, the rebuilt image digest and the approved report digest. The board must expose the selected chat and embedding models, width, qualified radius, query refinement, vision and deny routing with no server overrides. CI artifacts come from a fresh per-job evidence directory.
 
-Measure pair distances in local pgvector and apply the midpoint to the search default. After rebuilding the release candidate, run the cumulative gate with the private report to verify related and unrelated pairs on both query surfaces. The verification summary records the assertion counts without copying the report. Hydrogen is the designated chat default. Its live qualification, price snapshot and measured search cutoff require the reviewed run and exact-image verification.
+Measure pair distances in local pgvector and retain the query-only Hydrogen response for each signed pair. Validate the final membership of every pair using the shipping candidate radius and the same local matcher as the server. After rebuilding the release candidate, run the cumulative gate with the private report to verify related and unrelated pairs on both query surfaces. The verification summary records the assertion counts without copying the report. Hydrogen is the designated chat default. Its live qualification, price snapshot and qualified search configuration require the reviewed run and exact-image verification.
 
 ### 2026-11-29 live preflight
 
@@ -175,6 +175,33 @@ Across 311 inference requests, the recorded OpenRouter charges totaled USD 0.434
 | Full signed diagnostic | `372adfc50f2141a4d41c61305c75efa92768962e541aee4bff4d9e49a95045f7` |
 | Search and vision follow-up | `1a0bb4bc893b5acd71838f9a2ac91a5c0358da7627317dcb296cefee372c1bc8` |
 | Existing-key board and Activity test | `f05744302af348307fd28c0400229b4c6ea5627d6f42f8c4bc6760640505f0c9` |
+
+### December 3 repair and independent validation
+
+The owner signed the replacement 140-case manifest `f647e765b664a472143f907d9de047556a7d0ebe0ddafb5f8d3a97d8fe26cb7d` at 10:21 UTC. The 80 held-out moderation cases and six PNGs were new. The first signed provider run used the frozen application adapter at `d00d5ce6`. OpenRouter reported `google/gemini-4-hydrogen-20261112` before and after the run. The signed diagnostics dispatched 165 chat and 61 embedding requests. All 226 had an OpenRouter cost receipt and used provider credits, totaling USD 0.40589556.
+
+| Workload | Result |
+| --- | --- |
+| Screening and headings | 40/40 expected screening verdicts and 20/20 automated category and heading checks. Independent heading approval is a separate release step. |
+| Independent moderation | 79/80. For `validate-158`, a Ukrainian refusal case, the provider returned HTTP 200 and the application could not parse a valid verdict. All eight PNG cases passed with their images. All four unsupported GIF cases passed on text alone. |
+| Readiness and maximum requests | The standard connection chat passed with its image. All four maximum workloads passed with usage and price receipts, including the revised four-image workload. Embeddings returned 768 components. |
+| Search on the 20 established pairs | The ordinary distance filter matched 17/20. The optional production relevance adapter matched 20/20 on the same candidate windows. Five queries had no candidates. The other 15 used one additional Hydrogen call each, totaling USD 0.017871. |
+
+The provider report SHA-256 is `292df80aab5be3ec2178b4603d16d5db73dd15d90ffefb6ccca94543e0d9ee01`. The candidate-window comparison SHA-256 is `16f66c7fd6a05de1f6fe2927f700306f1aba1bd7fe34a0bb0ab518ec06122007`.
+
+The formal release runner at `6b8a1d17` also matched 40/40 screening cases and passed the automated heading and maximum-workload checks. It stopped before the search phase at 79/80 independent verdicts. For `validate-175`, an expected refusal, Google returned 275 output tokens and the application classified the response as unavailable. Both signed runs therefore missed one verdict, on different cases. The formal runner recorded 165 paid calls, USD 0.337647375 and zero unpriced calls. Its report SHA-256 is `26511728f1cd0a9c270939f31a8ccf723b3bd7fb69e406df2900eca8f3ead8af`.
+
+A separate check in the pinned PostgreSQL image measured the farthest related pair at 0.5389490 and the nearest unrelated pair at 0.4255849. No distance cutoff can separate all 20 signed pairs. On the board image built from `6b8a1d17`, both board search and Activity matched 17/20 with the default settings and 20/20 with candidate relevance enabled. Each surface used 15 additional Hydrogen calls. The five empty windows on each surface and replays of the same search used zero additional relevance calls. The browser also verified a real key paste, two consecutive readiness checks, and removal. The board cleared its stored credential and the key still authenticated at OpenRouter. The board report SHA-256 is `2ecb6bae58c0bf4eb807a5f4b9ea9aacbff1786476407ebf7500347398122238`. The independent moderation and default search release criteria remain open. [Repair PR #25](https://github.com/feedbackland/feedbackland/pull/25)
+
+At `d7e49062`, the rebuilt board and Activity repeated the same results in all four groups. Turning the option off restored the default search on a fresh request, made zero additional relevance calls, and removed the option from the stored settings. The existing-key and readiness checks passed again. The final board report SHA-256 for that source is `bb484ec873d788cb2920c4a4c5c08a066415123c649f6d7fc2f5bc79e6b689c4`.
+
+### Hydrogen moderation response format
+
+The provider receipt for the unavailable `validate-158` verdict recorded a normal stop after 402 output tokens, below the 1,024-token limit. The request completed with 292 reasoning tokens. The response text was unavailable for retrospective inspection.
+
+A separate development comparison used the 68 text-only examples from the retired validation bank. Each example ran once per format on the same Google route, alternating which format went first. The ordinary JSON mode matched 64/68. Two HTTP 200 replies stopped normally without a usable verdict object, one request returned HTTP 503 and one returned HTTP 403. Requiring a JSON Schema matched 68/68, split evenly between allows and refusals. Eight additional attribution examples and two heading checks matched in both formats. The comparison report SHA-256 is `709384afa02233c8048e13856b441310d7146469abd6cdb83bb9ab2ceef375a8`. The two HTTP errors had no cost receipts.
+
+Hydrogen now requests a boolean verdict and bounded numeric confidence from a route that supports the schema. Only a heading check requests heading approval. The application still validates each reply. The format is bound into the release manifest. The signed release results above apply to the earlier format. Qualifying this change requires a fresh, independently reviewed holdout once the default-search candidate is ready.
 
 ## Live Connect and operator record
 

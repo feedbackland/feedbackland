@@ -645,6 +645,9 @@ sets, manual evidence and the design-to-implementation ledger.
       persisted state and logs under reflected provider failures.
 - [x] Map the 41 review rows to cumulative checks and operational obligations.
 - [ ] Qualify Gemini 4 Hydrogen (`google/gemini-4-hydrogen`) as the sole chat model. Record its served revision, moderation, headings, maximum requests, privacy and measured costs. Verify search width and cutoff with the configured embedding model, then record real Connect behavior.
+      Record query-only candidate recall and false positives separately from
+      the administrator's optional Hydrogen relevance check. The default-search
+      cutoff still requires the original separating-distance test.
 - [ ] Complete #10's integration merge after review, passing candidate
       evidence, P00 and release-owner authorization.
 

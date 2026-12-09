@@ -13,6 +13,7 @@ export type Message = { role: "user" | "assistant"; content: string };
 export type ChatInput = {
   system: string;
   text: string;
+  reviewHeading?: boolean;
   history?: readonly Message[];
   items?: readonly string[];
 };
@@ -85,6 +86,7 @@ export function prepareChat(feature: ChatFeature, input: ChatInput) {
   return {
     system,
     cacheCorpus,
+    reviewHeading: input.reviewHeading === true,
     messages: [
       ...(cacheCorpus
         ? [{ role: "user" as const, content: selected.join("\n") }]
