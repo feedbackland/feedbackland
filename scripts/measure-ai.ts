@@ -201,7 +201,7 @@ export function matchesChatReceipt(
   candidate: { model: string; version?: string },
 ) {
   return (
-    !!row?.provider &&
+    !!row?.provider?.trim() &&
     !!row.servedModel &&
     (row.servedModel === candidate.model ||
       row.servedModel === candidate.version)
@@ -213,7 +213,7 @@ export function matchesEmbeddingReceipt(
 ) {
   // OpenAI's own endpoint can echo its native model ID on OpenRouter.
   return (
-    (!!row.provider && row.servedModel === requestedModel) ||
+    (!!row.provider?.trim() && row.servedModel === requestedModel) ||
     (requestedModel === "openai/text-embedding-3-small" &&
       row.provider === "OpenAI" &&
       row.servedModel === "text-embedding-3-small")
@@ -384,7 +384,9 @@ export async function measureRelease({
   };
   const safeName = (value: unknown) => {
     const field = name.safeParse(value).data;
-    return field && !field.includes(key) && !/sk-or-|P07_PRIVATE_/i.test(field)
+    return field?.trim() &&
+      !field.includes(key) &&
+      !/sk-or-|P07_PRIVATE_/i.test(field)
       ? field
       : undefined;
   };

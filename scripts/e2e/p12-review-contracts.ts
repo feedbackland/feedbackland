@@ -1169,6 +1169,13 @@ async function calibrationContracts() {
     () => evidenceFor(withRefusal()),
     /Unattributed policy refusal/,
   );
+  assert.throws(() => evidenceFor(withRefusal("   ")));
+  const blankProvider = await run({
+    embeddingReceipt: { model: defaults.embeddingModel, provider: "   " },
+  });
+  assert.equal(blankProvider.result.status, "incomplete");
+  assert.match(blankProvider.result.error ?? "", /production vector checks/);
+  assert.equal(blankProvider.result.attempts.at(-1)?.provider, undefined);
   const nativeReceipt = { model: "text-embedding-3-small", provider: "OpenAI" };
   const native = await run({ embeddingReceipt: nativeReceipt });
   assert.equal(
