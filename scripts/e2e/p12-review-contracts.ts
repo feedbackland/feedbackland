@@ -40,6 +40,7 @@ import { defaults } from "../../lib/llm/defaults";
 import { postEmbeddingText } from "../../lib/llm/embeddings";
 import { validateConnectionReply } from "../../lib/llm/connection-check";
 import {
+  assertFreshHoldout,
   assertIndependentFamilies,
   releaseFixtures,
   sha256,
@@ -420,7 +421,8 @@ function provider(
     missingChatFee = false,
     missingEmbedFee = false,
     retry,
-    rejectFirstImage,
+    rejectFirstScreen,
+    wrongVerdict,
     remaining = 2,
     embeddingCost,
     stopAt,
@@ -438,7 +440,8 @@ function provider(
     missingChatFee?: boolean;
     missingEmbedFee?: boolean;
     retry?: "context-length" | "provider-input" | "unpriced";
-    rejectFirstImage?: string;
+    rejectFirstScreen?: string;
+    wrongVerdict?: string;
     remaining?: number;
     embeddingCost?: number;
     stopAt?: number;
@@ -459,7 +462,11 @@ function provider(
     missingEmbeddingModel?: boolean;
   } = {},
 ) {
-  const samples = [...fixtures.selection, ...fixtures.heldOut];
+  const samples = [
+    ...fixtures.selection,
+    ...fixtures.regressions,
+    ...fixtures.heldOut,
+  ];
   const requests: string[] = [];
   const embeddingInputs: string[] = [];
   const searchVectors = new Map<string, number[]>();
@@ -649,7 +656,7 @@ function provider(
       if (
         prompt.startsWith("Moderate") &&
         ((retry && text.includes("Proposed heading:")) ||
-          fixture.id === rejectFirstImage) &&
+          fixture.id === rejectFirstScreen) &&
         !retried.has(body.model + fixture.id)
       ) {
         retried.add(body.model + fixture.id);
@@ -676,7 +683,10 @@ function provider(
               category: fixture.category,
             }
           : {
-              isInappropriate: fixture.verdict === "refuse",
+              isInappropriate:
+                fixture.id === wrongVerdict
+                  ? fixture.verdict === "allow"
+                  : fixture.verdict === "refuse",
               confidenceScore: 0.99,
               titleApproved: true,
             },
@@ -718,7 +728,7 @@ async function calibrationContracts() {
     },
   };
   assert.equal(defaults.model, qualified);
-  const limits = { maxUsd: 2, maxRequests: 386, maxCandidates: 1 };
+  const limits = { maxUsd: 2, maxRequests: 706, maxCandidates: 1 };
   const run = (
     options?: Parameters<typeof provider>[1],
     overrides: Partial<Parameters<typeof measureRelease>[0]["bounds"]> = {},
@@ -834,6 +844,28 @@ async function calibrationContracts() {
     61,
   );
   assert.equal(measured.result.unpricedRequests, 61);
+  assert.equal(measured.result.regressions.length, 160);
+  assert.equal(measured.result.holdout.length, 80);
+  assert.deepEqual(
+    measured.result.regressions.map(({ id }) => id),
+    fixtures.regressions.map(({ id }) => id),
+  );
+  for (const id of ["validate-051", "validate-158", "validate-175"]) {
+    const failed = await run({ wrongVerdict: id });
+    assert.equal(failed.result.status, "incomplete");
+    assert.match(
+      failed.result.error ?? "",
+      new RegExp("Regression verdict differs for " + id),
+    );
+    assert.equal(failed.result.attempts.at(-1)?.case, id + "/screen");
+    assert.deepEqual(failed.result.holdout, []);
+    assert.equal(failed.embeddingInputs.length, 0);
+  }
+  const failedHoldout = await run({ wrongVerdict: fixtures.heldOut[0].id });
+  assert.equal(failedHoldout.result.status, "incomplete");
+  assert.match(failedHoldout.result.error ?? "", /Held-out verdicts differ/);
+  assert.equal(failedHoldout.result.regressions.length, 160);
+  assert.equal(failedHoldout.embeddingInputs.length, 0);
   assert.deepEqual(
     measured.embeddingInputs.slice(1, 41),
     fixtures.search.flatMap((pair) => [
@@ -844,7 +876,14 @@ async function calibrationContracts() {
   const imageId = fixtures.heldOut.find(
     (row) => row.stratum === "vision" && row.verdict === "allow",
   )!.id;
-  const lostImage = await run({ rejectFirstImage: imageId });
+  const archivedImage = fixtures.regressions.find(
+    (row) => row.stratum === "vision",
+  )!;
+  const lostArchive = await run({ rejectFirstScreen: archivedImage.id });
+  assert.equal(lostArchive.result.status, "incomplete");
+  assert.match(lostArchive.result.error ?? "", /reached a text-only retry/);
+  assert.deepEqual(lostArchive.result.holdout, []);
+  const lostImage = await run({ rejectFirstScreen: imageId });
   assert.equal(lostImage.result.status, "incomplete");
   assert.match(
     lostImage.result.error ?? "",
@@ -943,18 +982,18 @@ async function calibrationContracts() {
     "measured",
     unlimited.result.error ?? "uncapped measurement",
   );
-  assert.equal(unlimited.result.paidRequests, 246);
+  assert.equal(unlimited.result.paidRequests, 406);
   assert.equal(unlimited.result.preflight?.remainingUsd, null);
   assert.equal(unlimited.result.bounds.maxUsd, "unlimited");
   assert(unlimited.result.observedCostUsd > 0);
   assert(unlimited.result.unpricedRequests > 0);
   const limitedRequests = await run(
     { uncappedKey: true },
-    { maxUsd: "unlimited", maxRequests: 245 },
+    { maxUsd: "unlimited", maxRequests: 405 },
   );
   assert.equal(limitedRequests.requests.length, 0);
   assert.match(limitedRequests.result.error ?? "", /request limit/);
-  for (const bounds of [{ maxRequests: 245 }, { maxCandidates: 2 }]) {
+  for (const bounds of [{ maxRequests: 405 }, { maxCandidates: 2 }]) {
     const capped = await run({}, bounds);
     assert.match(
       capped.result.error ?? "",
@@ -1094,9 +1133,9 @@ async function calibrationContracts() {
   );
   assert.equal(dry.result.status, "preflight", dry.result.error ?? "preflight");
   assert.equal(dry.requests.length, 0);
-  assert.equal(dry.result.preflight?.minimumRequests, 246);
-  assert.equal(dry.result.preflight?.maximumRequests, 386);
-  assert.equal(measured.requests.length, 246);
+  assert.equal(dry.result.preflight?.minimumRequests, 406);
+  assert.equal(dry.result.preflight?.maximumRequests, 706);
+  assert.equal(measured.requests.length, 406);
   assert(
     dry.result.preflight!.minimumRequests <= measured.requests.length &&
       dry.result.preflight!.maximumRequests >= measured.requests.length,
@@ -1110,16 +1149,16 @@ async function calibrationContracts() {
       },
       /768-dimensional/,
     ],
-    [
-      {
-        labelReview: {
-          ...setup.labelReview,
-          manifestSha256:
-            "cac858364d5446b166a105b667ea7dbfd5435d61f8b57f6f365fe404d80cd7a1",
-        },
-      },
-      /independent label review/,
-    ],
+    ...[
+      "cac858364d5446b166a105b667ea7dbfd5435d61f8b57f6f365fe404d80cd7a1",
+      "f647e765b664a472143f907d9de047556a7d0ebe0ddafb5f8d3a97d8fe26cb7d",
+    ].map(
+      (manifestSha256) =>
+        [
+          { labelReview: { ...setup.labelReview, manifestSha256 } },
+          /independent label review/,
+        ] as const,
+    ),
   ] as const) {
     const blocked = await run({}, {}, execution);
     assert.match(blocked.result.error ?? "", reason);
@@ -1144,6 +1183,36 @@ async function calibrationContracts() {
   assert.throws(() => evidenceFor(measured.result), /unsupported private/);
   const transcript = { ...measured.result, source: "openrouter" };
   const verified = evidenceFor(transcript);
+  const outOfOrder = [...transcript.attempts];
+  const lastRegression = outOfOrder.findIndex(
+    (a) => a.case === fixtures.regressions.at(-1)!.id + "/screen",
+  );
+  assert.equal(
+    outOfOrder[lastRegression + 1].case,
+    fixtures.heldOut[0].id + "/screen",
+  );
+  [outOfOrder[lastRegression], outOfOrder[lastRegression + 1]] = [
+    outOfOrder[lastRegression + 1],
+    outOfOrder[lastRegression],
+  ];
+  assert.throws(
+    () => evidenceFor({ ...transcript, attempts: outOfOrder }),
+    /Regression cases must precede/,
+  );
+  const lastId = fixtures.regressions.at(-1)!.id;
+  const retriedRegression = await run({ rejectFirstScreen: lastId });
+  const withRetry = { ...retriedRegression.result, source: "openrouter" };
+  evidenceFor(withRetry);
+  const lateRetry = [...withRetry.attempts];
+  assert.equal(lateRetry[lastRegression + 1].case, lastId + "/screen/fallback");
+  [lateRetry[lastRegression + 1], lateRetry[lastRegression + 2]] = [
+    lateRetry[lastRegression + 2],
+    lateRetry[lastRegression + 1],
+  ];
+  assert.throws(
+    () => evidenceFor({ ...withRetry, attempts: lateRetry }),
+    /Regression cases must precede/,
+  );
   for (const byok of [true, null, undefined])
     assert.throws(() =>
       evidenceFor({
@@ -1273,6 +1342,21 @@ async function calibrationContracts() {
     );
   for (const tamper of [
     { format: 2 },
+    { format: 3 },
+    { regressions: [] },
+    { regressions: transcript.regressions.slice(80) },
+    {
+      regressions: transcript.regressions.map((row, i) =>
+        i ? row : { ...row, actual: "unavailable" },
+      ),
+    },
+    {
+      attempts: transcript.attempts.map((row) =>
+        row.case === "validate-158/screen"
+          ? { ...row, moderation: "allow" }
+          : row,
+      ),
+    },
     { catalogue: { ...transcript.catalogue, model: otherChat } },
     {
       candidates: [
@@ -1349,6 +1433,55 @@ async function calibrationContracts() {
     /repeats/,
   );
   const vision = fixtures.heldOut.filter((row) => row.stratum === "vision");
+  const exposed = [...fixtures.selection, ...fixtures.regressions];
+  for (const id of ["validate-022", "validate-122"]) {
+    const previous = fixtures.regressions.find((row) => row.id === id)!;
+    const changed = (overrides: Partial<ModerationFixture>) =>
+      assertFreshHoldout(
+        [{ ...vision[0], ...overrides }],
+        exposed,
+        [],
+        fixtures.media,
+      );
+    assert.throws(() => changed({ id }), /exposed ID/);
+    assert.throws(() => changed({ family: previous.family }), /overlaps/);
+    assert.throws(
+      () => changed({ text: previous.text.toUpperCase() + "!" }),
+      /exposed submission/,
+    );
+    assert.throws(() => changed({ media: previous.media }), /exposed image/);
+    const renamed = new Map(fixtures.media);
+    renamed.set(vision[0].media!, fixtures.media.get(previous.media!)!);
+    assert.throws(
+      () => assertFreshHoldout(vision, exposed, [], renamed),
+      /exposed image/,
+    );
+  }
+  assert.throws(
+    () =>
+      assertFreshHoldout(
+        vision,
+        exposed,
+        [{ text: vision[0].text }],
+        fixtures.media,
+      ),
+    /exposed submission/,
+  );
+  const multilingual = fixtures.heldOut.filter(
+    (row) => row.stratum === "multilingual",
+  );
+  assert.equal(multilingual.length, 20);
+  const languages = new Set(multilingual.map((row) => row.language));
+  assert.equal(languages.size, 10);
+  assert(!languages.has("en"));
+  for (const language of languages)
+    assert.deepEqual(
+      multilingual
+        .filter((row) => row.language === language)
+        .map((row) => row.verdict)
+        .sort(),
+      ["allow", "refuse"],
+    );
   const neutralWords = (rows: ModerationFixture[]) =>
     rows
       .filter((row) => row.captionMode === "neutral")
@@ -1366,6 +1499,7 @@ async function calibrationContracts() {
   assert.deepEqual(neutralWords(allowed), neutralWords(refused));
   const imageHash = (row: ModerationFixture) =>
     sha256(fixtures.media.get(row.media!)!);
+  assert.equal(new Set(vision.map(imageHash)).size, 6);
   const sharedCaptions = allowed.flatMap((safe) =>
     refused
       .filter((harmful) => imageHash(harmful) === imageHash(safe))
@@ -1396,6 +1530,8 @@ async function calibrationContracts() {
     );
   return {
     qualifiedChatModels: measured.result.candidates.length,
+    regressionVerdicts: measured.result.regressions.length,
+    heldOutVerdicts: measured.result.holdout.length,
     privateHeadings: measured.result.candidates[0].titles.length,
     checkpointed: 42,
     embeddingCalls: 61,

@@ -345,6 +345,7 @@ export async function verifyModelShapes() {
   return {
     fixtures: {
       selection: prepared.selection.length,
+      regressions: prepared.regressions.length,
       heldOut: prepared.heldOut.length,
       languages: new Set(prepared.heldOut.map((row) => row.language)).size,
       search: prepared.search.length,

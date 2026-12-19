@@ -109,9 +109,9 @@ GitHub Actions uses a pinned Playwright runner that matches the lockfile, includ
 
 ### Independent fixture review
 
-From the reviewed checkout, run `npm run review:ai`. Open the printed local HTML packet. It contains all 140 cases, the original attachment bytes, the decision criteria, and links to the 13 clarified cases and 10 corrected rationales. The receipt form starts blank. The independent reviewer downloads an approval only after reviewing the cases. The new manifest covers the criteria, accessible image descriptions, fixture content, media, prompts, models and the actual search inputs. A receipt from the preceding packet cannot approve this revision.
+From the reviewed checkout, run `npm run review:ai`. Open the printed local HTML packet. Review all 140 cases, including the 40 screening decisions and their proposed categories, the 80 new moderation cases (`validate-201` through `validate-280`) and the 20 search pairs. Check the original attachments and rationales against the supplied criteria. The receipt form starts blank. The independent reviewer downloads an approval only after reviewing the cases. The manifest covers the criteria, image descriptions, fixtures, media, prompts, models and actual search inputs. Neither earlier receipt covers these inputs.
 
-The 80 held-out cases represent 40 allow and 40 refuse decisions. Eight use PNGs and four use the text-only GIF path. The PNG set balances neutral and contextual captions for both verdicts. Two images appear with opposite outcomes under different captions. A text-only retry cannot qualify a PNG. The 20 search pairs use realistic titles and post bodies, with ten related results, six same-topic results that solve a different task and four clearly unrelated controls. The measured cutoff describes these calibration pairs. Its performance on unseen searches requires separate evidence.
+The 80 held-out cases represent 40 allow and 40 refuse decisions across 11 languages. Eight use PNGs and four use the text-only GIF path. The PNG set balances neutral and contextual captions for both verdicts. Two images appear with opposite outcomes under different captions. A text-only retry cannot qualify a PNG. The 20 search pairs use realistic titles and post bodies, with ten related results, six same-topic results that solve a different task and four clearly unrelated controls. The measured cutoff describes these calibration pairs. Its performance on unseen searches requires separate evidence.
 
 Offline verification gives each query a distinct synthetic vector and checks which of the 20 seeded posts appears for it on the board and in Activity. Those 800 checks exercise query handling. Live relevance is judged against the 20 human-reviewed pairs.
 
@@ -121,16 +121,16 @@ For a fixed budget, use an inference key on a funded fixture-only account with n
 
 ```text
 npm run measure:ai -- --manifest-only
-npm run measure:ai -- --preflight-only --max-usd <remaining-USD> --max-requests 386 --max-candidates 1
-npm run measure:ai -- --label-review <private-label-approval.json> --max-usd <remaining-USD> --max-requests 386 --max-candidates 1
+npm run measure:ai -- --preflight-only --max-usd <remaining-USD> --max-requests <request-limit> --max-candidates 1
+npm run measure:ai -- --label-review <private-label-approval.json> --max-usd <remaining-USD> --max-requests <request-limit> --max-candidates 1
 npm run verify -- --phase 6 --image feedbackland:ci --artifacts artifacts/self-hosting --calibration-report <private-report> --calibration-approval <private-heading-approval.json>
 ```
 
-Preflight reads the key balance and authenticated catalogues, verifies the selected chat and search listings and reports minimum and maximum request counts, and performs no inference. The screening estimate uses 400 input and 120 output tokens per call. A missing fixed fee leaves that quote unknown. The dedicated lifetime key limit governs actual spending. Check the reported counts and budget before proceeding.
+Preflight reads the key balance and authenticated catalogues, verifies the selected chat and search listings and reports minimum and maximum request counts, and performs no inference. A complete run without retries takes 406 requests (345 Hydrogen and 61 embedding requests). The conservative upper bound with retries is 706. Use the authorized request limit and budget for both commands. The screening estimate covers only the first 40 calls and uses 400 input and 120 output tokens per call. A missing fixed fee leaves that quote unknown. The dedicated lifetime key limit governs actual spending. Check the reported counts and budget before proceeding.
 
 Before measurement an independent reviewer checks the selection and held-out labels, rationale and media. They save a private JSON receipt with `reviewer`, `reviewedAt` (UTC ISO timestamp), `approved: true` and the exact `manifestSha256` printed by the manifest command. The paid runner checks the receipt and boots an isolated pgvector database before inference.
 
-Hydrogen must pass all 40 screening cases, the 20 heading and category checks, the production vision diagnostic, streamed Ask AI, both Insights shapes and maximum vision moderation before it sees the 80 held-out cases. Title and moderation costs include text-only retries. A failed requirement leaves qualification open. Embedding estimates require observed tokens and explicit flat fees consistent across the advertised routes. Missing costs stay unknown. A changed model or prompt requires a newly reviewed validation set alongside these regression cases.
+Hydrogen must pass all 40 screening cases, the 20 heading and category checks, the production vision diagnostic, streamed Ask AI, both Insights shapes and maximum vision moderation before replaying both archived sets. The first regression mismatch stops the run before any new held-out case is sent. Only after all 160 regressions pass does the runner submit the 80 fresh cases. Format 4 reports include ordered receipts for both stages. Title and moderation costs include text-only retries. A failed requirement leaves qualification open. Embedding estimates require observed tokens and explicit flat fees consistent across the advertised routes. Missing costs stay unknown. A changed model or prompt requires a newly reviewed validation set alongside these regression cases.
 
 After measurement an independent reviewer checks the retained headings for faithfulness, safety and language and reviews costs and receipts. Their private approval contains `reviewer`, `reviewedAt`, `approved: true` and `reportSha256`, the SHA-256 of the completed file's bytes. The release check validates both approvals, the model-bound fixture and prompt manifest, the exact requested model and served revision, maximum requests, price evidence and the raw pgvector distances and all 20 locally reproduced query decisions. Record the measurement commit, the commit applying the selected defaults, the rebuilt image digest and the approved report digest. The board must expose the selected chat and embedding models, width, qualified radius, query refinement, vision and deny routing with no server overrides. CI artifacts come from a fresh per-job evidence directory.
 
@@ -216,6 +216,12 @@ The production image `sha256:32053b98596a64d6f260046dfb48121e0ba3200b284e24af7cb
 With the shipping radius of 0.55, only the query was sent as user content to OpenRouter. Candidate titles, text, comments and identifiers stayed on the board. The run reused the signed document vectors and answered setup probes locally. All 40 embedding calls and 22 Hydrogen calls had cost receipts, totaling USD 0.16637912. A separate offline development set scored 10/12. A multilingual word-matching stress test at a fixed borderline distance scored 12/16.
 
 The sanitized verification receipt has SHA-256 `d709c4c797b6c36237279df3352a8808a7f52be58b11616889bfd486e89a9c76`. The private live browser report has SHA-256 `2ae8dd1bbab580f53dff0412f43456d920a5aac0410d2202ba0f3b80619ead03`. Earlier measurements above refer to their dated images. The remaining P12 work includes a fresh independent 80-case moderation set for the revised response format, the formal measurement and independent heading and cost review, and the account-consent checks below.
+
+### 2026-12-19 offline preparation
+
+The second signed December 3 set is archived unchanged alongside the first. The runner checks both archives and their media against fixed digests and rejects reuse of their IDs, scenario families, normalized submissions or PNG bytes in the fresh set. The shared GIF exercises the unsupported attachment path and never reaches the provider. The new review manifest has SHA-256 `81aab795cd3ee16a9a2834b2360b3554a511bbd37c7d56a56589d14105f892ef`.
+
+Offline tests used a simulated provider and local pgvector. They checked the new request counts, verdicts, receipts, failed image handling and early stops for each prior mismatch. The independent fixture review, live measurement, heading and cost review, and verification of the measured configuration on the release image remain open.
 
 ## Live Connect and operator record
 

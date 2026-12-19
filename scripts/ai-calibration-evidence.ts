@@ -102,7 +102,7 @@ function moderationReceipts(
   return rows;
 }
 const evidence = z.object({
-  format: z.literal(3),
+  format: z.literal(4),
   source: z.literal("openrouter"),
   status: z.literal("measured"),
   date: z.iso.datetime(),
@@ -143,6 +143,7 @@ const evidence = z.object({
       }),
     )
     .length(1),
+  regressions: z.array(outcome),
   holdout: z.array(outcome),
   maximumShapes: shapes,
   attempts: z.array(receipt),
@@ -259,11 +260,12 @@ export function validateMeasuredReport(
     ...fixtures.search.flatMap((p) => [p.id + "/query", p.id + "/document"]),
     ...examples.map((f) => f.id + "/post-embedding"),
   ]);
+  const validation = [...fixtures.regressions, ...fixtures.heldOut];
   const chatCases = new Set([
     "diagnostic-chat",
     ...fixtures.search.map((p) => p.id + "/intent"),
     ...expectedShapes.map((s) => s.id),
-    ...[...fixtures.selection, ...fixtures.heldOut].flatMap((f) => [
+    ...[...fixtures.selection, ...validation].flatMap((f) => [
       f.id + "/screen",
       f.id + "/screen/fallback",
     ]),
@@ -360,16 +362,26 @@ export function validateMeasuredReport(
     "The release chat model must qualify",
   );
   assert(
+    isDeepStrictEqual(report.regressions, verdicts(fixtures.regressions)),
+    "Archived regression verdicts are incomplete or incorrect",
+  );
+  assert(
     isDeepStrictEqual(report.holdout, verdicts(fixtures.heldOut)),
     "Held-out validation is incomplete",
   );
-  for (const test of fixtures.heldOut) {
+  let lastValidationReceipt = -1;
+  for (const test of validation) {
     const receipts = moderationReceipts(
       report.attempts,
       candidate,
       test.id + "/screen",
       test.verdict,
     );
+    assert(
+      report.attempts.indexOf(receipts[0]) > lastValidationReceipt,
+      "Regression cases must precede fresh held-out validation",
+    );
+    lastValidationReceipt = report.attempts.indexOf(receipts.at(-1)!);
     if (test.stratum === "vision")
       assert.equal(
         receipts.length,

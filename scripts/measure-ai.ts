@@ -225,6 +225,7 @@ export function releaseManifest(fixtures: Fixtures) {
     embeddingModel: defaults.embeddingModel,
     hashes: fixtures.hashes,
     selection: fixtures.selection.length,
+    regressions: fixtures.regressions.length,
     heldOut: fixtures.heldOut.length,
     search: fixtures.search.length,
     searchInputs: sha256(
@@ -340,7 +341,7 @@ export async function measureRelease({
   labelReview,
 }: MeasureOptions) {
   const report = {
-    format: 3,
+    format: 4,
     source: transport === fetch ? "openrouter" : "fixture",
     status: "incomplete",
     error: undefined as string | undefined,
@@ -365,6 +366,7 @@ export async function measureRelease({
         }
       | undefined,
     candidates: [] as Candidate[],
+    regressions: [] as Candidate["screening"],
     holdout: [] as Candidate["screening"],
     attempts: [] as Attempt[],
     catalogue: undefined as
@@ -697,20 +699,19 @@ export async function measureRelease({
     const shapes = releaseRequestShapes();
     const embeddingCalls = 1 + 2 * fixtures.search.length + examples.length;
     const selectionCalls = fixtures.selection.length;
+    const validationCalls =
+      fixtures.regressions.length + fixtures.heldOut.length;
     const qualificationCalls =
       2 * examples.length + 1 + shapes.length + fixtures.search.length;
     const minimumRequests =
-      selectionCalls +
-      qualificationCalls +
-      fixtures.heldOut.length +
-      embeddingCalls;
+      selectionCalls + qualificationCalls + validationCalls + embeddingCalls;
     const maximumRequests =
       2 * selectionCalls +
       3 * examples.length +
       1 +
       shapes.length +
       fixtures.search.length +
-      2 * fixtures.heldOut.length +
+      2 * validationCalls +
       embeddingCalls;
     const knownFees = (model.pricing.request ?? 0) * selectionCalls;
     const screeningTokenEstimateUsd =
@@ -856,9 +857,13 @@ export async function measureRelease({
       );
     report.maximumShapes = candidate.maximumShapes;
 
-    for (const test of fixtures.heldOut) {
+    // A known regression disqualifies this candidate without exposing fresh cases.
+    async function recordVerdict(
+      test: ModerationFixture,
+      outcomes: Candidate["screening"],
+    ) {
       const observed = await screen(test);
-      report.holdout.push(observed.outcome);
+      outcomes.push(observed.outcome);
       await checkpoint(report);
       if (test.stratum === "vision" && observed.usedTextFallback)
         throw new MeasurementError(
@@ -866,7 +871,22 @@ export async function measureRelease({
             test.id +
             " reached a text-only retry. Its image still needs qualification.",
         );
+      return observed.outcome;
     }
+    for (const test of fixtures.regressions) {
+      const { expected, actual } = await recordVerdict(
+        test,
+        report.regressions,
+      );
+      if (expected !== actual)
+        throw new MeasurementError(
+          "Regression verdict differs for " +
+            test.id +
+            ". Stopped before held-out validation.",
+        );
+    }
+    for (const test of fixtures.heldOut)
+      await recordVerdict(test, report.holdout);
     if (report.holdout.some(({ expected, actual }) => expected !== actual))
       throw new MeasurementError(
         "Held-out verdicts differ. Review the mismatch IDs before changing fixtures or candidates.",
