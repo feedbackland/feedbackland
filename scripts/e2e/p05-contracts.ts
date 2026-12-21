@@ -6,6 +6,7 @@ import { upgradeRecoverySchema } from "./recovery-upgrade-contracts";
 import { runtimeState } from "../../lib/runtime-state";
 import { getConfig } from "../../lib/config";
 import { getAuth } from "../../lib/auth/server";
+import { nextDiscoveryDelay } from "../../lib/auth/discovery";
 import { handoffStore } from "../../lib/auth/handoff-store";
 import { completeRecovery } from "../../lib/recovery";
 import { createPasswordResetLinkQuery } from "../../queries/create-password-reset-link";
@@ -26,6 +27,25 @@ import {
 } from "./recovery-faults";
 
 async function main() {
+  // A slow epoch query offsets the one-minute retry from the five-second poll.
+  const failed = {
+    epoch: "1",
+    lastPoll: 60_000,
+    lastAttempt: 80,
+    failed: true,
+  };
+  assert.equal(nextDiscoveryDelay(failed, 60_010), 70);
+  assert.equal(nextDiscoveryDelay(failed, 60_079), 1);
+  assert.equal(nextDiscoveryDelay(failed, 60_090), 1);
+  assert.equal(
+    nextDiscoveryDelay({ ...failed, pending: Promise.resolve() }, 60_010),
+    4_990,
+  );
+  assert.equal(nextDiscoveryDelay({ ...failed, failed: false }, 60_010), 4_990);
+  assert.equal(
+    nextDiscoveryDelay({ ...failed, lastPoll: 60_080 }, 60_090),
+    4_990,
+  );
   const seeded = await upgradeRecoverySchema();
   runtimeState().authSecret = seeded.authSecret;
   runtimeState().setupComplete = true;
@@ -942,7 +962,7 @@ void main()
   })
   .finally(async () => {
     const state = runtimeState();
-    if (state.authDiscovery?.timer) clearInterval(state.authDiscovery.timer);
+    if (state.authDiscovery?.timer) clearTimeout(state.authDiscovery.timer);
     state.authDiscovery?.controller?.abort();
     if (state.pool) await getPool().end();
     if (state.maintenancePool) await getPool(true).end();

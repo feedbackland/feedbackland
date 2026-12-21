@@ -1076,32 +1076,50 @@ export async function phaseFour(
       } finally {
         await password.close();
       }
-      const attempts = mock.controls.discoveries;
-      mock.controls.ready = true;
-      // No epoch bump or process restart: the same failed epoch retries at
-      // its one-minute deadline on both replicas.
-      await eventually(
-        async () => mock.controls.discoveries,
-        (count) => count >= attempts + 2,
-        65_000,
-      );
-      for (const replica of ["A", "B"]) {
+      const readProvider = async (replica: (typeof replicas)[number]) => {
         const response = await adminContext.request.get(
           board + "/api/trpc/getAuthStatus",
           { headers: { "x-fixture-replica": replica } },
         );
         assert.equal(response.status(), 200);
-        const provider = (
-          await response.json()
-        ).result.data.json.providers.find(
+        assert.equal(response.headers()["x-fixture-replica"], replica);
+        return (await response.json()).result.data.json.providers.find(
           (item: { id: string }) => item.id === "oidc",
-        );
-        assert.equal(provider.enabled, true);
-        assert.equal(provider.reason, null);
-      }
+        ) as { enabled: boolean; reason: string | null };
+      };
+      await eventually(
+        () => Promise.all(replicas.map(readProvider)),
+        (states) =>
+          states.every(
+            (p) =>
+              p.enabled &&
+              p.reason === "retry failed; using the last working discovery",
+          ),
+        5_000,
+      );
+      const attempts = mock.controls.discoveries;
+      const retryStarted = Date.now();
+      mock.controls.ready = true;
+      // Requests reaching the issuer do not prove both instances are ready.
+      // Require actual recovery within the same deadline, with no epoch bump.
+      await eventually(
+        async () => {
+          const count = mock.controls.discoveries - attempts;
+          if (count < 2) return `observed ${count} automatic retries`;
+          const states = await Promise.all(replicas.map(readProvider));
+          return states.every((p) => p.enabled && p.reason === null)
+            ? "ready"
+            : "waiting for both replicas to apply discovery";
+        },
+        (status) => status === "ready",
+        65_000,
+      );
+      const retryElapsedMs = Date.now() - retryStarted;
+      assert(retryElapsedMs <= 65_000);
       return {
         abortedObsoleteRequests: closed,
         elapsedMs,
+        retryElapsedMs,
         lastWorkingProviderRetained: true,
         passwordSignInDuringDiscoveryFailure: true,
         automaticRetryWithoutEpochChange: true,

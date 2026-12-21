@@ -1,7 +1,7 @@
 import "server-only";
 import { getPool } from "../../db/db";
 import { getConfig } from "../config";
-import { runtimeState } from "../runtime-state";
+import { runtimeState, type RuntimeState } from "../runtime-state";
 import { log, sqlstate } from "../log";
 import { smtpEnabled } from "../mail";
 import { createAuthInstance, getAuth } from "./server";
@@ -24,6 +24,29 @@ function discoveryState() {
     failed: false,
   });
 }
+type Discovery = NonNullable<RuntimeState["authDiscovery"]>;
+const pollMs = 5_000;
+const retryMs = 60_000;
+
+// The attempt starts after the epoch query, so its minute deadline can fall
+// just after a regular poll. Wake for whichever deadline comes first. If an
+// epoch read already failed at that deadline, resume normal polling.
+export function nextDiscoveryDelay(state: Discovery, now: number) {
+  const retryAt = state.lastAttempt + retryMs;
+  const nextPoll = state.lastPoll + pollMs;
+  const due =
+    state.failed && !state.pending && retryAt > state.lastPoll
+      ? Math.min(nextPoll, retryAt)
+      : nextPoll;
+  return Math.max(1, Math.min(pollMs, due - now));
+}
+
+function retryDue(state: Discovery) {
+  return (
+    state.failed && !state.pending && Date.now() >= state.lastAttempt + retryMs
+  );
+}
+
 async function discoveryDocument(signal: AbortSignal) {
   const issuer = getConfig().social.oidc.issuer!;
   const location = new URL(
@@ -159,7 +182,8 @@ export async function pollEpoch(force = false) {
   if (!oidcConfigured()) return;
   const state = discoveryState();
   if (state.poll) return state.poll;
-  if (!force && Date.now() - state.lastPoll < 5000) return;
+  if (!force && Date.now() - state.lastPoll < pollMs && !retryDue(state))
+    return;
   const poll = async () => {
     state.lastPoll = Date.now();
     let epoch: string;
@@ -177,15 +201,7 @@ export async function pollEpoch(force = false) {
       );
       return;
     }
-    if (
-      state.epoch === epoch &&
-      !(
-        state.failed &&
-        !state.pending &&
-        Date.now() - state.lastAttempt >= 60_000
-      )
-    )
-      return;
+    if (state.epoch === epoch && !retryDue(state)) return;
     state.epoch = epoch;
     construct(epoch);
   };
@@ -209,12 +225,18 @@ export async function startAuthDiscovery() {
   if (state.timer) return;
   // Poll independently of construction. A newer epoch aborts an obsolete
   // discovery request and queues one replacement, with no parallel builds.
-  state.timer = setInterval(() => {
-    void pollEpoch().catch(() =>
-      log("auth.discovery-maintenance-failed", {}, "warn"),
+  const schedule = () => {
+    state.timer = setTimeout(
+      () => {
+        void pollEpoch()
+          .catch(() => log("auth.discovery-maintenance-failed", {}, "warn"))
+          .finally(schedule);
+      },
+      nextDiscoveryDelay(state, Date.now()),
     );
-  }, 5000);
-  state.timer.unref();
+    state.timer.unref();
+  };
+  schedule();
 }
 export async function authCapabilities() {
   // Background discovery atomically replaces the instance when it is ready.
