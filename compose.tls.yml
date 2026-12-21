@@ -1,0 +1,27 @@
+# Add this overlay to COMPOSE_FILE so restarts keep the app behind Caddy.
+services:
+  app:
+    ports: !reset []
+    environment:
+      APP_URL: https://${DOMAIN:?set DOMAIN to your board hostname}
+      CLIENT_IP_HEADER: x-forwarded-for
+  caddy:
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    restart: unless-stopped
+    environment:
+      # Docker can provide an outbound HTTP proxy. Keep board traffic local.
+      NO_PROXY: "${NO_PROXY:-localhost,127.0.0.1,::1},app"
+    command:
+      - caddy
+      - reverse-proxy
+      - --from
+      - ${DOMAIN:?set DOMAIN to your board hostname}
+      - --to
+      - app:3000
+    depends_on:
+      app:
+        condition: service_healthy
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["caddy_data:/data"]
+volumes:
+  caddy_data:

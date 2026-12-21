@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { Client, Pool } from "pg";
 import { parseDatabaseOptions } from "../../lib/config";
 import { command, eventually } from "./run";
+import { verifyComposeDeployments } from "./compose-deployments";
 import { claimSetup } from "./setup-browser";
 
 type Check = (name: string, action: () => Promise<unknown>) => Promise<void>;
@@ -338,7 +339,7 @@ export async function phaseOne(image: string, runId: string, check: Check) {
       volumeCreated = true;
       await docker("volume", "create", certificateVolume);
       const generate =
-        "set -eu; cd /certs; openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -subj /CN=FixtureCA -days 2 >/dev/null 2>&1; openssl req -x509 -newkey rsa:2048 -nodes -keyout wrong.key -out wrong.crt -subj /CN=WrongCA -days 2 >/dev/null 2>&1; openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj /CN=localhost >/dev/null 2>&1; echo subjectAltName=DNS:localhost > extensions; openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 2 -extfile extensions >/dev/null 2>&1; openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out expired.crt -days 0 -extfile extensions >/dev/null 2>&1; cp server.crt valid.crt; chown -R postgres:postgres /certs; chmod 600 server.key";
+        "set -eu; cd /certs; openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -subj /CN=FixtureCA -days 2 >/dev/null 2>&1; openssl req -x509 -newkey rsa:2048 -nodes -keyout wrong.key -out wrong.crt -subj /CN=WrongCA -days 2 >/dev/null 2>&1; openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj /CN=localhost >/dev/null 2>&1; echo subjectAltName=DNS:localhost,DNS:tls-db > extensions; openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 2 -extfile extensions >/dev/null 2>&1; openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out expired.crt -days 0 -extfile extensions >/dev/null 2>&1; cp server.crt valid.crt; chown -R postgres:postgres /certs; chmod 600 server.key";
       await docker(
         "run",
         "--rm",
@@ -380,6 +381,7 @@ export async function phaseOne(image: string, runId: string, check: Check) {
         env,
       );
       const port = await portFor(tlsProject, files, "tls-db", env);
+      const deployment = await verifyComposeDeployments(image, tlsProject, ca);
       const connect = async (url: string, certificate?: string) => {
         const client = new Client({
           ...parseDatabaseOptions(url, certificate),
@@ -476,6 +478,7 @@ export async function phaseOne(image: string, runId: string, check: Check) {
         /expired/i,
       );
       return {
+        deployment,
         plaintextPolicies: 3,
         encryptedUnverifiedPolicies: 2,
         verifiedPolicies: 4,

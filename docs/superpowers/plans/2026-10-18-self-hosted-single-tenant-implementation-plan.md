@@ -687,6 +687,12 @@ operator checks are pending. **Files:** release workflow, Render/rc definition,
 Railway spec, TLS/external-DB Compose, backup profile, major-upgrade overlay,
 Kubernetes, README/SELFHOSTING/env reference, CONTRIBUTING/SECURITY.
 
+- [x] Add [standalone external PostgreSQL and HTTPS Compose options](../../../SELFHOSTING.md#external-postgresql).
+      Exercise the external service with a private CA, switch to HTTPS, and
+      confirm the direct port stays closed after recreating the services.
+- [ ] Complete V10 for all read-only routes, strict Kubernetes validation
+      and the manual Neon check. Record the Render and Railway definitions
+      and the resource measurement with 1,000 posts during backfill.
 - [ ] Build both architectures natively, record child digests/identities,
       enforce same-artifact replicas/Recreate and old-client reload behavior.
 - [ ] Implement validated backups, protected recovery inventory/off-host

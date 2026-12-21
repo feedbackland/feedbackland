@@ -31,6 +31,60 @@ docker compose -p feedbackland-demo up
 
 Open `http://localhost:3000/setup`. Enter the one-time setup code from the private app log, the product name and the first administrator’s name, email and password. Run `docker compose -p feedbackland-demo down` to stop the board. The project keeps its data volume across restarts.
 
+### External PostgreSQL
+
+Use `compose.external-db.yml` **instead of** `compose.yml` for a new, empty
+PostgreSQL database with pgvector available. The app runs its migrations on
+startup. The database owner manages backups and recovery. Keep the candidate
+away from hosted data.
+
+Build `feedbackland:dev` as above. In a separate checkout with a new project
+name, create a private `.env` beside the Compose files. Replace the sample
+connection string with the URL for the new database. Percent-encode reserved
+characters in the username and password. For a private certificate authority,
+set `DATABASE_SSL_CA` to its PEM certificate in the same file.
+
+```dotenv
+COMPOSE_FILE=compose.external-db.yml
+FEEDBACKLAND_IMAGE=feedbackland:dev
+DATABASE_URL=postgres://board:replace-me@db.example.com:5432/board?sslmode=verify-full
+```
+
+Run `docker compose -p feedbackland-external config --services` and confirm
+that it lists only `app`. Then run `docker compose -p feedbackland-external up -d --wait`.
+Use that same project name for subsequent commands. Keep the setup code in
+the app logs private. Without the HTTPS overlay, the app publishes port 3000.
+For an internet-facing test, configure HTTPS before starting the project.
+
+### HTTPS with Caddy
+
+Use Docker Compose 2.24.4 or newer. Point a hostname at the host and make
+TCP ports 80 and 443 available to Caddy. UDP 443 enables HTTP/3. In the
+project's private `.env`, set the hostname without a scheme, port or path.
+For the bundled database, use these values.
+
+```dotenv
+COMPOSE_FILE=compose.yml:compose.tls.yml
+DOMAIN=feedback.example.com
+FEEDBACKLAND_IMAGE=feedbackland:dev
+```
+
+For external PostgreSQL, keep the database settings above and set
+`COMPOSE_FILE=compose.external-db.yml:compose.tls.yml`. On Windows use
+`COMPOSE_PATH_SEPARATOR=;` and separate the file names with `;`.
+
+Run `docker compose -p feedbackland-demo up -d --wait` using your chosen
+project name. Check `docker compose -p feedbackland-demo ps`. Only Caddy
+should publish host ports. Open `https://feedback.example.com/setup` at
+your own hostname. Caddy stores certificates in the `caddy_data` volume.
+The overlay sets `APP_URL` and forwards the client address to the app.
+Update registered sign-in callbacks and any embedded board URLs after a
+hostname change.
+
+Keep both files in `COMPOSE_FILE` for upgrades and restarts. Specifying
+only the base file with `-f` can expose the app directly on port 3000.
+Keep the same project name and database settings to retain the same data.
+
 ### Contributor verification
 
 Use an isolated checkout without hosted dotenv files or credentials. The

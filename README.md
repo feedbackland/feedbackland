@@ -23,7 +23,7 @@
 
 ## Run it yourself
 
-Build the P12 candidate from its checkout with Docker and Compose. Start with a new database and an unused project name.
+Build the self-hosting candidate from its checkout with Docker and Compose. Start with a new database and an unused project name.
 
 ```bash
 git clone --branch single-tenant-self-hosting https://github.com/feedbackland/feedbackland.git
@@ -37,7 +37,8 @@ After the candidate merges into `main`, omit `--branch single-tenant-self-hostin
 Setup asks for its one-time code, your product's name, your name, your email
 and a password. The generated code is in the private startup log.
 
-[Full instructions →](SELFHOSTING.md)
+For a disposable deployment, see [external PostgreSQL](SELFHOSTING.md#external-postgresql)
+and [HTTPS with Caddy](SELFHOSTING.md#https-with-caddy).
 
 ## The widget
 
