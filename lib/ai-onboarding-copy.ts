@@ -1,4 +1,6 @@
 // Shared validation and fixed display copy. Provider responses never become UI copy.
+export const suggestedKeyLimitUsd = 10;
+
 export function keyProblem(input: string) {
   if (/^sk-or-v1-[A-Za-z0-9_-]{8,256}$/.test(input)) return null;
   const service = /^sk-ant-/.test(input)

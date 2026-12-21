@@ -238,13 +238,30 @@ on the measured image and live Connect remain pending.
 
 ### December 21 fixture approval
 
-The release owner approved the 140-case packet from `b695230b` in the private release conversation on December 21 at 22:17 UTC. The approval was transcribed into the private label receipt for manifest `81aab795cd3ee16a9a2834b2360b3554a511bbd37c7d56a56589d14105f892ef`. Its receipt SHA-256 is `58ac1e02a5df4453afabf637f4909aedb5865288d47853f422df5458af09b48f`. The inputs match the reviewed packet byte for byte. This approval covers fixture labels only.
+The release owner's original private receipt records approval of the 140-case packet from `b695230b` on December 21 at 22:15:41 UTC. Its SHA-256 is `c20cd620aeb62ac45ffdf189800a30d34e40360d6104271b39bc15130fa7561c`. The uploaded original and the initial transcription of the owner's 22:17 confirmation (SHA-256 `58ac1e02a5df4453afabf637f4909aedb5865288d47853f422df5458af09b48f`) both validate against manifest `81aab795cd3ee16a9a2834b2360b3554a511bbd37c7d56a56589d14105f892ef`. The inputs match the reviewed packet byte for byte. Use the original for measurement. This approval covers fixture labels only.
 
 Earlier that day the fixed-budget preflight stopped before inference because the key limit excluded BYOK. The private report records zero paid requests and USD 0.00 in charges, SHA-256 `e861cce92bb39a50ac91649d9ffd0ed2c4909108b5d61692d1a7bb6f42ae3d06`. The owner separately authorized one run on the existing key with the provider's limits, no additional dollar ceiling, one chat candidate and at most 706 requests. A BYOK response remains ineligible.
 
 The owner reconfirmed that hosted signup closure and notice are deferred. P00 and P12 remain open. No shutdown or export deadline has been set by this approval.
 
+### December 21 measurement attempts
+
+The [clean candidate](https://github.com/feedbackland/feedbackland/commit/619a6bc7d8131f430dfaf4c3f8235d1b44384b17) passed the isolated 768-dimensional pgvector check. Both authenticated preflights found `google/gemini-4-hydrogen-20261112` and `openai/text-embedding-3-small` with deny routing. The runner calculated 406 to 706 requests and a USD 0.06 token estimate for screening alone. Neither listing specified a fixed request price.
+
+| UTC | Attempt | Private report SHA-256 |
+| --- | --- | --- |
+| 22:18:28 | Preflight, zero inference requests | `2dde52ec4bf79e8280656f009bff3f617eb6c5a5037c20cb875cb6ce64710cc8` |
+| 22:18:41 | First attempt using the recorded approval, stopped on request one | `d88ce9458e4fde6acc7e19da5f7bc06c37ae6cf5ad2b16ba3224da788178c4b2` |
+| 22:20:26 | Preflight before the separately authorized retry, zero inference requests | `e7d4a086baf29d423d0abc5e57f359a142e145e8bf9b217b220f8d4f491d3df5` |
+| 22:20:37 | Retry using the original uploaded receipt, stopped on request one | `44f2a5b45b9240f4357c0b2558fa23d215b5990bba9fd84ce787512db3e86af6` |
+
+Both first responses came from Google AI Studio with `is_byok: true`. OpenRouter reported USD 0.00 for each. Any direct provider charges remain unknown. Both attempts stopped on `select-001/screen` before recording a qualifying verdict. No regression, held-out or search cases were sent. The heading review command rejected both incomplete reports. For the next authorized run, use a funded workspace with platform billing for both models. Check [OpenRouter's BYOK routing rules](https://openrouter.ai/docs/guides/overview/auth/byok) in the workspace owning the key. An authenticated catalogue entry alone cannot establish the billing route.
+
 ## Live Connect and operator record
+
+At 22:23 UTC on December 21, Linux Chromium 156.0.8078.79 reached OpenRouter from a disposable board built at `619a6bc7`, local image `sha256:5dd33e6cb1e14766eeef2ce1eae46ccefc06d69dd31eeabb0fb583c3de302eeb`. The dependency install used a temporary build secret for the Cloud proxy CA. On `http://localhost:3000` the callback matched the board and state. Numeric loopback and a private LAN address used the focused code field without a callback or state. All three sent S256, received an HTTP 307 from `/auth` and reached an HTTP 200 provider page. No account consent or exchange took place. The run removed the disposable board, database and network. Private report SHA-256 `686d4c6d5d0e0321f521af088dc362d88eafaf5b481a0346ab013631342d8a6c`.
+
+That image omitted the key limit from all three handoffs. Connect now requests `limit=10` and `usage_limit_type=monthly`. The [browser authorization guide](https://openrouter.ai/docs/guides/overview/auth/oauth#optional-parameters) documents an editable amount. The [authorization code API](https://openrouter.ai/docs/api/api-reference/o-auth/create-auth-keys-code) documents the reset field. Browser support for a monthly reset still needs a live consent check. Record the prefilled values, any operator edits and the resulting key metadata separately. The board displays the provider's observed amount, reset interval and balance.
 
 Record a UTC date, exact artifact and browser versions, the expected versus observed result, and a sanitized evidence reference for each case. Use a disposable domain, instance and provider keys. Public redirect attribution exposes the callback board address, so use a domain approved for listing. Keep callback codes, full key identifiers, screenshots of account details and customer data private.
 

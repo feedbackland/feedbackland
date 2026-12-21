@@ -188,6 +188,7 @@ export async function onboardingBrowser(f: Fixture) {
       .waitFor();
     await advanced.click();
     step = "HTTPS redirect with PKCE";
+    await page.getByText(/Connect suggests a \$10 spend limit/).waitFor();
     await button(page, "Connect OpenRouter").click();
     await page.waitForURL((u) => u.hostname === "openrouter.ai");
     const url = new URL(page.url());
@@ -198,6 +199,8 @@ export async function onboardingBrowser(f: Fixture) {
       url.searchParams.get("state"),
     );
     assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+    assert.equal(url.searchParams.get("limit"), "10");
+    assert.equal(url.searchParams.get("usage_limit_type"), "monthly");
     const pending = (await context.cookies(primary)).find(
       (c) =>
         c.name === "feedbackland.openrouter." + url.searchParams.get("state"),
@@ -594,6 +597,11 @@ export async function onboardingBrowser(f: Fixture) {
     await button(lanPage, "Connect OpenRouter").click();
     const popup = await popped;
     await popup.waitForURL((u) => u.hostname === "openrouter.ai");
+    assert.equal(new URL(popup.url()).searchParams.get("limit"), "10");
+    assert.equal(
+      new URL(popup.url()).searchParams.get("usage_limit_type"),
+      "monthly",
+    );
     assert(!new URL(popup.url()).searchParams.has("callback_url"));
     assert(!new URL(popup.url()).searchParams.has("state"));
     const field = lanPage.getByLabel("Paste the code OpenRouter shows you", {
@@ -639,7 +647,7 @@ export async function onboardingBrowser(f: Fixture) {
       `update ai_settings set "lastCheck"=jsonb_set("lastCheck",'{at}',to_jsonb((clock_timestamp()-interval '16 minutes')::text))`,
     );
     await page
-      .getByText(/Provider spend limit.*monthly.*remaining.*12.5/)
+      .getByText(/Provider spend limit \$20 \(monthly\).*remaining \$12\.5/)
       .waitFor();
     const spendContext = await browser.newContext({
       storageState: await context.storageState(),

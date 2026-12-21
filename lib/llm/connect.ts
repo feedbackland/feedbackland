@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes, createHash } from "node:crypto";
 import { z } from "zod";
 import { getAppUrl } from "../app-url";
+import { suggestedKeyLimitUsd } from "../ai-onboarding-copy";
 import { getConfig } from "../config";
 import { openSecret, sealSecret } from "../secret-box";
 import { DomainError } from "../domain-error";
@@ -93,6 +94,10 @@ export async function startConnect(
     3600,
   );
   const auth = new URL(OPENROUTER_AUTH);
+  // The consent form can change or ignore these suggestions. Only the key
+  // metadata after exchange tells us the actual limit and reset interval.
+  auth.searchParams.set("limit", String(suggestedKeyLimitUsd));
+  auth.searchParams.set("usage_limit_type", "monthly");
   auth.searchParams.set(
     "code_challenge",
     digest(verifier).toString("base64url"),

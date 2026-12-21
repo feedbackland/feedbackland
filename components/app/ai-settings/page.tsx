@@ -454,7 +454,7 @@ export function AiSettingsPage() {
         {details && (
           <p>
             {details.limit == null
-              ? "No provider spend limit is reported."
+              ? "No provider spend limit is reported. Set a limit on OpenRouter to control spending."
               : "Provider spend limit $" +
                 details.limit +
                 (details.limitReset === null

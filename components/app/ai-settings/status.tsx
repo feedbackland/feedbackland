@@ -15,7 +15,11 @@ import { useTRPC, useTRPCClient } from "@/providers/trpc-client";
 import { useSettings } from "@/providers/settings";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { aiSettingsPath, issueText } from "@/lib/ai-onboarding-copy";
+import {
+  aiSettingsPath,
+  issueText,
+  suggestedKeyLimitUsd,
+} from "@/lib/ai-onboarding-copy";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -219,6 +223,10 @@ export function ConnectAction({ reconnect = false }: { reconnect?: boolean }) {
     board.allowIndexing;
   return (
     <div className="space-y-1">
+      <p className="text-muted-foreground text-sm">
+        Connect suggests a ${suggestedKeyLimitUsd} spend limit for the new key.
+        Check the amount and reset period on OpenRouter.
+      </p>
       {listed && (
         <p>
           OpenRouter will show this board’s address as the app that created the

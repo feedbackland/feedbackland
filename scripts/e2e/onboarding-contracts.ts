@@ -78,6 +78,8 @@ async function main() {
       /HttpOnly; SameSite=Lax; Secure/,
     );
     assert.equal(url.searchParams.get("state"), nonce);
+    assert.equal(url.searchParams.get("limit"), "10");
+    assert.equal(url.searchParams.get("usage_limit_type"), "monthly");
     assert.equal(
       url.searchParams.get("callback_url"),
       origin + "/admin/settings/ai/return/" + nonce,
@@ -120,6 +122,9 @@ async function main() {
     assert.equal((await status()).state, "on");
     assert.equal(await embeddingsAvailable(), true);
     const saved = await status();
+    // The operator can change the amount on OpenRouter's consent screen.
+    assert.equal(saved.check?.spendLimit, 20);
+    assert.equal(saved.check?.limitReset, "monthly");
     assert.equal(saved.check?.search, "passed");
     assert.equal(saved.check?.verifiedDimensions, saved.dimensions);
     assert.equal(saved.last4, "1111");
@@ -149,6 +154,8 @@ async function main() {
         flow = await startConnect(admin, await current(), unlisted, ch),
         auth = new URL(flow.url);
       assert.equal(flow.mode, "headless");
+      assert.equal(auth.searchParams.get("limit"), "10");
+      assert.equal(auth.searchParams.get("usage_limit_type"), "monthly");
       assert(!auth.searchParams.has("state"));
       assert(!auth.searchParams.has("callback_url"));
       assert(!auth.href.includes(new URL(address).host));
