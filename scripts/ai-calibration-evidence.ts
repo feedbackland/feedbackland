@@ -13,6 +13,7 @@ import {
   parseQueryIntent,
 } from "../lib/search/query-intent";
 import { releaseFixtures, sha256 } from "./ai-release-fixtures";
+import { command } from "./e2e/run";
 import { releaseRequestShapes } from "./ai-release-shapes";
 import {
   estimateEmbeddingCost,
@@ -134,7 +135,8 @@ const evidence = z.object({
         titles: z.array(
           z.object({
             id: z.string(),
-            heading: z.string().optional(),
+            heading: z.string().refine((s) => !!s.trim()),
+            expectedCategory: z.string(),
             passed: z.boolean(),
             screened: z.boolean(),
             category: z.string().optional(),
@@ -179,9 +181,40 @@ const evidence = z.object({
     searchVectors: z.array(pair.extend({ query: vector, document: vector })),
   }),
 });
-export function validateMeasuredReport(
+// Everything is release-sensitive by default, including new files, build inputs
+// and caller code. Only prose documents may change after the measured commit.
+export async function verifyMeasurementSource(
+  measured: string,
+  applied: string,
+  cwd = process.cwd(),
+) {
+  await command("git", [
+    "-C",
+    cwd,
+    "merge-base",
+    "--is-ancestor",
+    measured,
+    applied,
+  ]);
+  await command("git", [
+    "-C",
+    cwd,
+    "diff",
+    "--quiet",
+    measured,
+    applied,
+    "--",
+    ".",
+    ":(top,exclude)README.md",
+    ":(top,exclude)SELFHOSTING.md",
+    ":(top,glob,exclude)docs/**/*.md",
+  ]);
+}
+
+// Inspect the private measurement before asking a human to review it. This
+// function grants no approval. Release verification always uses both receipts.
+export function inspectMeasurement(
   bytes: Buffer,
-  approval: unknown,
   fixtures: Awaited<ReturnType<typeof releaseFixtures>>,
 ) {
   const parsed = evidence.safeParse(JSON.parse(bytes.toString("utf8")));
@@ -191,20 +224,9 @@ export function validateMeasuredReport(
   );
   const report = parsed.data;
   const result = report.result;
-  const digest = sha256(bytes);
-  const reviewed = reviewReceipt
-    .extend({ reportSha256: hash })
-    .strict()
-    .safeParse(approval).data;
   assert(
-    reviewed &&
-      reviewed.reportSha256 === digest &&
-      Date.parse(reviewed.reviewedAt) >= Date.parse(report.completedAt) &&
-      Date.parse(reviewed.reviewedAt) <= Date.now(),
-    "Heading review must approve this exact completed report",
-  );
-  assert(
-    Date.parse(report.completedAt) >= Date.parse(report.date),
+    Date.parse(report.completedAt) >= Date.parse(report.date) &&
+      Date.parse(report.completedAt) <= Date.now(),
     "Invalid calibration dates",
   );
   validateLabelReview(report.labelReview, fixtures, report.date);
@@ -338,6 +360,7 @@ export function validateMeasuredReport(
     assert(
       t.id === f.id &&
         t.heading &&
+        t.expectedCategory === f.category &&
         t.category === f.category &&
         t.passed &&
         t.screened,
@@ -369,7 +392,6 @@ export function validateMeasuredReport(
     isDeepStrictEqual(report.holdout, verdicts(fixtures.heldOut)),
     "Held-out validation is incomplete",
   );
-  let lastValidationReceipt = -1;
   for (const test of validation) {
     const receipts = moderationReceipts(
       report.attempts,
@@ -377,11 +399,6 @@ export function validateMeasuredReport(
       test.id + "/screen",
       test.verdict,
     );
-    assert(
-      report.attempts.indexOf(receipts[0]) > lastValidationReceipt,
-      "Regression cases must precede fresh held-out validation",
-    );
-    lastValidationReceipt = report.attempts.indexOf(receipts.at(-1)!);
     if (test.stratum === "vision")
       assert.equal(
         receipts.length,
@@ -389,6 +406,32 @@ export function validateMeasuredReport(
         "Vision case reached a text-only retry: " + test.id,
       );
   }
+  // Each individual receipt may be valid even when validation started before
+  // screening, readiness or the largest requests finished. Check the actual
+  // dispatch order, including immediate retries, before presenting a report.
+  const order = [
+    ...fixtures.selection.map((f) => f.id + "/screen"),
+    ...examples.flatMap((f) => [f.id + "/title", f.id + "/heading-screen"]),
+    "diagnostic-chat",
+    ...expectedShapes.map((s) => s.id),
+    ...validation.map((f) => f.id + "/screen"),
+    "diagnostic-embedding",
+    ...fixtures.search.flatMap((f) => [f.id + "/query", f.id + "/document"]),
+    ...fixtures.search.map((f) => f.id + "/intent"),
+    ...examples.map((f) => f.id + "/post-embedding"),
+  ];
+  const retries = new Set(
+    report.attempts.map((a) => a.case).filter((id) => id.endsWith("/fallback")),
+  );
+  assert(
+    isDeepStrictEqual(
+      report.attempts.map((a) => a.case),
+      order.flatMap((id) =>
+        retries.has(id + "/fallback") ? [id, id + "/fallback"] : [id],
+      ),
+    ),
+    "Invalid release request order. Regression cases must precede fresh held-out validation.",
+  );
   const embeddings = [];
   for (const id of embeddingCases) {
     const rows = report.attempts.filter((a) => a.case === id);
@@ -443,8 +486,29 @@ export function validateMeasuredReport(
     );
     assert.equal(row.returned, pair.expected === "related", pair.id);
   }
+  return report;
+}
+
+export function validateMeasuredReport(
+  bytes: Buffer,
+  approval: unknown,
+  fixtures: Awaited<ReturnType<typeof releaseFixtures>>,
+) {
+  const report = inspectMeasurement(bytes, fixtures);
+  const digest = sha256(bytes);
+  const reviewed = reviewReceipt
+    .extend({ reportSha256: hash })
+    .strict()
+    .safeParse(approval).data;
+  assert(
+    reviewed &&
+      reviewed.reportSha256 === digest &&
+      Date.parse(reviewed.reviewedAt) >= Date.parse(report.completedAt) &&
+      Date.parse(reviewed.reviewedAt) <= Date.now(),
+    "Heading review must approve this exact completed report",
+  );
   return {
-    result,
+    result: report.result,
     measurementCommit: report.sourceCommit,
     reportSha256: digest,
   };

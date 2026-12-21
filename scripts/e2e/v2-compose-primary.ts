@@ -11,7 +11,10 @@ import { once } from "node:events";
 import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { chromium, type Page } from "playwright";
-import { validateMeasuredReport } from "../ai-calibration-evidence";
+import {
+  validateMeasuredReport,
+  verifyMeasurementSource,
+} from "../ai-calibration-evidence";
 import { primaryJourney, keylessAiEndpoints } from "./v2-primary";
 import { submitSetup } from "./setup-browser";
 import { cleanupNetworkFixture } from "./v16-egress";
@@ -68,36 +71,6 @@ export function syntheticSearchPairs(
     distance: pair.expected === "related" ? 0 : 1,
     intent: null as string | null,
   }));
-}
-
-// Everything is release-sensitive by default, including new files, build inputs
-// and caller code. Only prose documents may change after the measured commit.
-export async function verifyMeasurementSource(
-  measured: string,
-  applied: string,
-  cwd = process.cwd(),
-) {
-  await command("git", [
-    "-C",
-    cwd,
-    "merge-base",
-    "--is-ancestor",
-    measured,
-    applied,
-  ]);
-  await command("git", [
-    "-C",
-    cwd,
-    "diff",
-    "--quiet",
-    measured,
-    applied,
-    "--",
-    ".",
-    ":(top,exclude)README.md",
-    ":(top,exclude)SELFHOSTING.md",
-    ":(top,glob,exclude)docs/**/*.md",
-  ]);
 }
 
 async function searchCalibration(path?: string, approvalPath?: string) {

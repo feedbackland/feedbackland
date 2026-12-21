@@ -3,17 +3,38 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { chromium, firefox, webkit } from "playwright";
+import { chromium, firefox, webkit, type Page } from "playwright";
 import {
   releaseFixtures,
   mediaDescriptions,
   sha256,
 } from "../ai-release-fixtures";
-import { reviewPacket, writeReviewPacket } from "../ai-review-packet";
+import {
+  headingPacket,
+  reviewPacket,
+  writeReviewPacket,
+} from "../ai-review-packet";
+import { validateMeasuredReport } from "../ai-calibration-evidence";
 import { validateLabelReview } from "../measure-ai";
 import { toolEnvironment } from "./run";
 
-export async function verifyReviewPacket(path?: string) {
+async function downloadReceipt(page: Page, kind: "label" | "heading") {
+  const download = page.waitForEvent("download", { timeout: 10000 });
+  await page.locator("#save").click();
+  const receipt = await download;
+  assert.equal(receipt.suggestedFilename(), `p12-hydrogen-${kind}-review.json`);
+  const stream = await receipt.createReadStream();
+  assert(stream);
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  await receipt.delete();
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+export async function verifyReviewPacket(
+  path?: string,
+  fixtureReport?: Buffer,
+) {
   const fixtures = await releaseFixtures();
   const temp = await mkdtemp(join(tmpdir(), "p12-packet-test-"));
   try {
@@ -22,6 +43,14 @@ export async function verifyReviewPacket(path?: string) {
       : "a".repeat(40);
     assert(commit);
     const packet = reviewPacket(fixtures, commit);
+    const headingPage = join(temp, "headings.html");
+    if (fixtureReport) {
+      const { html, digest } = headingPacket(fixtureReport, fixtures);
+      assert.equal(digest, sha256(fixtureReport));
+      assert(!html.includes("Independent label fixture"));
+      assert(!html.includes("searchVectors") && !html.includes("queryPlans"));
+      await writeFile(headingPage, html, { mode: 0o600 });
+    }
     // Compare the published copy to source, including every byte of the manifest.
     const [copy, other] = await Promise.all([
       writeReviewPacket(temp, commit, packet),
@@ -170,37 +199,82 @@ export async function verifyReviewPacket(path?: string) {
         await check.uncheck();
         assert(await save.isDisabled());
         await check.check();
-        const download = page.waitForEvent("download", { timeout: 10000 });
-        await save.click();
-        const receipt = await download;
-        assert.equal(
-          receipt.suggestedFilename(),
-          "p12-hydrogen-label-review.json",
-        );
-        const stream = await receipt.createReadStream();
-        assert(stream);
-        const chunks: Buffer[] = [];
-        for await (const chunk of stream) chunks.push(Buffer.from(chunk));
         const approved = validateLabelReview(
-          JSON.parse(Buffer.concat(chunks).toString("utf8")),
+          await downloadReceipt(page, "label"),
           fixtures,
           new Date().toISOString(),
         );
         assert.equal(approved.reviewer, "Packet QA");
         assert.equal(approved.manifestSha256, packet.digest);
-        await receipt.delete();
         await page.reload();
         assert(
           (await name.inputValue()) === "" &&
             !(await check.isChecked()) &&
             (await save.isDisabled()),
         );
+        if (fixtureReport) {
+          await page.goto(pathToFileURL(headingPage).href);
+          const sample = JSON.parse(fixtureReport.toString("utf8"));
+          assert.equal(
+            await page.locator("#digest").textContent(),
+            sha256(fixtureReport),
+          );
+          assert.deepEqual(
+            await page.locator(".submission").allTextContents(),
+            fixtures.selection
+              .filter((row) => row.category)
+              .map((row) => row.text),
+          );
+          assert.deepEqual(
+            await page.locator(".heading").allTextContents(),
+            sample.candidates[0].titles.map(
+              (row: { heading: string }) => row.heading,
+            ),
+          );
+          assert.equal(
+            await page.locator("tbody tr").count(),
+            sample.paidRequests,
+          );
+          assert.equal(
+            await page
+              .locator("tbody td:last-child")
+              .filter({ hasText: /^Unknown$/ })
+              .count(),
+            sample.unpricedRequests,
+          );
+          const headings = page.locator(".heading-check");
+          assert.equal(await headings.count(), 20);
+          assert.equal(await name.inputValue(), "");
+          assert(!(await check.isChecked()) && (await save.isDisabled()));
+          await name.fill("Packet QA");
+          await check.check();
+          for (const box of await headings.all()) {
+            assert(await save.isDisabled());
+            await box.check();
+          }
+          const approval = await downloadReceipt(page, "heading");
+          assert.equal(approval.reviewer, "Packet QA");
+          validateMeasuredReport(fixtureReport, approval, fixtures);
+          assert.throws(
+            () =>
+              validateMeasuredReport(
+                Buffer.concat([fixtureReport, Buffer.from("\n")]),
+                approval,
+                fixtures,
+              ),
+            /Heading review/,
+          );
+          await page.reload();
+          assert.equal(await page.locator(".heading-check:checked").count(), 0);
+          assert(await save.isDisabled());
+        }
         assert.deepEqual(errors, [], engine.name());
         engines.push(engine.name());
       } finally {
         await browser.close();
       }
     }
+    if (fixtureReport) await rm(headingPage);
     // Exercise collision handling only on a disposable directory.
     await writeFile(copy, "existing review");
     await assert.rejects(() => writeReviewPacket(temp, commit, packet));

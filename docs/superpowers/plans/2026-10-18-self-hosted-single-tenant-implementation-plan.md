@@ -658,14 +658,15 @@ sets, manual evidence and the design-to-implementation ledger.
       Record raw vector distances and the final inclusion or exclusion after
       query-only refinement at the shipping radius. Verify replay and what leaves
       the board. [Signed search results](../reviews/2026-11-17-p12-integration-evidence.md#december-3-signed-default-search)
-- [ ] Run `npm run review:ai`. Obtain an independent private approval of the
+- [x] Run `npm run review:ai`. Obtain an independent private approval of the
       current 40 screening, 80 moderation and 20 search cases. A changed
-      manifest requires a new review.
+      manifest requires a new review. [December 21 approval](../reviews/2026-11-17-p12-integration-evidence.md#december-21-fixture-approval)
 - [ ] Freeze a clean candidate. With an approved budget and key, run the
       [preflight and formal Hydrogen measurement](../reviews/2026-11-17-p12-integration-evidence.md#measurement-procedure).
       Record the served revision, request limits, privacy, 160 regression
       verdicts, fresh moderation results, search width and costs.
-- [ ] Independently review generated headings and receipts. Verify the signed
+- [ ] Independently review generated headings and receipts with
+      `npm run review:ai -- --report <private-report>`. Verify the signed
       report against the exact built image on both search surfaces. Recheck
       source eligibility after further commits. A code change requires a new
       measurement before claiming coverage for that new source.

@@ -3,7 +3,7 @@ import { readFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { command } from "./run";
-import { verifyMeasurementSource } from "./v2-compose-primary";
+import { verifyMeasurementSource } from "../ai-calibration-evidence";
 import { observeStreamFrame, type ModelWireState } from "../../lib/llm/fetch";
 
 async function documentedInstall() {

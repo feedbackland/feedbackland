@@ -2,6 +2,7 @@ import { candidateContracts } from "./candidate-contracts";
 import { releaseRequestShapes } from "../ai-release-shapes";
 import { shapeStream } from "./v23-model-shapes";
 import { validateMeasuredReport } from "../ai-calibration-evidence";
+import { headingPacket } from "../ai-review-packet";
 import {
   syntheticSearchPairs,
   verifyAppliedDefaults,
@@ -1183,6 +1184,33 @@ async function calibrationContracts() {
   assert.throws(() => evidenceFor(measured.result), /unsupported private/);
   const transcript = { ...measured.result, source: "openrouter" };
   const verified = evidenceFor(transcript);
+  assert.throws(
+    () => headingPacket(Buffer.from(JSON.stringify(measured.result)), fixtures),
+    /unsupported private/,
+  );
+  assert.throws(
+    () =>
+      headingPacket(
+        Buffer.from(JSON.stringify({ ...transcript, status: "incomplete" })),
+        fixtures,
+      ),
+    /unsupported private/,
+  );
+  const premature = [...transcript.attempts];
+  const diagnostic = premature.findIndex((a) => a.case === "diagnostic-chat");
+  premature.push(...premature.splice(diagnostic, 1));
+  assert.throws(
+    () =>
+      evidenceFor({
+        ...transcript,
+        attempts: premature,
+        observedCostUsd: premature.reduce(
+          (sum, row) => sum + (row.costUsd ?? 0),
+          0,
+        ),
+      }),
+    /Invalid release request order/,
+  );
   const outOfOrder = [...transcript.attempts];
   const lastRegression = outOfOrder.findIndex(
     (a) => a.case === fixtures.regressions.at(-1)!.id + "/screen",
@@ -1528,7 +1556,14 @@ async function calibrationContracts() {
       ).length,
       count,
     );
+  const sample = structuredClone(transcript);
+  sample.candidates[0].titles[0].heading =
+    "A headline with <b>markup</b> & quotes";
   return {
+    packet: await verifyReviewPacket(
+      undefined,
+      Buffer.from(JSON.stringify(sample)),
+    ),
     qualifiedChatModels: measured.result.candidates.length,
     regressionVerdicts: measured.result.regressions.length,
     heldOutVerdicts: measured.result.holdout.length,
@@ -1833,10 +1868,12 @@ export async function verifyP12ReviewContracts() {
       () => parseQueryIntent(JSON.stringify(bad)),
       /invalid-response/,
     );
+  const chat = await chatContracts();
+  const { packet, ...calibration } = await calibrationContracts();
   return {
-    chat: await chatContracts(),
-    calibration: await calibrationContracts(),
-    packet: await verifyReviewPacket(),
+    chat,
+    calibration,
+    packet,
     observer: await observerContracts(),
   };
 }

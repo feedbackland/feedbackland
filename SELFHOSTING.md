@@ -104,7 +104,7 @@ npx playwright install --with-deps chromium firefox webkit
 npm run verify -- --phase 6 --image feedbackland:ci --artifacts artifacts/self-hosting
 ```
 
-Phase 6 is the cumulative candidate check run by CI. It uses local fixtures for provider traffic. To verify independently approved live measurements against the built image, add both `--calibration-report /private/report.json` and `--calibration-approval /private/heading-approval.json` to the same phase-6 command. Use a clean checkout of the measured source. The source check permits later changes only to `README.md`, `SELFHOSTING.md` and Markdown files under `docs/`. Keep both records private. Hosted transition checks and P12 operator evidence require separate sign-off.
+Phase 6 is the cumulative candidate check run by CI. It uses local fixtures for provider traffic. For a live release measurement, follow the [private review and measurement procedure](docs/superpowers/reviews/2026-11-17-p12-integration-evidence.md#measurement-procedure). Use `npm run review:ai -- --report /private/report.json` for the offline heading and cost review. To verify independently approved live measurements against the built image, add both `--calibration-report /private/report.json` and `--calibration-approval /private/heading-approval.json` to the same phase-6 command. Use a clean checkout of the measured source. The source check permits later changes only to `README.md`, `SELFHOSTING.md` and Markdown files under `docs/`. Keep all review files private. Hosted transition checks and P12 operator evidence require separate sign-off.
 
 Run the full browser matrix on Linux; CI uses Ubuntu 24.04. The Windows
 Playwright WebKit 1.64.1 port was observed to send cookies despite
