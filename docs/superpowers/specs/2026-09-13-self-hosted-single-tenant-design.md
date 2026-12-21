@@ -3945,11 +3945,18 @@ that adds it (`updateSettings` in 1; `createPasswordResetLink` in 4;
 
 ## Delivery plan
 
-Each phase lands as one or more PRs to the `single-tenant-self-hosting`
-branch; from phase 7 on, PRs target `main`. The branch merges to `main` after phase 6's gate (phase −1 having
-disconnected Vercel) and before `v1.0.0-rc.1`, which is tagged on `main`.
-Every gate is a set of Verification checks that must pass in CI or, where
-marked *manual*, be walked and recorded in the PR. A phase's checks are added to `ci.yml` in the PR that makes them pass and block from that PR on; every PR keeps all earlier phases' checks green; a phase is complete when its whole gate is green on the branch. **Phase 7 lands in order**: (1) the machinery, gated by V4 (full), V7 (phase 7) and V10; (2) make the package public (created private by (1)'s `:edge` push), then tag `v1.0.0-rc.1` on `main`; (3) the PR adding V3's upgrade and rollback leg, which pulls rc.1; (4) V9 against rc.1. A failure at (3) or (4) is fixed on `main` and ships as rc.2, while V3's old side stays rc.1.
+Continue all remaining work in [PR #10](https://github.com/feedbackland/feedbackland/pull/10)
+on `single-tenant-self-hosting`. Follow the [implementation plan](../plans/2026-10-18-self-hosted-single-tenant-implementation-plan.md#final-merge-checklist)
+for the final merge decision. Finishing phase 6 leaves #10 open.
+Every phase requires passing CI and recorded manual checks. Add the checks with
+the implementation and keep them mandatory on later revisions.
+
+Phase 7 starts with packaging and operations. Verify V4, V7, V10, V22 and V23
+before release. V3 then needs a real published rc.1 for the upgrade and
+rollback test, followed by V9 on both platforms. Keep rc.1 immutable and use a
+new candidate for fixes. The [release dependency](../plans/2026-10-18-self-hosted-single-tenant-implementation-plan.md#release-dependency-before-p14)
+blocks publication while the existing `main` ancestry rule conflicts with the
+single-PR sequence. Do not merge to unblock publication.
 
 **Phase gates never test a published image in place of the one under test.** Every container check uses the image built earlier in the same CI run, tagged `feedbackland:ci` and passed to the compose files as `FEEDBACKLAND_IMAGE`. The only published images a gate pulls are `:1.0.0-rc.1`, as the old side of V3's phase-7 upgrade, and `:1` in phase 9's V9 smoke.
 
@@ -3968,7 +3975,7 @@ then and a `.env` that already sets `OPENROUTER_API_KEY` (the maintainer's does,
 | 3 | **Better Auth and first run** | §3's configuration and the credential model (session `scope`, the admin rule, the `set-auth-token` strip); token store; email sign-up/in/out; drawer sign-out; pre-setup lockdown; `/setup` and its code rules; the `/setup` redirect; invite expiry and server match; Firebase deleted; the drawer check's auth steps | V1 (including `/setup` and a second sign-up — the schema-drift check — and the `compileMigrations()` diff), V5 (email/password, all three engines), V7 (phase-3 items), V2 (*manual*, skipping search and images). V19 (all privilege paths/invite scopes), V22 (random setup codes). |
 | 4 | **Social sign-in and recovery** | Google, Microsoft, OIDC behind configuration; `popupHandoff`; provider buttons from capabilities; `/reset-password`; SMTP tier; admin reset links; `/recover`; provider tokens nulled; `ci/oidc-mock.ts`, `ci/helmet-host.ts`, `ci/compose.https.yml`, `ci/compose.mailpit.yml` | V5 (social: mock IdP plain and COOP-enforcing, Helmet host page, the HTTPS board, all three engines), V7 (phase-4 items). Real Google and Microsoft are walked per release from phase 7 (they need OAuth clients registered for a public HTTPS board, a Mac and an iPhone), not in this gate. V19 (avatar/OIDC/recovery), V22 (zero-admin recovery). |
 | 5 | **Images** | §4 in full; `scripts/e2e/v4-backup.ts`; Supabase deleted | V7 (phase-5 items), V4 (with an image; search excluded), V2 (*manual*, with images). V20 (full multipart stream, GIF and concurrent quota tests). |
-| 6 | **AI** | §5 in full: `lib/llm/`, moderation outcomes, `ILIKE`, embeddings and dimensions, backfill, rebuild, background insights, the System panel; **Settings → AI** (Connect OpenRouter with its credit step, or paste a key; defaults, the live check, privacy, usage, the daily limit and its anonymous-posting pause, **Keep AI off**) and everything that tells the admin AI is off or failing; `AI_SEARCH_MAX_DISTANCE` measured and fixed; the test harnesses (`mock-llm`, the search corpus) | V11, V12 (with its *manual* real-OpenRouter check), V13, V18, V5 (discovery retry), V16 (runtime egress), V8 (search, `EXPLAIN`, paging past 40), V2 (CI from here), V7 (phase-6 items). **Then merge to `main`**. The phase lands in two parts: **6a**, the AI engine configured through environment variables (every check above except V18, V11's admin-surface assertions and V16's Settings → AI visit), and **6b**, Settings → AI and the admin notices (V18 and those two legs); the merge follows 6b. V20 (vision/logging), V21 (all state/search/job/accounting races), V23 (independent fixtures/active clients). |
+| 6 | **AI** | §5 in full: `lib/llm/`, moderation outcomes, `ILIKE`, embeddings and dimensions, backfill, rebuild, background insights, the System panel; **Settings → AI** (Connect OpenRouter with its credit step, or paste a key; defaults, the live check, privacy, usage, the daily limit and its anonymous-posting pause, **Keep AI off**) and everything that tells the admin AI is off or failing; `AI_SEARCH_MAX_DISTANCE` measured and fixed; the test harnesses (`mock-llm`, the search corpus) | V11, V12 (with its *manual* real-OpenRouter check), V13, V18, V5 (discovery retry), V16 (runtime egress), V8 (search, `EXPLAIN`, paging past 40), V2 (CI from here), V7 (phase-6 items). Keep #10 open through both parts. **6a**, the AI engine configured through environment variables (every check above except V18, V11's admin-surface assertions and V16's Settings → AI visit), and **6b**, Settings → AI and the admin notices (V18 and those two legs). V20 (vision/logging), V21 (all state/search/job/accounting races), V23 (independent fixtures/active clients). |
 | 7 | **One-click, release machinery, operations** | `render.yaml` and the `render-rc` branch, the Railway template spec, `compose.tls.yml`, `compose.external-db.yml`, the backup profile, `release.yml`, `deploy/kubernetes.yaml`, the dependency cull, `.env.example`, `CONTRIBUTING.md`, `SECURITY.md`, README and SELFHOSTING; make the GHCR package public, then tag **`v1.0.0-rc.1`** | V9 (*manual*, against `rc.1` on both platforms), V10, V3 (upgrade and rollback), V4 (full), V7 (phase-7 item); the resource floor measured and stated. V22 (full bundle, major upgrade, backup validation), V23 (child-digest replicas/upgrades). |
 | 8 | **Widget 3.0.0** | §9 in full; `release-widget.yml` | V15, V5 (against the packed widget) |
 | 9 | **Release and retirement** | tag `v1.0.0`; publish `feedbackland-react@3.0.0`; create the `render-v1` branch and publish the Railway template on `:1`; §0 steps 5–8; `.gitignore` drops `.vercel` | V0 (retirement), V9 (*manual* smoke from the README buttons, with an anonymous pull), V6 (full scope). V23 (dated retirement completion). |
@@ -3991,6 +3998,10 @@ then and a `.env` that already sets `OPENROUTER_API_KEY` (the maintainer's does,
 - **Phases 7–8: the README buttons point at the `render-v1` branch and the Railway template**, which exist from phase 9.
 
 ## Release process
+
+These release guards remain in force. The integration branch has no publication
+authority. See the [pending release decision](../plans/2026-10-18-self-hosted-single-tenant-implementation-plan.md#release-dependency-before-p14)
+before preparing any release tags.
 
 - **Server:** a `vX.Y.Z` tag on `main` builds both architectures on native
   runners and publishes `ghcr.io/feedbackland/feedbackland:X.Y.Z`, `:X.Y`,

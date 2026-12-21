@@ -223,6 +223,16 @@ The second signed December 3 set is archived unchanged alongside the first. The 
 
 Offline tests used a simulated provider and local pgvector. They checked the new request counts, verdicts, receipts, failed image handling and early stops for each prior mismatch. The independent fixture review, live measurement, heading and cost review, and verification of the measured configuration on the release image remain open.
 
+### December 19 acceptance on the refreshed cases
+
+The [branch run](https://github.com/feedbackland/feedbackland/actions/runs/50468513508)
+at `27b43a7d` and [proposed merge run](https://github.com/feedbackland/feedbackland/actions/runs/50468516598)
+at `fbddb131` each logged 45 distinct passing groups. The development boot
+jobs also passed. The two commits have the same Git tree. These runs used the
+offline fixtures. The 140-case review packet reproduced the manifest above.
+Independent approval, paid measurement, heading and cost review, verification
+on the measured image and live Connect remain pending.
+
 ## Live Connect and operator record
 
 Record a UTC date, exact artifact and browser versions, the expected versus observed result, and a sanitized evidence reference for each case. Use a disposable domain, instance and provider keys. Public redirect attribution exposes the callback board address, so use a domain approved for listing. Keep callback codes, full key identifiers, screenshots of account details and customer data private.
@@ -238,4 +248,4 @@ Record a UTC date, exact artifact and browser versions, the expected versus obse
 
 On 2026-11-30 at 15:05 UTC the disposable board ran image `sha256:663c04f09903b871cef819c317578305a25d2fca7f35fbd047eccb7c291b5627`, built from `9ede38d8`. Chromium 156.0.8078.4, Firefox 157.0 and WebKit 27.2 each sent OpenRouter a localhost callback with matching state. Chromium also exercised headless mode on a numeric loopback address and Linux Chromium 156.0.8078.80 exercised it on a private Docker network address. In both cases the board displayed its code-entry field and omitted the callback and state from the provider URL. All five signed-out browsers sent an S256 challenge. OpenRouter returned HTTP 307 from `/auth` and served its account page with HTTP 200. The observations end before account consent. Private handoff report SHA-256 `52e3493c984d287e8d132a6361caf7b6f8f1ca61684d3b04d5aba8ea2a4fe567`.
 
-The P00 record names the release owners and documents the hosting, npm, domain and credential checks. It also records the owner's decision to defer the hosted signup freeze. The release merge into `main` requires P00, independently reviewed paid Hydrogen and search measurements, completed live Connect and paste checks, and release-owner authorization. [P00 operator record](../../../deploy/retirement/RECORD.md) · [Release PR #10](https://github.com/feedbackland/feedbackland/pull/10)
+The P00 record names the release owners and documents the hosting, npm, domain and credential checks. It also records the owner's decision to defer the hosted signup freeze. P12 requires P00, independently reviewed paid Hydrogen and search measurements, and completed live Connect and paste checks. Keep #10 open after P12 and follow the [final merge checklist](../plans/2026-10-18-self-hosted-single-tenant-implementation-plan.md#final-merge-checklist). [P00 operator record](../../../deploy/retirement/RECORD.md) · [Release PR #10](https://github.com/feedbackland/feedbackland/pull/10)

@@ -1,19 +1,19 @@
-# Self-hosted single-tenant implementation PR sequence
+# Self-hosted single-tenant implementation plan
 
 Originally dated October 18, 2026.
 
-**Execution update for December 9, 2026.** PR #10 collects the P01–P12 implementation,
-the P00 operator record, and the P12 fixture and release repairs from PRs #24 and #25.
-Default search passed all 20 signed pairs on both the public board and Activity.
-The remaining P12 checks cover the revised moderation format, independent results
-review and live account consent. The release owner deferred the P00 hosted signup
-freeze. P13 starts after PR #10 merges into `main`.
-[Integration PR](https://github.com/feedbackland/feedbackland/pull/10) · [P00 owner record](../../../deploy/retirement/RECORD.md) · [P12 evidence](../reviews/2026-11-17-p12-integration-evidence.md#december-3-signed-default-search)
+**December 21, 2026.** Keep [PR #10](https://github.com/feedbackland/feedbackland/pull/10)
+open for the whole overhaul. Continue on `single-tenant-self-hosting` in
+reviewable commits. P12 is open. Its next step is [independent review of the
+140 cases](../reviews/2026-11-17-p12-integration-evidence.md#independent-fixture-review).
+Prepare P13 in parallel. Keep the [P00 operator work](../../../deploy/retirement/RECORD.md)
+and [final merge checklist](#final-merge-checklist) visible throughout.
+
 **Baseline:** `e159987a9d15d09c0b08c505cf644f34b8470f14`, branch
 `single-tenant-self-hosting`. **Integration PR:** [#10](https://github.com/feedbackland/feedbackland/pull/10).
 
 **Goal:** implement the [revision-4 design](../specs/2026-09-13-self-hosted-single-tenant-design.md)
-through reviewable PRs whose delivered behavior and acceptance evidence are
+through work packages whose delivered behavior and acceptance evidence are
 explicit. The [resolution matrix](../reviews/2026-10-18-self-hosted-single-tenant-resolution.md)
 defines F01–F29 and A01–A12; the design defines V0–V23. Those requirements remain
 authoritative. This document supplies sequencing, interfaces, work boundaries
@@ -27,15 +27,12 @@ application acceptance gates.
 
 ## Execution rules
 
-1. P01–P12 target the integration branch, using `codex/` feature branches.
-   Land each prerequisite there before starting its dependent PR. Keep #10
-   unmerged into `main` until P00 and P12 pass, as required by the design.
-   P13 onward target `main`. This is a clean reset into a **new disposable or
-   new installation database**, never an in-place migration of hosted data.
-2. Each PR includes its implementation, corresponding gate additions and
-   necessary documentation changes. No follow-up may be required to make that
-   PR's advertised exit state work. A gate becomes blocking when its owning
-   behavior lands and stays blocking thereafter.
+1. Use #10 for the remaining work, including P13–P18. Do not merge at a phase
+   boundary. Use a **new disposable or new installation database**, never an
+   in-place migration of hosted data.
+2. Keep implementation, tests and instructions together. Independent preparation
+   may overlap. Close each package in order only when its prerequisites and all
+   its checks pass. Earlier checks stay mandatory on every subsequent candidate.
 3. P01 and P02 are detailed here. Later cards are bounded work packages;
    expand their internal edit order when their prerequisites pass, using
    observed interfaces. Do not write another full architecture document.
@@ -72,9 +69,9 @@ application acceptance gates.
 
 ## Sequence and dependencies
 
-P00 is an operational gate, not an application-code PR. P01–P18 are work-package
-IDs for PRs; P14 and P17 also require recorded release-owner operations. P18
-is one small PR per store rather than one seven-store change.
+P00 covers operator work. P01–P18 identify work packages within the overhaul.
+The dependencies below govern acceptance. Record each decision against a
+specific commit and keep private evidence outside Git.
 
 | ID | Design phase | Dependency | PR outcome / closing gate |
 |---|---|---|---|
@@ -90,19 +87,30 @@ is one small PR per store rather than one seven-store change.
 | P09 | 6a | P08 | Index epochs, leases/backfill and durable search sessions |
 | P10 | 6a | P09 | Singleton fenced insight jobs and complete request reservations |
 | P11 | 6b | P10 | Connect/paste/credit onboarding, System page and mounted-client AI status |
-| P12 | 6 complete | P11 + P00 complete | Full integrated regression/manual evidence; integration merge only when green and authorized |
-| P13 | 7 machinery | P12 merged to main | Operations, full recovery, native release artifacts and target definitions |
+| P12 | 6 complete | P11 + P00 complete | Full integrated regression and operator evidence on the integration branch |
+| P13 | 7 machinery | P12 accepted on #10 | Operations, full recovery, native release artifacts and target definitions |
 | P14 | 7 rc/lifecycle | P13 + public rc.1 | Real previous-artifact upgrade/rollback gates |
 | P15 | 7 target validation | P14 | Actual Render/Railway deployment, cutover and cost records |
 | P16 | 8 | P15 | Packed widget v3 and provenance publication workflow; V15/V5 |
 | P17 | 9 | P16 + retirement dates | Stable release, target contracts and hosted retirement evidence |
 | P18 | 10 | P17 | Store-specific wrappers and recorded installation/persistence tests |
 
-The implementation path is P01 → … → P12, after local isolation. P00's external
-owner work can proceed alongside P01–P11, but must finish before the first
-merge to main at P12. The production release path continues through P17.
-App-store work does not block P17. Ordering a merge/publication here does not
-itself authorize that external action.
+### Release dependency before P14
+
+The [release rules](../specs/2026-09-13-self-hosted-single-tenant-design.md#release-process)
+require `main` ancestry for server and widget tags. The first private `:edge`
+build also depends on `main`. P14 needs a real, public rc.1 and P17 needs real
+stable releases. Under the current rules neither can finish before #10 merges.
+Keep #10 open at this boundary. A local image cannot stand in for rc.1.
+
+Before any publication, obtain a separate release-owner decision on a
+pre-merge release process. The proposed exception would pin each approved
+version to a reviewed commit on the protected integration branch, require
+passing checks for that exact commit, and preserve version, provenance,
+signature and immutable digest checks. It would also need an authorized first
+private build and an explicit registry visibility decision. Until approved,
+implemented and tested, the existing restrictions stand. No branch push,
+checklist item or CI run authorizes publishing, retirement or merging.
 
 ## P00 — Operational pre-flight
 
@@ -630,7 +638,7 @@ settings capabilities. Finish discovery retry and reclaim placement in System.
 tests. **Revert boundary:** keep AI off and preserve encrypted key; never undo
 another admin's newer revision. **Next:** P12.
 
-### P12 — Integrated acceptance and design-branch merge (phase 6 gate)
+### P12 — Integrated acceptance on PR #10 (phase 6 gate)
 
 **Entry:** P11. **Files:** complete CI matrix/harnesses, independent fixture
 sets, manual evidence and the design-to-implementation ledger.
@@ -650,13 +658,20 @@ sets, manual evidence and the design-to-implementation ledger.
       Record raw vector distances and the final inclusion or exclusion after
       query-only refinement at the shipping radius. Verify replay and what leaves
       the board. [Signed search results](../reviews/2026-11-17-p12-integration-evidence.md#december-3-signed-default-search)
-- [ ] Qualify Gemini 4 Hydrogen (`google/gemini-4-hydrogen`) as the sole chat model.
-      On the release candidate, record its served revision, independently reviewed
-      moderation and headings, maximum requests, privacy and measured costs. Verify
-      the configured search width and default decisions in the formal measured run,
-      then complete the live Connect checks.
-- [ ] Complete #10's integration merge after review, passing candidate
-      evidence, P00 and release-owner authorization.
+- [ ] Run `npm run review:ai`. Obtain an independent private approval of the
+      current 40 screening, 80 moderation and 20 search cases. A changed
+      manifest requires a new review.
+- [ ] Freeze a clean candidate. With an approved budget and key, run the
+      [preflight and formal Hydrogen measurement](../reviews/2026-11-17-p12-integration-evidence.md#measurement-procedure).
+      Record the served revision, request limits, privacy, 160 regression
+      verdicts, fresh moderation results, search width and costs.
+- [ ] Independently review generated headings and receipts. Verify the signed
+      report against the exact built image on both search surfaces. Recheck
+      source eligibility after further commits. A code change requires a new
+      measurement before claiming coverage for that new source.
+- [ ] Record the [live Connect checks](../reviews/2026-11-17-p12-integration-evidence.md#live-connect-and-operator-record)
+      for existing and new accounts, HTTPS, localhost, LAN and attribution.
+- [ ] Complete P00 and record the reviewed phase-6 result on #10. Leave it open.
 
 **Execution:** `npm run verify -- --phase 6 --image feedbackland:ci --artifacts artifacts/self-hosting`.
 See the [P12 evidence ledger](../reviews/2026-11-17-p12-integration-evidence.md)
@@ -667,7 +682,8 @@ Do not use review-count or synthetic SQL success as acceptance. **Next:** P13.
 
 ### P13 — Production packaging and operations (phase 7 machinery)
 
-**Entry:** P12 merged. **Files:** release workflow, Render/rc definition,
+**Entry:** P12 accepted on #10. Independent packaging work may start while
+operator checks are pending. **Files:** release workflow, Render/rc definition,
 Railway spec, TLS/external-DB Compose, backup profile, major-upgrade overlay,
 Kubernetes, README/SELFHOSTING/env reference, CONTRIBUTING/SECURITY.
 
@@ -686,7 +702,8 @@ root package at rc.1. **Next:** public rc.1 operation, then P14.
 
 ### P14 — Published-candidate lifecycle (phase 7 lifecycle)
 
-**Entry:** P13; release owner has made GHCR public and tagged rc.1 on main.
+**Entry:** P13 accepted, [release dependency](#release-dependency-before-p14)
+resolved, GHCR public and immutable rc.1 published by the release owner.
 **Files:** release/lifecycle CI and `9999_v3_probe` fixture wiring/evidence.
 
 - [ ] Pull rc.1 only as the old side; upgrade to a CI-built candidate with the
@@ -750,7 +767,7 @@ authorized merely by this planning document.
 ### P18 — App-store wrappers (phase 10)
 
 **Entry:** P17. **Files:** `scripts/gen-wrappers.ts` and one `deploy/<store>/`
-wrapper/evidence set per PR for Umbrel, CasaOS, Coolify, Dokploy, Easypanel,
+wrapper and evidence set per commit on #10 for Umbrel, CasaOS, Coolify, Dokploy, Easypanel,
 Zeabur and CapRover.
 
 - [ ] Generate from the supported image/configuration contract; detect drift.
@@ -759,13 +776,24 @@ Zeabur and CapRover.
 **Exit per store:** V17 manual plus wrapper-drift CI. An untested store remains
 unadvertised. Store submission/activation is a separate explicit owner action.
 
+## Final merge checklist
+
+- [ ] P00 and P01–P17 have recorded passing evidence, including manual checks,
+      real published artifacts, upgrades, restores and hosted retirement.
+- [ ] P18 follows P17. Include all seven stores in the final review unless
+      the owner explicitly defers a store. Record each decision separately.
+- [ ] Review the final change against current `main`. Verify the branch and
+      proposed merge, recheck affected evidence, and resolve outstanding findings.
+- [ ] Obtain explicit release-owner authorization for the exact final revision.
+      Keep #10 open until then. Never automatically merge on a green build.
+
 ## Review-to-PR closure ledger
 
-“Implementation” identifies the code owner; “closure” identifies the PR that
+“Implementation” identifies the code owner. “Closure” identifies the package that
 must supply the complete relevant proof. Early schema/helpers do not close a
 finding whose real endpoint, second replica or release target is not yet tested.
 
-| Item | Implementation PR(s) | Closure evidence |
+| Item | Implementation package(s) | Closure evidence |
 |---|---|---|
 | F01 | P04, P08 | P04 V19 privilege matrix; P08 delayed-authority final-write checks |
 | F02 | P03, P04 | P04 V5/V19 actual admin cookie/token from first script subrequest and public SSR |
@@ -808,17 +836,3 @@ finding whose real endpoint, second replica or release target is not yet tested.
 | A10 | P11, P12 | P11 V18 state/path/admin/mode binding; P12 real dated Connect check |
 | A11 | P02, P13 | P02 full PG15/18 matrix; P13 release-date support-policy check |
 | A12 | P00, P17 | P00 pre-flight records; P17 V0/V23 actual dates/exports/revocations/continuing ownership |
-
-## Final check before starting implementation
-
-- [ ] Confirm the baseline/target branch and P00 owner/evidence.
-- [ ] Confirm a real container execution environment; old synthetic proof output
-      does not establish image readiness.
-- [ ] Start P01 only, using its stated files, entrypoint and acceptance rows.
-- [ ] Record surprises as concrete failures and adjust the smallest affected
-      contract/PR boundary with its tests; do not weaken a security invariant or
-      claim completion from an unexecuted future gate.
-
-**Stop for this planning task:** leave the plan ready for review. Do not begin
-P00/P01, create branches, run application/container workloads, commit, push or
-change #10 until the user requests the next action.
