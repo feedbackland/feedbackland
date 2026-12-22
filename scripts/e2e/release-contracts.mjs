@@ -410,6 +410,21 @@ assert.deepEqual(build.strategy.matrix.include, [
   { arch: "arm64", runner: "ubuntu-24.04-arm" },
 ]);
 const native = acceptance.jobs["native-image"];
+assert.equal(native.needs, "widget");
+const host = native.steps.findIndex(
+  (step) => step.with?.name === "target-widget-host",
+);
+assert(host >= 0);
+assert.match(
+  native.steps[host].uses,
+  /^actions\/download-artifact@[0-9a-f]{40}$/,
+);
+assert.equal(native.steps[host].if, "matrix.arch == 'amd64'");
+assert.equal(native.steps[host + 1].if, native.steps[host].if);
+assert.equal(
+  native.steps[host + 1].run,
+  'node --conditions=react-server --import tsx scripts/e2e/target-installations.ts "$RUNNER_TEMP/target-widget-host"',
+);
 assert(
   native.steps.some(
     (step) => !step.if && step.run === "bash ci/rehearse-registry.sh",

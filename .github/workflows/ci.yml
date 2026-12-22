@@ -166,6 +166,7 @@ jobs:
             docker compose -p "$project" -f compose.dev.yml down --volumes
           done
   native-image:
+    needs: widget
     strategy:
       fail-fast: false
       matrix:
@@ -209,6 +210,15 @@ jobs:
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
           node --conditions=react-server --import tsx scripts/e2e/p13-cutover.ts "$first" "$second"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.arch == 'amd64'
+        with:
+          name: target-widget-host
+          path: ${{ runner.temp }}/target-widget-host
+      - name: Rehearse nine target configurations against the local image and packed widget host
+        if: matrix.arch == 'amd64'
+        timeout-minutes: 10
+        run: node --conditions=react-server --import tsx scripts/e2e/target-installations.ts "$RUNNER_TEMP/target-widget-host"
       - name: Rehearse lifecycle or verify the pinned published rc.1 when recorded
         if: matrix.arch == 'amd64'
         run: bash ci/lifecycle.sh

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { load, dump } from "js-yaml";
+import { load } from "js-yaml";
+import { composeConfig } from "./target-environments.mjs";
 import { generate } from "../deploy/easypanel/index.ts";
 
 const read = (file) => readFileSync("deploy/" + file, "utf8");
@@ -24,42 +25,19 @@ function images(app, db) {
   assert.match(db, /^pgvector\/pgvector:pg18@sha256:[0-9a-f]{64}$/);
 }
 function config(input, variables = {}) {
-  return JSON.parse(
-    execFileSync(
-      "docker",
-      [
-        "compose",
-        "--project-name",
-        "store-verification",
-        "--env-file",
-        "/dev/null",
-        "-f",
-        "-",
-        "config",
-        "--format",
-        "json",
-      ],
-      {
-        input: dump(input, { noRefs: true }),
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          APP_SEED: privatePassword,
-          APP_PASSWORD: dashboardPassword,
-          APP_DATA_DIR: "/tmp/board",
-          POSTGRES_PASSWORD: privatePassword,
-          APP_URL: origin,
-          SETUP_CODE: setup,
-          SERVICE_URL_APP_3000: origin + ":3000",
-          SERVICE_URL_APP: origin,
-          SERVICE_PASSWORD_POSTGRES: privatePassword,
-          SERVICE_REALBASE64_32_SETUP: setup,
-          ...variables,
-        },
-        encoding: "utf8",
-      },
-    ),
-  );
+  return composeConfig(input, {
+    APP_SEED: privatePassword,
+    APP_PASSWORD: dashboardPassword,
+    APP_DATA_DIR: "/tmp/board",
+    POSTGRES_PASSWORD: privatePassword,
+    APP_URL: origin,
+    SETUP_CODE: setup,
+    SERVICE_URL_APP_3000: origin + ":3000",
+    SERVICE_URL_APP: origin,
+    SERVICE_PASSWORD_POSTGRES: privatePassword,
+    SERVICE_REALBASE64_32_SETUP: setup,
+    ...variables,
+  });
 }
 const umbrel = doc("umbrel/feedbackland-board/docker-compose.yml");
 const manifest = doc("umbrel/feedbackland-board/umbrel-app.yml");

@@ -1,0 +1,501 @@
+// Local rehearsals of the configuration delivered to each application.
+// Only the verified CI image runs. No accounts, catalogue imports or public installs.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { request } from "node:http";
+import { createServer } from "node:https";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium, type Page } from "playwright";
+import { targetEnvironments } from "../../ci/target-environments.mjs";
+import { validateCode } from "../../lib/config";
+import { command, eventually, toolEnvironment } from "./run";
+import { submitSetup, fixturePassword } from "./setup-browser";
+
+type Env = Record<string, string>;
+type Target = { name: string; app: Env; db: Env; alias: string };
+const docker = (...args: string[]) =>
+  command("docker", args, { timeout: 180000 });
+
+async function ingress(dir: string, hostDir: string) {
+  const key = join(dir, "test.key"),
+    cert = join(dir, "test.crt");
+  await command("openssl", [
+    "req",
+    "-x509",
+    "-newkey",
+    "rsa:2048",
+    "-nodes",
+    "-days",
+    "1",
+    "-subj",
+    "/CN=board.example.test",
+    "-addext",
+    "subjectAltName=DNS:board.example.test,DNS:custom.example.test,DNS:host.independent.test",
+    "-keyout",
+    key,
+    "-out",
+    cert,
+  ]);
+  const upstream = { port: 0, header: "x-forwarded-for", address: "192.0.2.1" };
+  const server = createServer(
+    { key: await readFile(key), cert: await readFile(cert) },
+    (req, res) => {
+      const host = req.headers.host?.split(":")[0];
+      if (host === "host.independent.test") {
+        const file = req.url === "/" ? "index.html" : req.url?.slice(1);
+        if (!file || !/^(index\.html|assets\/[\w.-]+\.js)$/.test(file))
+          return res.writeHead(404).end();
+        res.setHeader(
+          "Content-Type",
+          file.endsWith(".js") ? "text/javascript" : "text/html",
+        );
+        res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+        void readFile(join(hostDir, file)).then(
+          (data) => res.end(data),
+          () => res.writeHead(404).end(),
+        );
+        return;
+      }
+      if (
+        !upstream.port ||
+        !["board.example.test", "custom.example.test"].includes(host ?? "")
+      )
+        return res.writeHead(503).end();
+      // The local proxy controls the selected header. Supply different values
+      // on every other path so a silent fallback cannot pass the session check.
+      const forward = request(
+        {
+          host: "127.0.0.1",
+          port: upstream.port,
+          path: req.url,
+          method: req.method,
+          agent: false,
+          headers: {
+            ...req.headers,
+            "x-forwarded-proto": "https",
+            "x-forwarded-host": req.headers.host,
+            "true-client-ip": "192.0.2.70",
+            "x-real-ip": "192.0.2.71",
+            "x-forwarded-for": "192.0.2.72",
+            [upstream.header]: upstream.address,
+          },
+        },
+        (response) => {
+          res.writeHead(response.statusCode ?? 502, response.headers);
+          response.on("error", () => res.destroy());
+          response.pipe(res);
+        },
+      );
+      forward.on("error", () => {
+        if (!res.headersSent) res.writeHead(502);
+        res.end();
+      });
+      res.on("close", () => forward.destroy());
+      req.pipe(forward);
+    },
+  );
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const bound = server.address();
+  assert(bound && typeof bound !== "string");
+  const base = "https://board.example.test:" + bound.port;
+  return {
+    server,
+    upstream,
+    base,
+    custom: "https://custom.example.test:" + bound.port,
+    host: "https://host.independent.test:" + bound.port,
+  };
+}
+
+async function originChecks(
+  page: Page,
+  base: string,
+  source: string,
+  header: string,
+) {
+  await page.goto(base + "/admin/system");
+  await page.getByText("Board address " + base + " (" + source + ")").waitFor();
+  await page.getByText(header, { exact: true }).first().waitFor();
+  for (const id of ["google", "microsoft", "oidc"]) {
+    await page
+      .getByText(base + "/api/auth/callback/" + id, { exact: true })
+      .waitFor();
+  }
+  await page.goto(base + "/admin/widget");
+  await page
+    .locator("pre")
+    .filter({ hasText: base })
+    .first()
+    .waitFor({ state: "attached" });
+}
+
+async function emailSignIn(page: Page, origin: string) {
+  await page.goto(origin + "/");
+  return page.evaluate(async (password) => {
+    const reply = await fetch("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "admin@fixture.invalid", password }),
+    });
+    const body = await reply.json();
+    const session = await fetch("/api/auth/get-session").then((r) => r.json());
+    return {
+      status: reply.status,
+      invalidOrigin: body?.code === "INVALID_ORIGIN",
+      admin: session?.user?.role === "admin",
+    };
+  }, fixturePassword);
+}
+
+async function submit(page: Page, base: string, host: string) {
+  await page.goto(host);
+  await page.getByLabel("Board origin").fill(base);
+  await page.getByRole("button", { name: "Load widgets" }).click();
+  let requests = 0;
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url() === base + "/api/feedback/create")
+      requests++;
+  });
+  await page.getByRole("button", { name: "Open popover" }).click();
+  const post = "Deployment review " + randomUUID();
+  await page.locator("textarea").fill(post);
+  await page.getByRole("button", { name: "Submit feedback" }).click();
+  await page.getByText("Feedback received", { exact: false }).waitFor();
+  assert.equal(requests, 1);
+  return post;
+}
+
+async function installation(
+  target: Target,
+  edge: Awaited<ReturnType<typeof ingress>>,
+  browser: Awaited<ReturnType<typeof chromium.launch>>,
+  pg: string,
+  image: string,
+  identity: string,
+) {
+  const { name, app, db, alias } = target;
+  const { base, custom, host, upstream } = edge;
+  const network = "fixture-" + randomUUID(),
+    volume = network + "-data",
+    web = network + "-app",
+    storage = network + "-pg";
+  const context = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    serviceWorkers: "block",
+  });
+  const run = async (
+    container: string,
+    ref: string,
+    env: Env,
+    args: string[],
+  ) => {
+    const names = Object.keys(env);
+    for (const key of names)
+      assert(
+        /^(?:PORT|HOSTNAME|NODE_ENV|KEEP_ALIVE_TIMEOUT|NEXT_TELEMETRY_DISABLED|DATABASE_URL|BOARD_DATABASE_URL|POSTGRES_DB|POSTGRES_PASSWORD|APP_URL|SETUP_CODE|BETTER_AUTH_SECRET|CLIENT_IP_HEADER|MAX_IMAGE_STORAGE_BYTES|RENDER_EXTERNAL_URL|RAILWAY_PUBLIC_DOMAIN|RAILWAY_HEALTHCHECK_TIMEOUT_SEC|SERVICE_URL_APP_3000)$/.test(
+          key,
+        ),
+      );
+    await command(
+      "docker",
+      [
+        "run",
+        "--detach",
+        "--name",
+        container,
+        "--network",
+        network,
+        ...names.flatMap((k) => ["--env", k]),
+        ...args,
+        ref,
+      ],
+      { env, timeout: 180000 },
+    );
+  };
+  const sql = (q: string) =>
+    docker(
+      "exec",
+      storage,
+      "psql",
+      "-X",
+      "-U",
+      "postgres",
+      "-d",
+      "feedbackland",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-Atqc",
+      q,
+    );
+  const startDatabase = async () => {
+    await run(storage, pg, db, [
+      "--network-alias",
+      alias,
+      "--mount",
+      "type=volume,source=" + volume + ",target=/var/lib/postgresql",
+    ]);
+    await eventually(
+      () =>
+        docker(
+          "exec",
+          storage,
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "postgres",
+          "-d",
+          "feedbackland",
+        ),
+      (s) => s.includes("accepting connections"),
+    );
+  };
+  const start = async (env: Env) => {
+    await run(web, image, env, [
+      "--pull",
+      "never",
+      "--publish",
+      "127.0.0.1::3000",
+    ]);
+    assert.equal(await docker("inspect", "--format", "{{.Image}}", web), image);
+    const binding = await docker("port", web, "3000/tcp");
+    assert.match(binding, /^127\.0\.0\.1:\d+$/);
+    upstream.port = Number(binding.split(":")[1]);
+    const local = "http://127.0.0.1:" + upstream.port;
+    await eventually(
+      () =>
+        fetch(local + "/api/health", {
+          signal: AbortSignal.timeout(2400),
+        }).then((r) => r.status),
+      (n) => n === 200,
+      90000,
+    );
+    const settings = await fetch(local + "/api/settings", {
+      headers: {
+        host: new URL(base).host,
+        "x-forwarded-host": new URL(base).host,
+        "x-forwarded-proto": "https",
+      },
+      signal: AbortSignal.timeout(5000),
+    }).then((r) => r.json());
+    assert.equal(settings.buildIdentity, identity);
+    assert.equal(settings.appUrl, env.APP_URL ?? base);
+    return docker("logs", web);
+  };
+  const stop = async (...containers: string[]) => {
+    upstream.port = 0;
+    for (const id of containers) {
+      await docker("stop", id);
+      await docker("rm", "-v", id);
+    }
+  };
+  let stage = "prepare",
+    created = false,
+    mounted = false;
+  try {
+    await context.route("**/*", (route) =>
+      [base, host, custom].includes(new URL(route.request().url()).origin)
+        ? route.continue()
+        : route.abort(),
+    );
+    upstream.header = app.CLIENT_IP_HEADER ?? "x-forwarded-for";
+    upstream.address = "192.0.2.1";
+    await docker("network", "create", network);
+    created = true;
+    await docker("volume", "create", volume);
+    mounted = true;
+    stage = "first boot";
+    await startDatabase();
+    const log = await start(app);
+    const logged = Array.from(
+      log.matchAll(/Setup code \(keep private\): ([0-9a-f]{64})/g),
+    );
+    const auto = name === "zeabur" || name === "casaos";
+    assert.equal(logged.length, auto ? 1 : 0);
+    assert.equal(!!app.SETUP_CODE, !auto);
+    const setup = validateCode(
+      "SETUP_CODE",
+      auto ? logged[0][1] : app.SETUP_CODE,
+    );
+    assert(setup && setup !== db.POSTGRES_PASSWORD);
+    for (const secret of [
+      app.SETUP_CODE,
+      app.BETTER_AUTH_SECRET,
+      db.POSTGRES_PASSWORD,
+    ])
+      if (secret)
+        assert(!log.includes(secret), "Unexpected credential in startup log");
+    const managed = name === "render" || name === "railway";
+    assert.equal(!!app.BETTER_AUTH_SECRET, managed);
+    if (managed)
+      assert(
+        validateCode("BETTER_AUTH_SECRET", app.BETTER_AUTH_SECRET) !== setup,
+      );
+    stage = "claim";
+    const page = await context.newPage();
+    await submitSetup(page, base, setup, undefined, true);
+    const checkSecrets = async () => {
+      assert.equal(
+        await sql(
+          'select ("setupCode" is null)::int||\':\'||("authSecret" is null)::int from instance_secret',
+        ),
+        managed ? "1:1" : "1:0",
+      );
+    };
+    await checkSecrets();
+    if (managed) {
+      stage = "initial origin";
+      await originChecks(
+        page,
+        base,
+        name === "render" ? "RENDER_EXTERNAL_URL" : "APP_URL",
+        upstream.header,
+      );
+      assert.equal(
+        await sql(
+          "select count(*) from auth_session where \"ipAddress\"='192.0.2.1'",
+        ),
+        "1",
+      );
+    }
+    stage = "cross-site post";
+    const post = await submit(page, base, host);
+    assert.equal(await sql("select count(*) from feedback"), "1");
+
+    stage = "replace both containers";
+    await page.goto("about:blank");
+    await stop(web, storage);
+    await startDatabase();
+    const next = { ...app };
+    if (name !== "umbrel") delete next.SETUP_CODE;
+    assert(!(await start(next)).includes("Setup code (keep private)"));
+    await checkSecrets();
+    assert.equal(await sql("select count(*) from feedback"), "1");
+    await page.goto(base + "/");
+    await page.getByText(post, { exact: false }).first().waitFor();
+    assert(
+      await page.evaluate(
+        async () =>
+          (await fetch("/api/auth/get-session").then((r) => r.json()))?.user
+            ?.role === "admin",
+      ),
+    );
+
+    if (managed) {
+      stage = "domain before override";
+      upstream.address = "192.0.2.2";
+      assert.deepEqual(await emailSignIn(page, custom), {
+        status: 403,
+        invalidOrigin: true,
+        admin: false,
+      });
+      assert.equal(await sql("select count(*) from auth_session"), "1");
+      await page.goto("about:blank");
+      stage = "domain after override";
+      await stop(web);
+      await start({ ...next, APP_URL: custom });
+      assert.deepEqual(await emailSignIn(page, custom), {
+        status: 200,
+        invalidOrigin: false,
+        admin: true,
+      });
+      await originChecks(page, custom, "APP_URL", upstream.header);
+      assert.equal(
+        await sql(
+          "select count(distinct \"ipAddress\") from auth_session where \"ipAddress\" in ('192.0.2.1','192.0.2.2')",
+        ),
+        "2",
+      );
+    }
+    console.log(
+      "TARGET_REHEARSAL=" +
+        JSON.stringify({
+          name,
+          image,
+          pg,
+          setup: setup.length === 44 ? "base64" : "hex",
+          delivery: auto ? "log" : "injected",
+          replacement: true,
+          session: true,
+          post: true,
+          customDomain: managed,
+          clientAddresses: managed ? 2 : 0,
+        }),
+    );
+  } catch (error) {
+    // Docker logs and browser call details can include generated credentials.
+    const location =
+      error instanceof Error
+        ? error.stack?.match(/target-installations\.ts:\d+:\d+/)?.[0]
+        : undefined;
+    throw new Error(
+      name +
+        " failed during " +
+        stage +
+        " (" +
+        (error instanceof Error ? error.name : "unknown") +
+        ") at " +
+        (location ?? "unknown line"),
+    );
+  } finally {
+    upstream.port = 0;
+    await context.close().catch(() => {});
+    if (created) {
+      for (const id of [web, storage])
+        await docker("rm", "-fv", id).catch(() => {});
+      await Promise.all([
+        mounted && docker("volume", "rm", volume),
+        docker("network", "rm", network),
+      ]);
+    }
+  }
+}
+
+async function main() {
+  const [hostDir, ...extra] = process.argv.slice(2);
+  assert(hostDir && !extra.length);
+  const record = JSON.parse(await readFile("amd64.json", "utf8"));
+  assert.equal(record.sourceCommit, process.env.SOURCE_COMMIT);
+  assert.match(record.configDigest, /^sha256:[a-f0-9]{64}$/);
+  const dir = await mkdtemp(join(tmpdir(), "target-rehearsal-"));
+  try {
+    const edge = await ingress(dir, hostDir);
+    try {
+      const { pg, targets } = targetEnvironments(edge.base);
+      const browser = await chromium.launch({
+        env: toolEnvironment() as Record<string, string>,
+        args: [
+          "--host-resolver-rules=MAP *.test 127.0.0.1",
+          "--no-proxy-server",
+          "--test-third-party-cookie-phaseout",
+        ],
+      });
+      try {
+        for (const target of targets)
+          await installation(
+            target,
+            edge,
+            browser,
+            pg,
+            record.configDigest,
+            record.artifactId + ":" + record.architecture,
+          );
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      edge.server.close();
+      edge.server.closeAllConnections();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
