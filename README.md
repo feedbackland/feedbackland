@@ -38,7 +38,11 @@ Setup asks for its one-time code, your product's name, your name, your email
 and a password. The generated code is in the private startup log.
 
 For a disposable deployment, see [external PostgreSQL](SELFHOSTING.md#external-postgresql)
-and [HTTPS with Caddy](SELFHOSTING.md#https-with-caddy).
+and [HTTPS with Caddy](SELFHOSTING.md#https-with-caddy). Review the
+[deployment templates](SELFHOSTING.md#deployment-templates-and-replicas),
+[backup and restore procedures](SELFHOSTING.md#backups-and-private-restore)
+and [security policy](SECURITY.md) before moving data. Published images
+and one-click installs are still pending release acceptance.
 
 ## The widget
 

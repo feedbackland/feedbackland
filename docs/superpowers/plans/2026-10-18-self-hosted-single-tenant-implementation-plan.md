@@ -2,12 +2,13 @@
 
 Originally dated October 18, 2026.
 
-**December 21, 2026.** Keep [PR #10](https://github.com/feedbackland/feedbackland/pull/10)
+**December 22, 2026.** Keep [PR #10](https://github.com/feedbackland/feedbackland/pull/10)
 open for the whole overhaul. Continue on `single-tenant-self-hosting` in
-reviewable commits. P12 is open. Its next step is [independent review of the
-140 cases](../reviews/2026-11-17-p12-integration-evidence.md#independent-fixture-review).
-Prepare P13 in parallel. Keep the [P00 operator work](../../../deploy/retirement/RECORD.md)
-and [final merge checklist](#final-merge-checklist) visible throughout.
+reviewable commits. The [140 labels were approved](../reviews/2026-11-17-p12-integration-evidence.md#december-21-fixture-approval).
+P12 remains open and further paid runs are paused. The owner deferred the
+[P00 operator work](../../../deploy/retirement/RECORD.md). Continue
+[independent P13 checks](../reviews/2026-12-22-p13-operations.md)
+while preserving every earlier gate and the [final merge checklist](#final-merge-checklist).
 
 **Baseline:** `e159987a9d15d09c0b08c505cf644f34b8470f14`, branch
 `single-tenant-self-hosting`. **Integration PR:** [#10](https://github.com/feedbackland/feedbackland/pull/10).
@@ -691,18 +692,28 @@ Kubernetes, README/SELFHOSTING/env reference, CONTRIBUTING/SECURITY.
 - [x] Add [standalone external PostgreSQL and HTTPS Compose options](../../../SELFHOSTING.md#external-postgresql).
       Exercise the external service with a private CA, switch to HTTPS, and
       confirm the direct port stays closed after recreating the services.
-- [ ] Complete V10 for all read-only routes, strict Kubernetes validation
-      and the manual Neon check. Record the Render and Railway definitions
-      and the resource measurement with 1,000 posts during backfill.
-- [ ] Build both architectures natively, record child digests/identities,
-      enforce same-artifact replicas/Recreate and old-client reload behavior.
-- [ ] Implement validated backups, protected recovery inventory/off-host
-      runbook, preserve/rotate restore, new-volume 17→18 upgrade and first new
-      scheduled backup restoration. Record measured resource/RPO/RTO evidence.
-- [ ] Complete code-generation/dependency cleanup and accurate install/docs
-      claims; keep generated platform code encodings and production PG support
-      policy aligned. Release machinery first publishes edge; GHCR visibility
-      change is a separately recorded release-owner action before rc tagging.
+- [x] Add [Kubernetes](../../../deploy/kubernetes.yaml) with architecture
+      selection and Recreate, strict schema validation, both Render versions
+      and the [Railway definition](../../../deploy/railway/TEMPLATE.md).
+- [x] Add [scheduled backups](../../../SELFHOSTING.md#scheduled-backups-for-the-bundled-database),
+      encrypted inventory and copy tools, guarded restore rotation and the
+      17→18 new-volume overlay. Exercise rollback before writes and restore the
+      first scheduled PG18 dump on a third cluster.
+- [x] Refresh the environment, contributor, security and install guides.
+      Verify schema generation in CI. Reserve server version `1.0.0-rc.1`
+      in source and [remove unused dependencies and UI files](../reviews/2026-12-22-p13-operations.md#dependency-audit).
+- [ ] Record the read-only V10 run, 1,000-post backfill memory measurement
+      and a manual Neon connection using `sslmode=verify-full`.
+- [ ] Record native AMD64 and ARM64 child digests and build identities for
+      this candidate. Confirm the V23 two-replica run, stale form rejection
+      and drawer reload with the embedded query intact.
+- [ ] Finish V4/V22 with controlled OAuth and SMTP checks on restored data
+      and a measured encrypted recovery drill from a separately administered
+      host. Record recovery-point age and elapsed recovery time.
+- [ ] Complete the guarded release workflow, recheck supported PostgreSQL
+      versions and generated platform codes, then follow the separate
+      [owner decision](#release-dependency-before-p14) before any publication.
+      Record the first private edge and separate visibility change before rc tagging.
 
 **Exit:** V4 full, V7 phase 7, V10, V22 full and V23 artifacts/upgrade constraints;
 root package at rc.1. **Next:** public rc.1 operation, then P14.

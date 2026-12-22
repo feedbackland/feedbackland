@@ -1,3 +1,5 @@
+> Historical document. Superseded by the [self-hosted single-tenant design](../specs/2026-09-13-self-hosted-single-tenant-design.md).
+
 # Admin "API" Page — Design
 
 **Date:** 2026-05-25

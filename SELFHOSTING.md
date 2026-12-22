@@ -2,18 +2,18 @@
 
 Run your own feedback board. Your data, your domain, your costs.
 
-> **Implementation status:** P12 includes AI onboarding, active status, transactional boot, one-time setup,
+> **Implementation status:** The current candidate includes AI onboarding, active status, transactional boot, one-time setup,
 > email sign-in/out, comments/voting and session-scoped administration. The drawer
 > uses its own signed bearer session; a first-party administrator cookie never
 > grants it administrative rights. Social sign-in, password reset and operator
 > recovery are available. Posts, comments and logos can include images stored in PostgreSQL.
 > Optional OpenRouter moderation, generated post titles and draft improvements are available.
-> Board and Activity search support exact text and optional semantic matching. Administrators can generate background insight reports. Automated backups and one-click release packaging are later milestones.
+> Board and Activity search support exact text and optional semantic matching. Administrators can generate background insight reports. Opt-in scheduled backups are available for the bundled database. Published images and one-click hosting still require release acceptance.
 > Use a new disposable database and an isolated checkout without hosted credentials.
 
 ## Run it with Docker
 
-Use Docker Engine with Compose or Docker Desktop running Linux containers. Build the image from the same checkout as the Compose file. The published image and managed-host release blueprint are scheduled for later phases.
+Use Docker Engine with Compose or Docker Desktop running Linux containers. Build the image from the same checkout as the Compose file. Build locally until the image is published. For deployment definitions, see [Deployment templates and replicas](#deployment-templates-and-replicas).
 
 ```bash
 git clone --branch single-tenant-self-hosting https://github.com/feedbackland/feedbackland.git
@@ -85,7 +85,72 @@ Keep both files in `COMPOSE_FILE` for upgrades and restarts. Specifying
 only the base file with `-f` can expose the app directly on port 3000.
 Keep the same project name and database settings to retain the same data.
 
+### Deployment templates and replicas
+
+This candidate runs as UID/GID 1000 with a read-only root. Provide writable
+temporary storage at `/tmp` and `/app/.next/cache`. Start with a sizing
+target of 1 GB of RAM and 1 vCPU for app and database together, then measure
+your workload. The CI log line `P13_BACKFILL` reports the highest simultaneous
+sum of app and database memory samples during a browser journey with 1,000
+seeded posts and active indexing. It excludes test infrastructure. A sampled
+peak cannot guarantee a memory limit under other loads.
+
+**Replicas and upgrades.** Use one immutable Linux **child digest**, one
+architecture and identical settings across all replicas. Never mix AMD64
+and ARM64 behind one load balancer. Separate builds from the same commit
+can have different Next.js identities and Server Action keys. Drain and stop
+every old replica, take a recovery bundle, start the new digest, wait for
+`/api/health` and reopen traffic. Allow downtime. Avoid rolling upgrades and
+mixed-version routing. Keep a single-instance host stopped for replacement
+unless you have verified an atomic cutover for new requests. Reload a stale
+tab or drawer before continuing and check whether your last edit succeeded
+before submitting again. Re-enter sensitive setup or recovery fields.
+
+**Kubernetes.** The [template](deploy/kubernetes.yaml) needs a verified,
+published multi-architecture index. The placeholder prevents accidental use
+before publication. Check the release signature and recorded child digests
+first. The renderer selects a single Linux child and its matching node
+architecture. It does not verify signatures. Use a private, mode-0600
+environment file in the intended namespace with `DATABASE_URL` for external
+PostgreSQL and the other operator settings, including `APP_URL`. Keep it out
+of version control.
+
+```sh
+node scripts/render-kubernetes.mjs "$verified_index_digest" amd64 > board.yaml
+kubectl create secret generic feedbackland-config --from-env-file="$private_env"
+kubectl apply --dry-run=server -f board.yaml
+kubectl apply -f board.yaml
+```
+
+For an ARM64 cluster, use `arm64` instead. Review the rendered image digest
+and architecture together. Restrict access to Secrets and enable encryption
+at rest. The Deployment uses `Recreate`, a 1,050-second TCP startup allowance,
+TCP liveness and HTTP readiness. A database outage removes an unready pod
+from service without turning the database into a liveness check. Adapt the
+[optional Ingress](deploy/kubernetes-ingress.yaml) hostname, TLS Secret and
+controller before exposing the service. See the [Kubernetes probe guide](https://kubernetes.io/docs/concepts/workloads/pods/probes/).
+
+**Managed targets.** The [Render candidate](deploy/render-rc.yaml),
+[future stable Blueprint](render.yaml) and [Railway template instructions](deploy/railway/TEMPLATE.md)
+are for review. The image references reserve future releases. Do not start a
+paid deployment from these files until the corresponding image exists and
+the project owner has approved the cost. The Render example budgets 768 MB
+combined, below the sizing target. Check [Render's Blueprint reference](https://render.com/docs/blueprint-spec)
+and the provider's current plans, storage and backup features before use.
+The deployment walkthroughs, live secret generators, provider headers and
+upgrade behavior still require verification on real targets.
+
+Use an upstream-supported PostgreSQL major with pgvector available. The
+candidate checks PostgreSQL 15 and 18 and rehearses the 17 to 18 upgrade.
+Recheck the [PostgreSQL support table](https://www.postgresql.org/support/versioning/)
+at each release. Test a new provider on a disposable database before moving
+a board. For Neon, use its direct hostname with `sslmode=verify-full` and
+the verified CA chain. A private-CA fixture alone cannot establish Neon
+compatibility.
+
 ### Contributor verification
+
+Use a Linux Docker host with per-container cgroup memory accounting. The recovery tests also use Bash, GNU utilities, age and age-keygen. See [Contributing](CONTRIBUTING.md) for the development setup.
 
 Use an isolated checkout without hosted dotenv files or credentials. The
 committed Compose file mounts the Postgres 18 parent data directory correctly
@@ -188,7 +253,7 @@ Use the backup helper from this checkout in a POSIX shell. Give it the exact tit
 For the bundled database, use the same Compose project, directory and Compose files that started the board. The helper reads the running app's database coordinates and selects that project's database service. Substitute your own project and title below.
 
 ```sh
-project=feedbackland-p04-demo
+project=feedbackland-demo
 archive=$(sh scripts/backup-board.sh compose "$project" 'My feedback board' "$HOME/private-backups") || exit 1
 cat "$archive/source.json"
 ```
@@ -223,6 +288,232 @@ If the source used a custom application schema, take its name from `source.json`
 For an external target, create a new empty database and a separate protected libpq service pointing to it. Verify its endpoint and database, then run `pg_restore --dbname='service=feedbackland-restore' --no-owner --no-privileges --no-comments --single-transaction --exit-on-error < "$archive/feedbackland.dump"`.
 
 If the target already provides pgvector in a different schema, have the extension owner move it to the recorded source schema before running the restore. If you created that schema on the target, use the archive inventory with `pg_restore --use-list` and omit only that schema's already-created entry. Stop if relocation is unavailable. Compare counts, hashes, references and the logo before starting the app or housekeeping. Set the restored app's `DATABASE_URL` to the new database, restore the original secrets and start it privately. Verify an existing account can sign in and that its attachments render before switching traffic.
+
+### Scheduled backups for the bundled database
+
+After setup, use the same project and app image as your running board. Set
+`FEEDBACKLAND_IMAGE` in the private project `.env` for repeated commands.
+Create an empty private directory on reliable local storage owned by the
+backup user. The example uses a non-root Linux account. Record its numeric
+UID and GID in `.env` if they differ from 1000.
+
+```sh
+project=feedbackland-demo
+mkdir -m 700 backups
+export BACKUP_UID="$(id -u)" BACKUP_GID="$(id -g)"
+docker compose -p "$project" --profile backup up -d backup
+docker compose -p "$project" logs backup
+```
+
+Look for a new `Verified backup` entry and a matching mode-0600 file.
+The first dump starts immediately. The next starts after the interval
+following completion. Run one scheduler per directory. The profile uses a
+directory lock, a same-directory temporary file, a full archive read and
+atomic rename. A dump, verification or rename failure leaves earlier dumps
+alone and waits the full interval. Check your logs, free space and the age of
+the newest file externally. The service exits on invalid settings. Correct
+the cause and start it again, including after a Docker host restart.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BACKUP_INTERVAL_HOURS` | 24 | Hours between runs, 1–168 |
+| `BACKUP_KEEP` | 14 | Successful local dumps retained, 1–365 |
+| `BACKUP_UID`, `BACKUP_GID` | 1000 each | Numeric owner of the private directory |
+
+Use positive decimal integers without leading zeros. Explicitly empty
+intervals and counts fail validation. A custom `DATABASE_URL` requires the
+libpq service procedure above. A local copy cannot protect against loss of
+the host. Keep a separate encrypted recovery set.
+
+### Encrypted off-host recovery
+
+Use a trusted Linux operator host with Bash, Node.js 24, GNU utilities,
+[age](https://github.com/FiloSottile/age) and [OpenSSH](https://man.openbsd.org/scp).
+These tools run outside the app. Use a private, encrypted workspace. Take a
+fresh verified archive with `scripts/backup-board.sh` as above. Before a
+cutover, record the UTC snapshot time while all writers are stopped.
+
+1. Export a completed installation's private inventory from the secret manager
+   to `inventory.json` in a separate mode-0700 directory. Use mode 0600 for
+   that file. Include the following JSON fields.
+   - `appVersion` and `appImage` identify the running version and immutable
+     image. Also record the Compose files, project, volume and database image.
+   - `authSecretSource` is `database` or `injected`. In the latter case,
+     `environment` must include the original `BETTER_AUTH_SECRET`.
+   - `environment` is an object containing the remaining deployment settings
+     and injected credentials, including database, TLS, OAuth and SMTP values.
+     Exclude `SETUP_CODE` and `RECOVERY_CODE`. A stored AI key is already
+     encrypted in the dump. Keep a provider reconnection method separately.
+   - `domainAndIntegrations` describes the origin, DNS, callbacks, mail sender,
+     routing and configuration needed to restore service. The helper adds
+     PostgreSQL and pgvector versions and schemas in `source.json`.
+2. Create and verify an age identity on a separate recovery device. Keep its
+   private key away from both hosts. Supply only its **public recipient** to
+   the source. Set up a dedicated SSH alias for a separately administered
+   host. Verify its host key independently and provision a private
+   `~/feedbackland-backups` directory there. Bind a restricted account to
+   that location. Supply credentials through the operator's SSH configuration.
+3. Set `inventory_dir` and `recipient` in the operator shell. Use the
+   `archive` path returned by the backup helper. Keep shell tracing off.
+
+```sh
+bundle=$(bash scripts/ops/pack-recovery.sh "$archive" "$inventory_dir" "$recipient") || exit 1
+bash scripts/ops/copy-recovery.sh "$bundle" feedbackland-vault || exit 1
+```
+
+The packer checks permissions, excluded codes and the dump checksum. It
+streams the archive and inventory through `age -r` into a dated encrypted
+bundle. The copy script uses `scp`, verifies SHA-256 over SSH, then renames
+the partial file. Save the printed checksum and path in a separate protected
+record. A retry never overwrites an earlier destination. Investigate partial
+transfers and send a newly packed bundle. Remove temporary plaintext using
+the storage system's secure disposal procedure. Restrict access to all dumps.
+
+Schedule a verified copy at least daily, allowing time for retries. Keep at
+least 14 daily off-host points and any required historical copies. Preserve
+the last verified copy on every failure. Alert on missed copies, failed
+verification and failed drills in your own monitoring. Include the inventory
+even if a managed platform provides a tested backup and export service.
+
+**Recovery drill.** Start a timer before retrieval. Use a new isolated
+workspace, verify the downloaded file against the independently saved
+checksum and decrypt with the recovery identity. Set `bundle`, `identity`
+and `expected_sha256` to the local file paths and saved digest.
+
+```sh
+set -eu
+umask 077
+archive=$(mktemp -d)
+test "$(sha256sum < "$bundle" | cut -d' ' -f1)" = "$expected_sha256"
+age -d -i "$identity" -o "$archive/recovery.tar" "$bundle"
+tar -C "$archive" -xf "$archive/recovery.tar" feedbackland.dump sha256.txt source.json contents.txt inventory.json
+(cd "$archive" && sha256sum -c sha256.txt)
+```
+
+Check the inventory against the source and restore into a **new empty
+target** using the [private restore procedure](#backups-and-private-restore).
+Keep all old writers and schedulers stopped and the target private.
+
+- **Preserve credentials** by restoring the original injected secret before
+  boot, replacing any value generated by a new platform. If the source used
+  a database-generated secret, keep it in the restored database and omit
+  the environment override. Restore OAuth and mail settings. Existing
+  sessions and pending links may still work. For an incident, revoke them
+  before exposure, following the rotation path below.
+- **Rotate intentionally** only after independently checking the target
+  host, database and board. Use the private target service and the actual
+  database name and title. While all writers are stopped, run the following
+  transaction once.
+
+```sh
+PGSERVICE=feedbackland-restore psql -X -v expected_database=feedbackland_restore \
+  -v expected_board='My feedback board' -f scripts/ops/rotate-restored-auth.sql
+```
+
+Rotation revokes restored sessions, pending resets and popup handoffs,
+search sessions and invites. The old Connect cookies become invalid.
+Configure a new high-entropy auth secret consistently on all replicas.
+Password hashes remain usable. Reconnect any stored AI key before enabling
+AI. Check content counts, image hashes, login, restored key readability,
+controlled OAuth callbacks and a password reset to a private mail fixture.
+Block unwanted outbound traffic during the drill. Switch traffic and restart
+scheduled backups only after these checks pass.
+
+Record recovery-point age at the incident and elapsed time through validated
+service recovery. For a test board up to 1 GiB the targets are a 24-hour
+recovery point and a two-hour restore. Both depend on successful off-host
+copies and measured restore drills. Measure your own installation before
+relying on them.
+
+### Upgrade bundled PostgreSQL 17 to 18
+
+Rehearse on an isolated copy first. Use Compose v2.24.4 or newer. Preserve
+the original PG17 files, volume name, app and database image digests, secrets
+and environment. The example uses an existing PG17 project with the original
+file saved as `compose.pg17.yml`, default database and role, a URL-safe
+password and no custom `DATABASE_URL`. Place this checkout's `compose.yml`
+and [overlay](deploy/postgres-major-upgrade.yml) beside it. Keep the original
+project name. Pin the same app artifact for both. Keep public ingress closed.
+
+```sh
+set -eu
+project=feedbackland-demo
+old_board() { docker compose -p "$project" -f compose.pg17.yml "$@"; }
+new_board() { docker compose -p "$project" -f compose.yml -f deploy/postgres-major-upgrade.yml "$@"; }
+old_board stop app
+```
+
+Stop every other writer and the old scheduler, including replicas outside
+this project. With PG17 still running, make a final verified dump using
+the private service procedure and a PG17 or newer client. A private local
+socket inside the PG17 container works when no port is published. Save the
+final bundle and checksum off-host. Set `archive` to the verified directory.
+Keep the source volume untouched. **Never mount it on the new major.**
+
+```sh
+old_board stop db
+mkdir -m 700 backups-next
+new_board --profile backup config --services
+docker volume ls --format '{{.Name}}'
+```
+
+Expect only `app`, `db-next` and `backup-next` in the service list. Stop
+if `${project}_feedbackland-db-next` already exists. Verify you are on the
+intended Docker host. Start only the new database and check its version and
+empty schema. The health check waits for TCP readiness.
+
+```sh
+new_board up -d --wait db-next
+test "$(new_board exec -T db-next sh -c 'cat "$PGDATA/PG_VERSION"')" = 18
+test "$(new_board exec -T db-next psql -XAt -U postgres -d feedbackland -c \
+  "select count(*) from pg_tables where schemaname='public'")" = 0
+(cd "$archive" && sha256sum -c sha256.txt)
+new_board run --rm --no-deps -T --entrypoint pg_restore backup-next \
+  -d feedbackland --no-owner --no-privileges --no-comments \
+  --single-transaction --exit-on-error < "$archive/feedbackland.dump"
+```
+
+Verify the extension schema, counts and hashes before starting the same app
+image privately. Route its original origin to this private instance during
+the rehearsal. Reserve a free loopback port. Stop the one-off app after
+the [credential checks](#encrypted-off-host-recovery).
+
+```sh
+probe=$(new_board run --rm -d --no-deps -p 127.0.0.1:38080:3000 app)
+curl -f --retry 30 --retry-connrefused --retry-delay 3 http://127.0.0.1:38080/api/health
+# Complete the private checks before stopping this probe.
+docker stop "$probe"
+```
+
+At cutover, persist `COMPOSE_FILE=compose.yml:deploy/postgres-major-upgrade.yml`
+in the private Linux project environment. Append your existing TLS overlay
+if applicable. Confirm the effective services and ingress before opening
+traffic. Always use this file set for future starts, backups and upgrades.
+
+```sh
+docker compose -p "$project" --profile backup up -d --wait app backup-next
+docker compose -p "$project" logs backup-next
+```
+
+Use the **first** verified file from `backups-next` for a restore on a third
+empty PG18 cluster. Set `first_dump` to the exact logged file path and use a
+separate verified libpq service with PG18 tools.
+
+```sh
+pg_restore --dbname='service=feedbackland-proof' --no-owner --no-privileges \
+  --no-comments --single-transaction --exit-on-error < "$first_dump"
+```
+
+Recheck the board, login and hashes there before accepting the upgrade.
+Keep the old cluster stopped and the old volume intact for at least 14 days.
+
+**Rollback before accepting writes.** Stop the new app, scheduler and
+`db-next`. Restore the saved PG17 file set, image digests and private
+environment. Start the original database, app and scheduler, verify the
+board and reopen traffic. After new writes, switching back loses those
+changes. Freeze traffic and use tested reconciliation or forward recovery.
+Remove a specifically identified old volume only with separate confirmation
+after retention. Never delete its data directory or remove all project volumes.
 
 ---
 
@@ -427,17 +718,9 @@ own Postgres. Two things it needs:
 
 ---
 
-## Next steps
+## Operator references
 
-Everything here is optional — your board already works without any of it —
-and each is covered in the sections that follow this guide as they land.
-The [AI configuration](#ai-configuration-in-this-development-milestone) section lists the available server settings.
-
-- **Add the widget** — drop a feedback button into your own app.
-- **Use your own domain** — `feedback.yourcompany.com`, with HTTPS.
-- **Sign in with Google**, alongside email and password.
-- **Password resets by email** — optional; without it you can still generate
-  reset links from the admin area.
-- **Upgrading** — the database updates itself; you just take the new version.
-- **Settings reference** — everything configurable. All optional except the
-  database.
+- [Environment examples](.env.example)
+- [Upgrade bundled PostgreSQL 17 to 18](#upgrade-bundled-postgresql-17-to-18)
+- [Security and vulnerability reporting](SECURITY.md)
+- [Testing and release checklist](CONTRIBUTING.md#release-checklist)
