@@ -52,24 +52,24 @@ function openerPolicy(initial) {
 // A fixed, dependency-free release with a public GitHub tag, npm signature,
 // npm publish statement and SLSA v1 provenance. Never execute package code.
 const fixture = {
-  name: "jose",
-  version: "6.2.12",
+  name: "nanoid",
+  version: "6.0.1",
   integrity:
-    "sha512-9NiFmJEex0sy2Dk58j2UGBSHgUs2ypF9eZSu4L6vjOX3Dp96Sw1F3uL+H+D1sx02jZZdzUT0HgvCy59CuvXcWw==",
-  repository: "https://github.com/panva/jose",
-  repoId: "156353247",
-  ownerId: "241506",
-  ref: "refs/tags/v6.2.12",
-  sha: "505a55b8f73536082367b2614cb77e927ba96ec1",
+    "sha512-3wVS3i51pE2pi1k5FFL/95BGfVS0kSsvDVuGXHOtxox/TywUmtgq+3qiTOTbs9J7KfHaXPiN171k/A6dBnaXFw==",
+  repository: "https://github.com/ai/nanoid",
+  repoId: "99401299",
+  ownerId: "19343",
+  ref: "refs/tags/6.0.1",
+  sha: "9247b6dbfe97854e6e136784ae5dde0c672d22c5",
   path: ".github/workflows/release.yml",
-  run: "33957372736",
+  run: "30806684047",
   attempt: "1",
 };
 
 for (const page of [
   "https://accounts.google.com/ServiceLogin",
   "https://login.microsoftonline.com/",
-  "https://login.live.com/",
+  "https://login.live.com/login.srf",
 ]) {
   try {
     openerPolicy(page);
