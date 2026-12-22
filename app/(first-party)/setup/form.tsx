@@ -1,4 +1,5 @@
 "use client";
+import { InstallationForm } from "@/components/app/installation-form";
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,7 +7,11 @@ import { setupAction } from "./actions";
 export function SetupForm() {
   const [state, action, pending] = useActionState(setupAction, null);
   return (
-    <form action={action} className="space-y-5">
+    <InstallationForm
+      action={action}
+      reload={state?.reload}
+      className="space-y-5"
+    >
       {state?.error && <p role="alert">{state.error}</p>}
       <label className="block space-y-2">
         <span>Setup code</span>
@@ -44,6 +49,6 @@ export function SetupForm() {
       <Button type="submit" loading={pending}>
         Create board
       </Button>
-    </form>
+    </InstallationForm>
   );
 }

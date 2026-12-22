@@ -1,15 +1,24 @@
 "use server";
+import { buildIdentity } from "@/lib/settings";
 import { headers } from "next/headers";
 import { DomainError } from "@/lib/domain-error";
 import { completeRecovery } from "@/lib/recovery";
 export async function recoveryAction(
   _previous: {
     error?: string;
+    reload?: boolean;
     restored?: boolean;
     previousPassword?: boolean;
   } | null,
   form: FormData,
-): Promise<{ error?: string; restored?: boolean; previousPassword?: boolean }> {
+): Promise<{
+  reload?: boolean;
+  error?: string;
+  restored?: boolean;
+  previousPassword?: boolean;
+}> {
+  // A cutover can occur after the browser check but before this action.
+  if (form.get("buildIdentity") !== buildIdentity) return { reload: true };
   try {
     return await completeRecovery(
       {

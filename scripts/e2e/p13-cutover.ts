@@ -1,0 +1,338 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer, request } from "node:http";
+import { chromium, type Page } from "playwright";
+import { command, eventually, toolEnvironment } from "./run";
+import { submitSetup, fixturePassword } from "./setup-browser";
+import { recoverForm } from "./social-recovery-browser";
+
+const pg =
+  "pgvector/pgvector@sha256:2358fcba361ed2233a5ed81b5fe4ca779ccb304120ce531a3bf51c0ed7e2bc11";
+
+async function checkCutover() {
+  const [first, second] = process.argv.slice(2);
+  for (const id of [first, second]) assert.match(id, /^sha256:[0-9a-f]{64}$/);
+  assert.notEqual(first, second);
+  const docker = (...args: string[]) =>
+    command("docker", args, { timeout: 180000 });
+  const network = "p13-cutover-" + randomUUID().slice(0, 10);
+  const password = randomBytes(24).toString("hex");
+  const setup = randomBytes(32).toString("hex");
+  const recovery = randomBytes(32).toString("hex");
+  const email = "admin@fixture.invalid";
+  const newPassword = "Restored-" + randomBytes(12).toString("hex");
+  const owned = new Set<string>();
+  const run = async (...args: string[]) => {
+    const id = await docker("run", "-d", "--network", network, ...args);
+    assert.match(id, /^[0-9a-f]{64}$/);
+    owned.add(id);
+    return id;
+  };
+  let ports: number[] = [];
+  let cohort: string[] = [];
+  // Alternate every request within each class. Background polling and assets
+  // cannot accidentally place both the original form and its action on A.
+  const traces: { form: number[]; rsc: number[]; document: number[] }[] = [];
+  let assets = 0;
+  const proxy = createServer((incoming, outgoing) => {
+    if (!ports.length) {
+      outgoing.writeHead(503).end();
+      return;
+    }
+    const route = traces.at(-1)!;
+    const series = incoming.headers["next-action"]
+      ? route.form
+      : incoming.headers.rsc === "1"
+        ? route.rsc
+        : incoming.headers["sec-fetch-dest"] === "document"
+          ? route.document
+          : null;
+    const slot = series
+      ? (series.length + (series === route.form ? 1 : 0)) % 2
+      : assets++ % 2;
+    series?.push(slot);
+    const upstream = request(
+      {
+        host: "127.0.0.1",
+        port: ports[slot],
+        method: incoming.method,
+        path: incoming.url,
+        headers: incoming.headers,
+      },
+      (response) => {
+        outgoing.writeHead(response.statusCode ?? 502, response.headers);
+        response.on("error", () => outgoing.destroy());
+        response.pipe(outgoing);
+      },
+    );
+    upstream.on("error", () => {
+      if (!outgoing.headersSent) outgoing.writeHead(502);
+      outgoing.end();
+    });
+    incoming.on("aborted", () => upstream.destroy());
+    outgoing.on("close", () => upstream.destroy());
+    incoming.pipe(upstream);
+  });
+  const browser = await chromium.launch({
+    env: toolEnvironment() as Record<string, string>,
+  });
+  let created = false;
+  try {
+    await docker("network", "create", network);
+    created = true;
+    await run(
+      "--network-alias",
+      "db",
+      "--tmpfs",
+      "/var/lib/postgresql",
+      "-e",
+      "POSTGRES_PASSWORD=" + password,
+      "-e",
+      "POSTGRES_DB=feedbackland",
+      pg,
+    );
+    proxy.listen(0, "127.0.0.1");
+    await once(proxy, "listening");
+    const address = proxy.address();
+    assert(address && typeof address === "object");
+    const base = "http://127.0.0.1:" + address.port;
+    const replace = async (id: string) => {
+      ports = [];
+      for (const container of cohort) {
+        await docker("stop", "-t", "5", container);
+        await docker("rm", "--volumes", container);
+        owned.delete(container);
+      }
+      cohort = [];
+      const next = [];
+      let identity;
+      for (let i = 0; i < 2; i++) {
+        const container = await run(
+          "--pull",
+          "never",
+          "-p",
+          "127.0.0.1::3000",
+          "--read-only",
+          "--cap-drop",
+          "ALL",
+          "--security-opt",
+          "no-new-privileges",
+          "--tmpfs",
+          "/tmp:size=64m",
+          "--tmpfs",
+          "/app/.next/cache:size=64m",
+          "-e",
+          "DATABASE_URL=postgres://postgres:" +
+            password +
+            "@db:5432/feedbackland",
+          "-e",
+          "APP_URL=" + base,
+          "-e",
+          "SETUP_CODE=" + setup,
+          "-e",
+          "RECOVERY_CODE=" + recovery,
+          id,
+        );
+        cohort.push(container);
+        assert.equal(
+          await docker("inspect", "--format", "{{.Image}}", container),
+          id,
+        );
+        const port = Number(
+          (await docker("port", container, "3000/tcp")).match(
+            /^127\.0\.0\.1:(\d+)$/,
+          )?.[1],
+        );
+        assert(port);
+        await eventually(
+          () =>
+            fetch("http://127.0.0.1:" + port + "/api/health", {
+              signal: AbortSignal.timeout(2000),
+            }).then((r) => r.status),
+          (n) => n === 200,
+          90000,
+        );
+        const got = JSON.parse(
+          await docker("exec", container, "cat", "build-identity.json"),
+        );
+        if (identity) assert.deepEqual(got, identity);
+        if (process.env.SOURCE_COMMIT)
+          assert.equal(got.sourceCommit, process.env.SOURCE_COMMIT);
+        identity = got;
+        next.push(port);
+      }
+      traces.push({ document: [], form: [], rsc: [] });
+      ports = next;
+      return identity;
+    };
+    const storageClean = async (page: Page) => {
+      const safe = await page.evaluate(
+        (values) => {
+          const stored = JSON.stringify([localStorage, sessionStorage]);
+          return values.every((v) => !stored.includes(v));
+        },
+        [setup, recovery, fixturePassword, newPassword],
+      );
+      assert(safe, "Installation secret persisted by the browser");
+    };
+    const fill = async (page: Page, initial: boolean) => {
+      const field = (name: string) => page.getByLabel(name, { exact: true });
+      await field(initial ? "Setup code" : "Recovery code").fill(
+        initial ? setup : recovery,
+      );
+      if (initial) {
+        await field("Board name").fill("Fixture board");
+        await field("Your name").fill("Fixture admin");
+      }
+      await field("Email").fill(email);
+      await field(initial ? "Password" : "New password").fill(
+        initial ? fixturePassword : newPassword,
+      );
+      if (!initial)
+        await page.getByRole("button", { name: "Review recovery" }).click();
+      await storageClean(page);
+    };
+    const reload = async (page: Page) => {
+      await page.getByText(/re-enter your code and password/).waitFor();
+      assert.equal(await page.locator("input[type=password]").count(), 0);
+      await storageClean(page);
+      await Promise.all([
+        page.waitForEvent("load"),
+        page.getByRole("button", { name: "Reload", exact: true }).click(),
+      ]);
+      await page.locator("input[type=password]").first().waitFor();
+      assert.deepEqual(
+        await page
+          .locator("input[type=password]")
+          .evaluateAll((nodes) =>
+            nodes.map((n) => (n as HTMLInputElement).value),
+          ),
+        ["", ""],
+      );
+      await storageClean(page);
+    };
+    const stale = async (page: Page, button: string) => {
+      const trace = traces.at(-1)!;
+      const before = trace.form.length;
+      await page.unroute("**/api/settings");
+      await page.getByRole("button", { name: button, exact: true }).click();
+      await reload(page);
+      assert.equal(trace.form.length, before, "Stale form sent a mutation");
+    };
+    const original = await replace(first);
+    const page = await browser.newPage();
+    // Hold polling off until submit to exercise the gap between two polls.
+    await page.route("**/api/settings", (route) => route.abort());
+    await page.goto(base + "/setup");
+    await fill(page, true);
+    const current = await replace(second);
+    assert.equal(current.sourceTreeHash, original.sourceTreeHash);
+    assert.notEqual(current.artifactId, original.artifactId);
+    await stale(page, "Create board");
+    // Simulate an action already in flight at the boundary. The receiver
+    // must independently refuse the old build even with a valid setup code.
+    await fill(page, true);
+    await page.locator("form").evaluate(
+      (form, oldBuild) => {
+        form.addEventListener("formdata", (event) => {
+          (event as FormDataEvent).formData.set("buildIdentity", oldBuild);
+        });
+      },
+      original.artifactId + ":" + original.architecture,
+    );
+    await page.getByRole("button", { name: "Create board" }).click();
+    await reload(page);
+    assert.equal(traces[1].form.length, 1);
+    await submitSetup(page, base, setup);
+    assert.deepEqual(traces[1].form, [1, 0]);
+    for (let i = 0; i < 2; i++) {
+      const reply = await page.request.get(base + "/admin/activity", {
+        headers: { RSC: "1" },
+      });
+      assert.equal(reply.status(), 200);
+      assert.match(reply.headers()["content-type"], /text\/x-component/);
+    }
+    assert(traces[1].rsc.length >= 2);
+    const recover = await browser.newPage();
+    await recover.route("**/api/settings", (route) => route.abort());
+    await recover.goto(base + "/recover");
+    await fill(recover, false);
+    const drawer = await browser.newPage();
+    const src = base + "/?embed=drawer&mode=light";
+    const widget = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(
+        '<iframe width="540" height="700" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" src="' +
+          src +
+          '"></iframe>',
+      );
+    });
+    widget.listen(0, "127.0.0.1");
+    await once(widget, "listening");
+    try {
+      const host = widget.address();
+      assert(host && typeof host === "object");
+      await drawer.goto("http://127.0.0.1:" + host.port + "/");
+    } finally {
+      widget.close();
+    }
+    const frame = await eventually(
+      async () => drawer.frames().find((f) => f.url().startsWith(base)),
+      Boolean,
+      15000,
+    );
+    assert(frame, "Expected the board inside the cross-origin drawer");
+    await frame
+      .getByRole("textbox", { name: "Your feedback", exact: true })
+      .waitFor();
+    assert.deepEqual(await replace(first), original);
+    await stale(recover, "Confirm recovery");
+    await drawer.bringToFront();
+    await frame.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await Promise.all([
+      drawer.waitForEvent("framenavigated", (f) => f === frame),
+      frame.getByRole("button", { name: "Reload", exact: true }).click(),
+    ]);
+    await frame
+      .getByRole("textbox", { name: "Your feedback", exact: true })
+      .waitFor();
+    assert.equal(frame.url(), src);
+    await recoverForm(recover, base, recovery, email, newPassword);
+    await storageClean(recover);
+    assert.equal(traces[2].form.length, 1);
+    for (const trace of traces) {
+      for (const paths of Object.values(trace)) {
+        paths.forEach((value, i) => {
+          if (i) assert.notEqual(value, paths[i - 1]);
+        });
+      }
+    }
+    console.log(
+      "P13_CUTOVER=" +
+        JSON.stringify({
+          images: [first, second],
+          builds: [original.artifactId, current.artifactId],
+          alternated: traces.map((t) => ({
+            actions: t.form,
+            rsc: t.rsc.length,
+          })),
+          setup: true,
+          recovery: true,
+          staleRequests: 0,
+          lateActionRejected: true,
+          drawerQueryRetained: true,
+        }),
+    );
+  } finally {
+    await browser.close();
+    proxy.closeAllConnections();
+    proxy.close();
+    for (const id of owned) await docker("rm", "-f", "--volumes", id);
+    if (created) await docker("network", "rm", network);
+  }
+}
+void checkCutover().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -1,5 +1,6 @@
 "use client";
-import { useActionState, useRef, useState } from "react";
+import { InstallationForm } from "@/components/app/installation-form";
+import { useActionState, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +13,6 @@ export function RecoveryForm() {
   >(undefined);
   const confirmed = confirmedState === state;
   const [email, setEmail] = useState("");
-  const form = useRef<HTMLFormElement>(null);
   if (state?.restored)
     return (
       <div className="space-y-4">
@@ -31,14 +31,11 @@ export function RecoveryForm() {
       </div>
     );
   return (
-    <form
-      ref={form}
+    <InstallationForm
       action={action}
+      canSubmit={confirmed}
+      reload={state?.reload}
       className="space-y-4"
-      onSubmit={(event) => {
-        if (clientRuntime.mutationsBlocked || !confirmed)
-          event.preventDefault();
-      }}
     >
       {state?.error && <p role="alert">{state.error}</p>}
       <label className="block space-y-2">
@@ -103,13 +100,14 @@ export function RecoveryForm() {
       ) : (
         <Button
           type="button"
-          onClick={() => {
-            if (form.current?.reportValidity()) setConfirmedState(state);
+          onClick={(event) => {
+            if (event.currentTarget.form?.reportValidity())
+              setConfirmedState(state);
           }}
         >
           Review recovery
         </Button>
       )}
-    </form>
+    </InstallationForm>
   );
 }

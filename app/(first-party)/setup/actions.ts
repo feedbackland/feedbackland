@@ -1,12 +1,15 @@
 "use server";
+import { buildIdentity } from "@/lib/settings";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { completeSetup } from "@/lib/setup";
 import { DomainError } from "@/lib/domain-error";
 export async function setupAction(
-  _previous: { error: string } | null,
+  _previous: { error?: string; reload?: boolean } | null,
   form: FormData,
-) {
+): Promise<{ error?: string; reload?: boolean }> {
+  // A cutover can occur after the browser check but before this action.
+  if (form.get("buildIdentity") !== buildIdentity) return { reload: true };
   try {
     await completeSetup(
       {

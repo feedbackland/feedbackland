@@ -13,6 +13,7 @@ import { imageUrl } from "./images/path";
 import { canImproveDraft } from "./llm/content-capabilities";
 import { authCapabilities } from "./auth/discovery";
 export type { PublicSettings } from "./public-settings";
+export const buildIdentity = `${identity.artifactId}:${identity.architecture}`;
 export async function publicSettings(
   requestHeaders: Headers,
 ): Promise<PublicSettings> {
@@ -28,7 +29,7 @@ export async function publicSettings(
     appUrl: origin.appUrl,
     appUrlInferred: origin.inferred,
     version: identity.version,
-    buildIdentity: `${identity.artifactId}:${identity.architecture}`,
+    buildIdentity,
     capabilities: {
       chat: !!settings.setupCompletedAt && (await canImproveDraft()),
       embeddings: !!settings.setupCompletedAt && (await embeddingsAvailable()),
