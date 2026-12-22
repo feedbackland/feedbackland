@@ -186,7 +186,13 @@ for both packed widget and retirement tests. The browser job has a read-only
 checkout. Keep the image and lockfile versions aligned. Check keyboard
 opening, focus inside the board, Escape, return to the trigger and draft
 preservation on a real device before release.
-The release job repeats the Chromium check on the verified package.
+The release job repeats the Chromium check on the verified package using
+the same image. Protected pushes marked `[public-checks]` also rehearse
+this step after the cumulative suite. The [rehearsal](ci/rehearse-widget.sh)
+compares the new package to that run's V5 receipt, reports both digests
+and leaves the package on the disposable runner. It never uploads to npm.
+The real tag workflow requires the independent release guard and the
+protected publication environment.
 
 To reproduce a [receipt](docs/superpowers/reviews/2026-12-22-pr10-release-rehearsals.md#packed-widget-in-server-rendered-apps),
 use a clean checkout and `npm ci` inside it with the workflow's Node and npm

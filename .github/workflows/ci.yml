@@ -93,6 +93,16 @@ jobs:
           name: self-hosting-phase-6
           path: ${{ steps.evidence.outputs.files }}
           retention-days: 14
+      - name: Rehearse the widget release consumer against this V5 receipt
+        if: >-
+          github.event_name == 'push' && github.repository == 'feedbackland/feedbackland' &&
+          github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
+          contains(github.event.head_commit.message, '[public-checks]')
+        env:
+          WIDGET_INTEGRITY: ${{ needs.widget.outputs.integrity }}
+        run: |
+          docker build --target browsers -f ci/phase-six-runner.Dockerfile --tag feedbackland:widget-browsers .
+          bash ci/rehearse-widget.sh
   widget:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -190,7 +200,13 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    # Reserve the optional drill's own 18 minutes, including project cleanup.
+    # Ordinary runs and the per-step deadlines remain unchanged.
+    timeout-minutes: >-
+      ${{ github.event_name == 'push' && matrix.arch == 'amd64' &&
+      github.repository == 'feedbackland/feedbackland' && github.ref_protected &&
+      github.ref == 'refs/heads/single-tenant-self-hosting' &&
+      contains(github.event.head_commit.message, '[p13-drill]') && 48 || 30 }}
     env:
       SOURCE_COMMIT: ${{ github.sha }}
       ARCH: ${{ matrix.arch }}

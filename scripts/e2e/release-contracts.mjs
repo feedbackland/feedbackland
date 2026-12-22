@@ -207,14 +207,21 @@ assert.equal(widget.jobs.publish["runs-on"], "ubuntu-24.04");
 assert.deepEqual(widget.jobs.verify.outputs, {
   integrity: "${{ steps.consumer.outputs.integrity }}",
 });
-assert.deepEqual(
-  widget.jobs.verify.steps.find((s) => s.id === "consumer"),
-  {
-    id: "consumer",
-    run: "node --import tsx ci/widget-consumer.mjs --release",
-    env: { WIDGET_V5_DIGEST: "${{ steps.guard.outputs.widgetDigest }}" },
-  },
+const prepareWidget =
+  "bash ci/widget-browsers.sh --import tsx ci/widget-consumer.mjs --release";
+const releaseConsumer = widget.jobs.verify.steps.findIndex(
+  (s) => s.id === "consumer",
 );
+assert(releaseConsumer > 0);
+assert.deepEqual(
+  widget.jobs.verify.steps[releaseConsumer - 1],
+  consumers[consumerIndex - 1],
+);
+assert.deepEqual(widget.jobs.verify.steps[releaseConsumer], {
+  id: "consumer",
+  run: prepareWidget,
+  env: { WIDGET_V5_DIGEST: "${{ steps.guard.outputs.widgetDigest }}" },
+});
 assert.equal(acceptance.jobs.foundations.needs, "widget");
 assert.equal(
   acceptance.jobs.widget.outputs.integrity,
@@ -236,6 +243,26 @@ assert.equal(
   "${{ runner.temp }}/widget-v5-${{ github.run_attempt }}.txt",
 );
 assert.equal(receipt.with["if-no-files-found"], "error");
+const rehearsalStep = acceptance.jobs.foundations.steps.at(-1);
+assert.equal(rehearsalStep.if, publicCheck.if);
+assert.deepEqual(rehearsalStep.env, {
+  WIDGET_INTEGRITY: "${{ needs.widget.outputs.integrity }}",
+});
+assert.equal(
+  rehearsalStep.run.trim(),
+  consumers[consumerIndex - 1].run + "\nbash ci/rehearse-widget.sh",
+);
+const prepareTest = read("ci/rehearse-widget.sh");
+assert(prepareTest.includes("\n" + prepareWidget + "\n"));
+assert.match(prepareTest, /checkArchive\(bytes, WIDGET_INTEGRITY\)/);
+assert.match(
+  prepareTest,
+  /checkV5Receipt\(WIDGET_INTEGRITY, WIDGET_V5_DIGEST\)/,
+);
+assert.doesNotMatch(
+  prepareTest,
+  /npm publish|GH_TOKEN|GITHUB_TOKEN|NODE_AUTH_TOKEN/,
+);
 assert.equal(
   widget.jobs.publish.steps.at(-2).env.WIDGET_INTEGRITY,
   "${{ needs.verify.outputs.integrity }}",
@@ -244,7 +271,10 @@ assert.deepEqual(widget.jobs.publish.steps.at(-3).with, {
   name: "verified-widget",
   path: "${{ runner.temp }}/packed",
 });
-assert.equal(widget.jobs.verify.steps.at(-1).with.path, "verified-widget.tgz");
+assert.equal(
+  widget.jobs.verify.steps.at(-1).with.path,
+  "${{ runner.temp }}/verified-widget/verified-widget.tgz",
+);
 assert.equal(widget.jobs.verify.steps.at(-1).with.name, "verified-widget");
 assert.equal(widget.jobs.publish.environment, "widget-release");
 assert.deepEqual(widget.jobs.publish.permissions, {
@@ -522,6 +552,11 @@ const drills = native.steps.filter((step) =>
   step.run?.includes("ci/p13-operator.ts"),
 );
 assert.equal(drills.length, 1);
+assert.equal(drills[0]["timeout-minutes"], 18);
+assert.equal(
+  native["timeout-minutes"],
+  "${{ " + drills[0].if + " && 48 || 30 }}",
+);
 assert.equal(
   drills[0].if,
   [

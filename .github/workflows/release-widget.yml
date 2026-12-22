@@ -41,15 +41,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - run: npm ci --no-audit --no-fund
       - run: npm run build -w feedbackland-react
-      - run: npx playwright install --with-deps chromium
+      - run: docker build --target browsers -f ci/phase-six-runner.Dockerfile --tag feedbackland:widget-browsers .
       - id: consumer
-        run: node --import tsx ci/widget-consumer.mjs --release
+        run: bash ci/widget-browsers.sh --import tsx ci/widget-consumer.mjs --release
         env:
           WIDGET_V5_DIGEST: ${{ steps.guard.outputs.widgetDigest }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verified-widget
-          path: verified-widget.tgz
+          path: ${{ runner.temp }}/verified-widget/verified-widget.tgz
           if-no-files-found: error
           retention-days: 1
 

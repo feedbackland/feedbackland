@@ -259,7 +259,11 @@ try {
   const tested = await readFile(archive);
   checkArchive(tested, record.integrity);
   if (process.argv[2] === "--release") {
-    await writeFile("verified-widget.tgz", tested, { flag: "wx" });
+    const output = process.env.WIDGET_OUTPUT_DIR ?? ".";
+    assert(output === "." || output === "/tmp/verified-widget");
+    await writeFile(join(output, "verified-widget.tgz"), tested, {
+      flag: "wx",
+    });
   }
   if (process.env.GITHUB_OUTPUT)
     await appendFile(
