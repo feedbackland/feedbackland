@@ -1,16 +1,10 @@
 "use client";
 
-import React, {
-  useCallback,
-  useRef,
-  useState,
-  type SyntheticEvent,
-} from "react";
+import { useCallback, useRef, useState } from "react";
 import ReactCrop, {
   centerCrop,
   makeAspectCrop,
-  type Crop,
-  type PixelCrop,
+  type PercentCrop,
 } from "react-image-crop";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,7 +20,7 @@ function centerAspectCrop(
   mediaWidth: number,
   mediaHeight: number,
   aspect: number,
-): Crop {
+): PercentCrop {
   return centerCrop(
     makeAspectCrop(
       {
@@ -43,10 +37,7 @@ function centerAspectCrop(
   );
 }
 
-function getCroppedImg(
-  image: HTMLImageElement,
-  crop: PixelCrop,
-): Promise<Blob> {
+function getCroppedImg(image: ImageBitmap, crop: PercentCrop): Promise<Blob> {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
 
@@ -54,10 +45,8 @@ function getCroppedImg(
     throw new Error("Image cropping is unavailable.");
   }
 
-  const { naturalWidth, naturalHeight, width, height } = image;
-
-  const scaleX = naturalWidth / width,
-    scaleY = naturalHeight / height;
+  const scaleX = image.width / 100,
+    scaleY = image.height / 100;
   const sourceX = crop.x * scaleX,
     sourceY = crop.y * scaleY;
   const sourceWidth = crop.width * scaleX,
@@ -104,44 +93,59 @@ export function ImageCropper({
   onCrop: (croppedImage: Blob) => Promise<void>;
 }) {
   const aspect = 1;
-  const imgRef = useRef<HTMLImageElement | null>(null);
-  // Only preview the locally selected raster file. Tie the object URL to
-  // the image node so closing or replacing the preview releases it.
+  const original = useRef<ImageBitmap | null>(null);
+  const [crop, setCrop] = useState<PercentCrop>();
+  const [error, setError] = useState("");
+  const [processing, setProcessing] = useState(false);
+
+  // The preview gets pixels only. Retain the original bitmap for the final
+  // crop so scaling the preview or resizing the dialog cannot reduce quality.
   const preview = useCallback(
-    (image: HTMLImageElement | null) => {
-      if (!image) return;
-      const url = URL.createObjectURL(file);
-      imgRef.current = image;
-      image.src = url;
+    (canvas: HTMLCanvasElement | null) => {
+      if (!canvas) return;
+      let active = true;
+      setCrop(undefined);
+      setError("");
+      async function draw(target: HTMLCanvasElement) {
+        const ctx = target.getContext("2d");
+        if (!ctx) throw new Error("Canvas unavailable");
+        const image = await createImageBitmap(file, {
+          imageOrientation: "from-image",
+        });
+        if (!active) {
+          image.close();
+          return;
+        }
+        original.current = image;
+        const scale = Math.min(1, 2000 / Math.max(image.width, image.height));
+        target.width = Math.max(1, Math.round(image.width * scale));
+        target.height = Math.max(1, Math.round(image.height * scale));
+        ctx.drawImage(image, 0, 0, target.width, target.height);
+        setCrop(centerAspectCrop(image.width, image.height, aspect));
+      }
+      void draw(canvas).catch(() => {
+        if (!active) return;
+        original.current?.close();
+        original.current = null;
+        setError(
+          "This browser could not decode the logo. Cancel and choose another image.",
+        );
+      });
       return () => {
-        imgRef.current = null;
-        URL.revokeObjectURL(url);
+        active = false;
+        original.current?.close();
+        original.current = null;
       };
     },
     [file],
   );
-  const [crop, setCrop] = useState<Crop>();
-  const [completedCrop, setCompletedCrop] = useState<PixelCrop>();
-  const [error, setError] = useState("");
-  const [processing, setProcessing] = useState(false);
-
-  function onImageLoad(e: SyntheticEvent<HTMLImageElement>) {
-    const { width, height } = e.currentTarget;
-    setCrop(centerAspectCrop(width, height, aspect));
-  }
-
-  function onCropComplete(crop: PixelCrop) {
-    if (imgRef.current && crop.width && crop.height) {
-      setCompletedCrop(crop);
-    }
-  }
 
   async function handleOnCrop() {
-    if (!completedCrop || !imgRef.current || processing) return;
+    if (!crop?.width || !crop.height || !original.current || processing) return;
     setProcessing(true);
     setError("");
     try {
-      await onCrop(await getCroppedImg(imgRef.current, completedCrop));
+      await onCrop(await getCroppedImg(original.current, crop));
     } catch {
       setError(
         "The logo could not be cropped. Choose another image and try again.",
@@ -168,23 +172,14 @@ export function ImageCropper({
           <ReactCrop
             crop={crop}
             onChange={(_, percentCrop) => setCrop(percentCrop)}
-            onComplete={(c) => onCropComplete(c)}
             aspect={aspect}
             className="max-w-full"
           >
-            {/* ReactCrop needs the original local blob and intrinsic pixel size. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <canvas
               ref={preview}
-              className="block h-auto max-h-96 max-w-full rounded-none"
-              alt="Image Cropper"
-              onLoad={onImageLoad}
-              onError={() => {
-                setCompletedCrop(undefined);
-                setError(
-                  "This browser could not decode the logo. Cancel and choose another image.",
-                );
-              }}
+              className="block h-auto max-h-96 max-w-full touch-none rounded-none"
+              role="img"
+              aria-label="Image Cropper"
             />
           </ReactCrop>
         </div>
@@ -207,7 +202,7 @@ export function ImageCropper({
             size={"sm"}
             className="w-fit"
             onClick={handleOnCrop}
-            disabled={!completedCrop || processing}
+            disabled={!crop?.width || !crop.height || processing}
             loading={processing}
           >
             <UploadIcon className="mr-1.5 size-4" />

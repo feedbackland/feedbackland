@@ -265,10 +265,21 @@ export async function attachmentInteractions(page: Page, base: string) {
       mimeType: "image/png",
       buffer: samples.png,
     });
-    const preview = await dialog
-      .getByRole("img", { name: "Image Cropper" })
-      .getAttribute("src");
-    assert(preview && preview.startsWith("blob:" + new URL(base).origin + "/"));
+    const preview = dialog.getByRole("img", { name: "Image Cropper" });
+    await preview.waitFor();
+    await eventually(
+      () =>
+        preview.evaluate(
+          (canvas) =>
+            canvas instanceof HTMLCanvasElement &&
+            !canvas.hasAttribute("src") &&
+            canvas.width === 2 &&
+            canvas.height === 1 &&
+            canvas.getContext("2d")?.getImageData(0, 0, 1, 1).data[3] === 255,
+        ),
+      (drawn) => drawn,
+      5000,
+    );
     held = await hold();
     await dialog.getByRole("button", { name: "Crop and upload" }).click();
     await held.sent();
@@ -277,16 +288,6 @@ export async function attachmentInteractions(page: Page, base: string) {
       await dialog.getByRole("button", { name: dismiss, exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     await held.release();
-    assert(
-      await page.evaluate(async (url) => {
-        try {
-          await fetch(url);
-          return false;
-        } catch {
-          return true;
-        }
-      }, preview),
-    );
   }
   await logoInput.setInputFiles({
     name: "unreadable.png",
