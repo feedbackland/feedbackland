@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { load } from "js-yaml";
 import { checkEnvironment } from "../../ci/release-environment.mjs";
+import { branch } from "../../ci/release-rules.mjs";
 import { checkWidget } from "../../ci/check-widget-release.mjs";
 import { checkTags, releasePlan } from "../../ci/server-release.mjs";
 
@@ -62,7 +63,7 @@ const acceptance = load(read(".github/workflows/ci.yml"));
 const release = load(read(".github/workflows/release.yml"));
 // Exercise the actual integration branches configured for push checks.
 const branches = acceptance.on.push.branches.filter((name) => name !== "main");
-assert(branches.length > 0);
+assert.deepEqual(branches, [branch]);
 for (const name of branches)
   assert.throws(() => releasePlan({ ...push, ref: "refs/heads/" + name }));
 const widget = load(read(".github/workflows/release-widget.yml"));

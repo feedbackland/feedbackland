@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { authorize, releaseContext } from "../../ci/release-source.mjs";
 import { verifyDecision } from "../../ci/pr10-release.mjs";
-import { policies, verifyRules } from "../../ci/release-rules.mjs";
+import { branch, policies, verifyRules } from "../../ci/release-rules.mjs";
 
 const cwd = mkdtempSync(join(tmpdir(), "pr10-release-"));
 const git = (...args) =>
@@ -33,7 +33,6 @@ const commit = (name) => {
   return git("rev-parse", "HEAD");
 };
 const repo = "feedbackland/feedbackland";
-const branch = "single-tenant-self-hosting";
 const id = 887921535;
 const owners = [188347438, 28001064];
 const merge = "b".repeat(40);
