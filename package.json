@@ -89,7 +89,7 @@
     "cmdk": "^1.1.1",
     "date-fns": "^4.4.0",
     "dequal": "^2.0.3",
-    "dompurify": "^3.4.15",
+    "dompurify": "^3.5.0",
     "embla-carousel-react": "^8.6.0",
     "firebase": "^12.19.0",
     "firebase-admin": "^14.4.0",
