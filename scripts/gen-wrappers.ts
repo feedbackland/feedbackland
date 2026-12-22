@@ -21,15 +21,16 @@ const version: string = manifest.version;
 assert.match(version, /^1\.\d+\.\d+(-rc\.\d+)?$/);
 const recordPath = "deploy/releases/" + version + ".json";
 const record = existsSync(recordPath) ? JSON.parse(read(recordPath)) : null;
-const digest = record
-  ? verifyRecord(version, record, {
-      schemaVersion: 2,
-      mediaType: "application/vnd.oci.image.index.v1+json",
-      manifests: record.children.flatMap(
-        (child: { manifests: unknown[] }) => child.manifests,
-      ),
-    })
-  : "PENDING_SIGNED_INDEX";
+const digest =
+  record && !version.includes("-rc.")
+    ? verifyRecord(version, record, {
+        schemaVersion: 2,
+        mediaType: "application/vnd.oci.image.index.v1+json",
+        manifests: record.children.flatMap(
+          (child: { manifests: unknown[] }) => child.manifests,
+        ),
+      })
+    : "PENDING_SIGNED_INDEX";
 
 type Service = {
   image: string;
@@ -123,12 +124,12 @@ const envMap = (values: Record<string, string>) =>
   );
 
 // Store renderers
-// The app-scoped database seed is not the board claim credential. The
-// server generates that separately and clears it on a successful claim.
+// Umbrel derives a distinct 64-hex dashboard password for this app.
+// Never use the database seed as the board claim credential.
 const home = compose(
   "${APP_SEED:?Missing app seed}",
-  {},
-  "${APP_DATA_DIR:?Missing app data directory}/postgres",
+  { SETUP_CODE: "${APP_PASSWORD:?Missing private app password}" },
+  "${APP_DATA_DIR:?Missing app data directory}/data/postgres",
 );
 generated.umbrel = {
   "umbrel-app-store.yml": doc({
@@ -136,14 +137,16 @@ generated.umbrel = {
     name: "Feedbackland Community",
   }),
   [name + "/umbrel-app.yml"]: doc({
-    manifestVersion: 1,
+    manifestVersion: "2.1.1",
     id: name,
     name: title,
     tagline: "Collect feedback on your own server",
     category: "productivity",
     version,
     port: 38214,
-    description: description + " " + instructions,
+    description:
+      description +
+      " On a trusted network, use the app password shown in Umbrel as the one-time setup code. Choose a separate password for the board administrator.",
     developer: title,
     website: repo,
     submitter: title,
@@ -154,8 +157,8 @@ generated.umbrel = {
     dependencies: [],
     gallery: [],
     path: "",
-    defaultUsername: "",
-    defaultPassword: "",
+    deterministicPassword: true,
+    storage: { dataRoot: "data" },
     torOnly: false,
   }),
   [name + "/docker-compose.yml"]: doc({

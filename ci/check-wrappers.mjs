@@ -10,6 +10,7 @@ const read = (file) => readFileSync("deploy/" + file, "utf8");
 const doc = (file) => load(read(file));
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const privatePassword = randomBytes(32).toString("hex");
+const dashboardPassword = randomBytes(32).toString("hex");
 const setup = randomBytes(32).toString("base64");
 const origin = "https://board.example";
 const appImages = new Set(),
@@ -19,6 +20,7 @@ function images(app, db) {
   dbImages.add(db);
   assert(app.startsWith("ghcr.io/feedbackland/feedbackland:" + version + "@"));
   assert.match(app, /@(?:PENDING_SIGNED_INDEX|sha256:[0-9a-f]{64})$/);
+  if (version.includes("-rc.")) assert(app.endsWith("@PENDING_SIGNED_INDEX"));
   assert.match(db, /^pgvector\/pgvector:pg18@sha256:[0-9a-f]{64}$/);
 }
 function config(input) {
@@ -43,6 +45,7 @@ function config(input) {
           PATH: process.env.PATH,
           HOME: process.env.HOME,
           APP_SEED: privatePassword,
+          APP_PASSWORD: dashboardPassword,
           APP_DATA_DIR: "/tmp/board",
           POSTGRES_PASSWORD: privatePassword,
           APP_URL: origin,
@@ -57,9 +60,14 @@ function config(input) {
   );
 }
 const umbrel = doc("umbrel/feedbackland-board/docker-compose.yml");
-assert.equal(
-  doc("umbrel/feedbackland-board/umbrel-app.yml").id,
-  doc("umbrel/umbrel-app-store.yml").id + "-board",
+const manifest = doc("umbrel/feedbackland-board/umbrel-app.yml");
+assert.equal(manifest.id, doc("umbrel/umbrel-app-store.yml").id + "-board");
+assert.equal(manifest.manifestVersion, "2.1.1");
+assert.equal(manifest.deterministicPassword, true);
+assert(!Object.hasOwn(manifest, "defaultPassword"));
+assert.deepEqual(manifest.storage, { dataRoot: "data" });
+assert(
+  umbrel.services.app.environment.SETUP_CODE.startsWith("${APP_PASSWORD:?"),
 );
 assert.deepEqual(umbrel.services.app_proxy.environment, {
   APP_HOST: "feedbackland-board_app_1",
@@ -94,6 +102,15 @@ for (const [store, template] of Object.entries({
   if (["coolify", "dokploy"].includes(store)) {
     assert.equal(app.environment.SETUP_CODE, setup);
     assert.equal(app.environment.APP_URL, origin);
+  } else if (store === "umbrel") {
+    assert.equal(db.volumes[0].source, "/tmp/board/data/postgres");
+    assert.equal(app.environment.SETUP_CODE, dashboardPassword);
+    assert.notEqual(
+      app.environment.SETUP_CODE,
+      db.environment.POSTGRES_PASSWORD,
+    );
+    assert(!Object.hasOwn(db.environment, "SETUP_CODE"));
+    assert(!app.environment.DATABASE_URL.includes(dashboardPassword));
   } else assert.equal(app.environment.SETUP_CODE, undefined);
 }
 const dokploy = JSON.parse(

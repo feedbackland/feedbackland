@@ -11,7 +11,7 @@ services:
       POSTGRES_PASSWORD: ${APP_SEED:?Missing app seed}
       POSTGRES_DB: feedbackland
     volumes:
-      - ${APP_DATA_DIR:?Missing app data directory}/postgres:/var/lib/postgresql
+      - ${APP_DATA_DIR:?Missing app data directory}/data/postgres:/var/lib/postgresql
     healthcheck:
       test:
         - CMD-SHELL
@@ -32,6 +32,7 @@ services:
       NEXT_TELEMETRY_DISABLED: "1"
       KEEP_ALIVE_TIMEOUT: "65000"
       DATABASE_URL: postgres://postgres:${APP_SEED:?Missing app seed}@db:5432/feedbackland
+      SETUP_CODE: ${APP_PASSWORD:?Missing private app password}
     healthcheck:
       test:
         - CMD

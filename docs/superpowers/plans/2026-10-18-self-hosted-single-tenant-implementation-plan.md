@@ -811,7 +811,7 @@ Zeabur and CapRover.
 - [x] [Generate all seven drafts](../../../deploy/STORES.md) from the
       image/configuration contract. Validate committed output and detect drift.
 - [ ] Regenerate against the signed stable distribution index. Verify code
-      delivery on each store, including the unresolved Umbrel password panel.
+      delivery on each store, including the [Umbrel app password panel](../../../deploy/umbrel/REVIEW.md).
 - [ ] Walk actual install, generated code retrieval, setup and restart persistence.
 
 **Exit per store:** V17 manual plus wrapper-drift CI. An untested store remains

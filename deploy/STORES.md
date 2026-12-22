@@ -1,8 +1,9 @@
 # Store packaging and verification
 
 These are unlisted review files. No target has passed an installation. The
-literal `PENDING_SIGNED_INDEX` prevents pulls until a release owner verifies
-the matching signed index and checks in its release record. Never substitute
+literal `PENDING_SIGNED_INDEX` prevents pulls throughout the candidate
+series. For a stable version, the release owner must verify the matching
+signed index and check in its release record. Never substitute
 a different version, a local image ID or an architecture-specific child.
 
 From the repository root, after `npm ci`, run the following.
@@ -37,7 +38,9 @@ approved stable version. Do not list or advertise the app before sign-off.
    32 random bytes. Never put this value in a report or capture. If generated
    privately by the app, restrict log access before first boot and confirm the
    host does not forward these logs elsewhere. Stop if the code is unavailable.
-3. Claim the board at `/setup`. Remove injected setup values. Restart both
+3. Claim the board at `/setup`. Remove injected setup values where the
+   platform allows it. Umbrel supplies its app password again at boot.
+   Verify that the board keeps the consumed code cleared. Restart both
    services and verify the code cannot be reused. Post, restart again, verify
    the post and sign in. Confirm HTTPS callbacks and widget access on a public
    installation. Stop all replicas before replacing an image. Demonstrate

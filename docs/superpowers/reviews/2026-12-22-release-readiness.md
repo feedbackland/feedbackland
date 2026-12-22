@@ -75,7 +75,32 @@ domain and client-IP behavior, cost, recovery and update observations remain ope
   format checks. Each has a separate manual review record. The current
   image placeholder deliberately prevents installation. Verify private code
   retrieval and persistence on each real platform before endorsement.
-  The planned Umbrel password panel needs separate validation.
+  The [Umbrel manifest](../../../deploy/umbrel/REVIEW.md) uses its private
+  app password panel and passes the upstream 2.1.1 schema. A real device
+  still needs to confirm the displayed value and persistent storage.
+
+### Additional isolated checks
+
+The hosted overlay on a clean archive of `be7fada3` passed a locked install,
+widget build and application typecheck. The production build passed with
+synthetic service configuration and local font fixtures after the hosted
+Google Fonts requests failed. Ten direct calls to each of the two server
+actions with valid fixture inputs returned the closed response. Invalid
+inputs failed validation. The registry copy of `feedbackland-react@2.12.1`
+also completed the drawer handshake and received a readable HTTP 410
+from the local parking service. No hosted deployment was changed.
+
+The local standalone build at `5bd9103f` exercised the four Compose
+definitions and the three other stores' service environments in isolated
+Docker projects. The PG18.7 Linux AMD64 filesystem came from the pinned
+pgvector index. A flattened local import preserved the upstream runtime
+configuration to fit the test host. The test supplied private volumes,
+loopback ports and fixture values in place of store dashboards and proxies.
+Each board was claimed through the UI. After replacing both containers,
+the session, stored post, setup closure and a fresh login passed on all
+seven. The revised Umbrel case also verified that the stored setup code
+remained empty despite receiving the same app password on restart.
+These checks do not establish native installation or recovery on any store.
 
 ## Release and dependency audit
 

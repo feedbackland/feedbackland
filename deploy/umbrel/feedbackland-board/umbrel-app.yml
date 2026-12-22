@@ -1,11 +1,11 @@
-manifestVersion: 1
+manifestVersion: 2.1.1
 id: feedbackland-board
 name: Feedbackland
 tagline: Collect feedback on your own server
 category: productivity
 version: 1.0.0-rc.1
 port: 38214
-description: Collect feedback, discuss ideas and track a public roadmap on your own server. On a private network, copy the one-time setup code from the app logs. Complete setup before sharing the URL.
+description: Collect feedback, discuss ideas and track a public roadmap on your own server. On a trusted network, use the app password shown in Umbrel as the one-time setup code. Choose a separate password for the board administrator.
 developer: Feedbackland
 website: https://github.com/feedbackland/feedbackland
 submitter: Feedbackland
@@ -16,6 +16,7 @@ icon: https://raw.githubusercontent.com/feedbackland/feedbackland/server-v1.0.0-
 dependencies: []
 gallery: []
 path: ""
-defaultUsername: ""
-defaultPassword: ""
+deterministicPassword: true
+storage:
+  dataRoot: data
 torOnly: false
