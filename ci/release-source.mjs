@@ -20,7 +20,7 @@ import {
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 
-async function readPackage() {
+export async function readPackage() {
   assert(process.env.GH_TOKEN);
   const response = await fetch(
     "https://api.github.com/users/feedbackland/packages/container/feedbackland",

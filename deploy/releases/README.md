@@ -43,6 +43,14 @@ Run the same three commands **without** `--create` before issuing any tag.
   permissions, action pins and publication scripts before creating any tag.
   Keep all other workflows free of publish credentials.
 
+Changes to the release guards on the protected integration branch run a
+[read-only access test](../../.github/workflows/release-access.yml) with the
+server guard's Actions permissions. This checks API access before an immutable
+tag is at risk. Review any failure before proceeding. A package lookup can
+return 404 for an inaccessible package. Verify the actual registry state as
+an owner. The test has no deployment environment or write permission and
+cannot substitute for the live checks on a tag.
+
 ## Authorize one exact version
 
 1. Check out the current `single-tenant-self-hosting` head. Include the current
@@ -120,6 +128,8 @@ private report and receipts outside the repository and CI artifacts.
   A partial publication requires owner reconciliation.
 - Closing #10 ends this exception. Remove the special edge trigger and its
   matching environment and ruleset patterns together when retiring the code.
+  Remove the [PR-specific access check](../../.github/workflows/release-access.yml)
+  at the same time.
   Keep the released Git tags protected and preserve the ordinary main rules.
 
 See GitHub's [push event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push),

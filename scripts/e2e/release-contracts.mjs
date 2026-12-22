@@ -61,6 +61,7 @@ assert.deepEqual(checkTags(stable, ["1.2.4"]).tags, ["1.2.3"]);
 
 const read = (file) => readFileSync(file, "utf8");
 const acceptance = load(read(".github/workflows/ci.yml"));
+const access = load(read(".github/workflows/release-access.yml"));
 const release = load(read(".github/workflows/release.yml"));
 // Exercise the actual integration branches configured for push checks.
 const branches = acceptance.on.push.branches.filter((name) => name !== "main");
@@ -327,7 +328,7 @@ for (const kind of ["widget", "server"]) {
   assert.throws(() => checkEnvironment(kind, environment, refs));
 }
 const readOnly = { contents: "read" };
-for (const workflow of [acceptance, release, widget]) {
+for (const workflow of [acceptance, release, widget, access]) {
   assert.deepEqual(workflow.permissions, readOnly);
   for (const job of Object.values(workflow.jobs)) {
     if (workflow === acceptance)
@@ -340,6 +341,24 @@ assert.deepEqual(release.on, {
   push: { branches: ["main"], tags: ["server-v*", "server-pr10-edge-*"] },
 });
 const { guard, build, publish } = release.jobs;
+assert.deepEqual(Object.keys(access.on), ["push"]);
+assert.deepEqual(access.on.push.branches, [branch]);
+assert(!access.on.push.tags);
+assert.deepEqual(Object.keys(access.jobs), ["access"]);
+const probe = access.jobs.access;
+assert.equal(
+  probe.if,
+  "github.repository == 'feedbackland/feedbackland' && github.ref_protected",
+);
+assert.deepEqual(probe.permissions, guard.permissions);
+assert(!probe.environment && !probe.env && !probe.outputs);
+assert.deepEqual(
+  probe.steps.map((s) => s.uses ?? s.run),
+  [guard.steps[0].uses, guard.steps[1].uses, "node ci/release-access.mjs"],
+);
+assert.equal(probe.steps[0].with["persist-credentials"], false);
+assert.equal(probe.steps[1].with["package-manager-cache"], false);
+assert.deepEqual(probe.steps[2].env, { GH_TOKEN: "${{ github.token }}" });
 for (const job of [guard, widget.jobs.verify]) {
   const audit = job.steps.find(
     (s) =>
