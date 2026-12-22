@@ -179,6 +179,24 @@ async function checkCutover() {
       );
       assert(safe, "Installation secret persisted by the browser");
     };
+    const settingsPath = (response: { url(): string }) =>
+      response.url() === base + "/api/settings";
+    const ready = async (page: Page, expected: string) => {
+      // The load event can precede hydration. Observe a real provider poll
+      // from this document before typing or draining its replicas.
+      const [response] = await Promise.all([
+        page.waitForResponse(settingsPath, { timeout: 15000 }),
+        page.evaluate(() =>
+          window.dispatchEvent(new Event("feedbackland-settings")),
+        ),
+      ]);
+      assert.equal(response.status(), 200);
+      assert.equal((await response.json()).buildIdentity, expected);
+      assert.equal(
+        await page.locator('form input[name="buildIdentity"]').inputValue(),
+        expected,
+      );
+    };
     const fill = async (page: Page, initial: boolean) => {
       const field = (name: string) => page.getByLabel(name, { exact: true });
       await field(initial ? "Setup code" : "Recovery code").fill(
@@ -196,8 +214,12 @@ async function checkCutover() {
         await page.getByRole("button", { name: "Review recovery" }).click();
       await storageClean(page);
     };
-    const reload = async (page: Page) => {
-      await page.getByText(/re-enter your code and password/).waitFor();
+    const reload = async (page: Page, expected: string) => {
+      const notice = page.getByRole("alert").filter({
+        hasText:
+          "Reload to verify the current version, then re-enter your code and password.",
+      });
+      await notice.waitFor();
       assert.equal(await page.locator("input[type=password]").count(), 0);
       await storageClean(page);
       await Promise.all([
@@ -205,6 +227,7 @@ async function checkCutover() {
         page.getByRole("button", { name: "Reload", exact: true }).click(),
       ]);
       await page.locator("input[type=password]").first().waitFor();
+      await ready(page, expected);
       assert.deepEqual(
         await page
           .locator("input[type=password]")
@@ -215,37 +238,50 @@ async function checkCutover() {
       );
       await storageClean(page);
     };
-    const stale = async (page: Page, button: string) => {
+    const stale = async (page: Page, button: string, expected: string) => {
       const trace = traces.at(-1)!;
       const before = trace.form.length;
+      assert(
+        await page
+          .locator("form")
+          .evaluate(
+            (form) => form instanceof HTMLFormElement && form.checkValidity(),
+          ),
+        "Installation form must be valid at cutover",
+      );
       await page.unroute("**/api/settings");
-      await page.getByRole("button", { name: button, exact: true }).click();
-      await reload(page);
+      const [response] = await Promise.all([
+        page.waitForResponse(settingsPath, { timeout: 15000 }),
+        page.getByRole("button", { name: button, exact: true }).click(),
+      ]);
+      assert.equal(response.status(), 200, "Replacement settings unavailable");
+      assert.equal((await response.json()).buildIdentity, expected);
+      await reload(page, expected);
       assert.equal(trace.form.length, before, "Stale form sent a mutation");
     };
     const original = await replace(first);
+    const firstIdentity = original.artifactId + ":" + original.architecture;
     const page = await browser.newPage();
+    await page.goto(base + "/setup");
+    await ready(page, firstIdentity);
     // Hold polling off until submit to exercise the gap between two polls.
     await page.route("**/api/settings", (route) => route.abort());
-    await page.goto(base + "/setup");
     await fill(page, true);
     const current = await replace(second);
+    const secondIdentity = current.artifactId + ":" + current.architecture;
     assert.equal(current.sourceTreeHash, original.sourceTreeHash);
     assert.notEqual(current.artifactId, original.artifactId);
-    await stale(page, "Create board");
+    await stale(page, "Create board", secondIdentity);
     // Simulate an action already in flight at the boundary. The receiver
     // must independently refuse the old build even with a valid setup code.
     await fill(page, true);
-    await page.locator("form").evaluate(
-      (form, oldBuild) => {
-        form.addEventListener("formdata", (event) => {
-          (event as FormDataEvent).formData.set("buildIdentity", oldBuild);
-        });
-      },
-      original.artifactId + ":" + original.architecture,
-    );
+    await page.locator("form").evaluate((form, oldBuild) => {
+      form.addEventListener("formdata", (event) => {
+        (event as FormDataEvent).formData.set("buildIdentity", oldBuild);
+      });
+    }, firstIdentity);
     await page.getByRole("button", { name: "Create board" }).click();
-    await reload(page);
+    await reload(page, secondIdentity);
     assert.equal(traces[1].form.length, 1);
     await submitSetup(page, base, setup);
     assert.deepEqual(traces[1].form, [1, 0]);
@@ -258,8 +294,9 @@ async function checkCutover() {
     }
     assert(traces[1].rsc.length >= 2);
     const recover = await browser.newPage();
-    await recover.route("**/api/settings", (route) => route.abort());
     await recover.goto(base + "/recover");
+    await ready(recover, secondIdentity);
+    await recover.route("**/api/settings", (route) => route.abort());
     await fill(recover, false);
     const drawer = await browser.newPage();
     const src = base + "/?embed=drawer&mode=light";
@@ -290,7 +327,7 @@ async function checkCutover() {
       .getByRole("textbox", { name: "Your feedback", exact: true })
       .waitFor();
     assert.deepEqual(await replace(first), original);
-    await stale(recover, "Confirm recovery");
+    await stale(recover, "Confirm recovery", firstIdentity);
     await drawer.bringToFront();
     await frame.evaluate(() => window.dispatchEvent(new Event("focus")));
     await Promise.all([
