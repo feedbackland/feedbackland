@@ -327,6 +327,22 @@ assert.equal(
 const index = read("ci/publish-server.sh");
 assert.match(
   index,
+  /oras manifest push[\s\S]+oras cp --to-oci-layout [\s\S]+release-layout\.mjs distribution [\s\S]+cosign sign --yes/,
+);
+assert.match(index, /--certificate-github-workflow-sha "\$GITHUB_SHA"/);
+const baseline = read("ci/verify-published.sh");
+assert.match(
+  baseline,
+  /cosign verify [\s\S]+--certificate-github-workflow-sha "\$source"[\s\S]+oras cp --to-oci-layout [\s\S]+release-layout\.mjs distribution [\s\S]+docker pull/,
+);
+for (const path of [index, baseline]) {
+  assert.doesNotMatch(
+    path,
+    /--(?:tlog-upload|rekor-threshold|insecure-|key[ =])/,
+  );
+}
+assert.match(
+  index,
   /server publish\noras manifest push[\s\S]+cosign verify[\s\S]+release-source\.mjs server tag[\s\S]+oras tag /,
 );
 assert(
@@ -345,6 +361,21 @@ assert.deepEqual(build.strategy.matrix.include, [
   { arch: "arm64", runner: "ubuntu-24.04-arm" },
 ]);
 const native = acceptance.jobs["native-image"];
+assert(
+  native.steps.some(
+    (step) => !step.if && step.run === "bash ci/rehearse-registry.sh",
+  ),
+);
+assert.doesNotMatch(JSON.stringify([release, widget]), /rehearse-registry/);
+const rehearsal = read("ci/rehearse-registry.sh");
+assert.match(
+  rehearsal,
+  /--publish 127\.0\.0\.1::5000 registry:3@sha256:[a-f0-9]{64}/,
+);
+assert.doesNotMatch(
+  rehearsal,
+  /GH_TOKEN|GITHUB_TOKEN|ghcr\.io|oras login|release-source/,
+);
 const drills = native.steps.filter((step) =>
   step.run?.includes("ci/p13-operator.ts"),
 );

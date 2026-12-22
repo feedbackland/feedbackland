@@ -16,8 +16,13 @@ node ci/release-source.mjs server publish
 oras manifest push --media-type application/vnd.oci.image.index.v1+json \
   "$image@$digest" "$children/index.json"
 test "$(oras resolve "$image@$digest")" = "$digest"
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+oras cp --to-oci-layout "$image@$digest" "$scratch/oci"
+node ci/release-layout.mjs distribution "$scratch/oci" "$(jq -er .version package.json)" "$children/release-record.json"
 cosign sign --yes "$image@$digest"
 cosign verify --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" \
+  --certificate-github-workflow-sha "$GITHUB_SHA" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "$image@$digest" > "$children/signature.json"
 
@@ -30,7 +35,8 @@ for tag in "${tags[@]}"; do
   test "$(oras resolve "$image:$tag")" = "$digest"
 done
 if [[ $(jq -r .kind <<<"$plan") == stable || $(jq -r '.approval.action' <<<"$plan") == public ]]; then
-  clean=$(mktemp -d)
+  clean="$scratch/anonymous"
+  mkdir "$clean"
   DOCKER_CONFIG="$clean" docker pull "$image:${tags[0]}"
   test "$(docker image inspect --format '{{.Id}}' "$image:${tags[0]}")" = "$(jq -r .configDigest "$children/amd64.json")"
 fi

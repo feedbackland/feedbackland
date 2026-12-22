@@ -6,6 +6,7 @@ trap 'rm -rf "$dir"' EXIT
 node scripts/e2e/deployment-contracts.mjs "$dir"
 for path in ci/*.sh; do bash -n "$path"; done
 node scripts/e2e/release-contracts.mjs
+node scripts/e2e/release-layout.mjs
 node scripts/e2e/pr10-release.mjs
 node --conditions=react-server --import tsx scripts/e2e/p13-operator-contracts.ts
 node scripts/e2e/release-progression.mjs

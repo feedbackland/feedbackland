@@ -77,6 +77,23 @@ Run the same three commands **without** `--create` before issuing any tag.
 | `server-v1.0.0`                | `PR #10 public server-v1.0.0 SHA`            | Same baseline and all stable gates including P00                                       |
 | `feedbackland-react@3.0.0`     | `PR #10 public feedbackland-react@3.0.0 SHA` | Signed stable `1.0.0.json` and an anonymous pull of the major alias                    |
 
+## Verify the registry contents
+
+On each native runner, acceptance uploads the local layout by digest to a
+temporary registry bound to loopback. A disposable key signs the index with
+no external signing or logging service. Acceptance verifies that signature,
+rejects the unsigned child and checks the downloaded contents. This rehearsal
+cannot establish a public signature or authorize a release.
+
+The protected publisher pulls the combined index by digest before signing.
+The [anonymous check](../../ci/verify-published.sh) verifies the workflow
+identity, issuer and source commit before downloading either architecture.
+Both paths hash the original index bytes, the manifests, configurations and
+layers, check each attestation's subject and inspect the SPDX inventory and
+BuildKit provenance. They also recompute each standalone build identity and
+manifest hash. A mismatch stops the workflow. Preserve the failed run and
+investigate before requesting another release.
+
 ## Preserve evidence between releases
 
 Before tagging each candidate, follow the [measurement source check](../../docs/superpowers/reviews/2026-11-17-p12-integration-evidence.md#source-eligibility-between-releases).

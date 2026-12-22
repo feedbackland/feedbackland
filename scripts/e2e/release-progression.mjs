@@ -32,26 +32,34 @@ function testRecord(sourceCommit, version) {
       [sourceCommit, sourceTreeHash, architecture, buildNonce].join(":"),
     );
     const childDigest = "sha256:" + hex(platform);
-    return {
+    const row = {
       platform,
       sourceCommit,
       sourceTreeHash,
       architecture,
       buildNonce,
       artifactId,
+      deploymentId: artifactId.slice(0, 32),
+      actionManifestSha256: hex("actions" + platform),
+      buildManifestSha256: hex("build" + platform),
       childDigest,
       version: version + "+" + artifactId.slice(0, 12),
       configDigest: "sha256:" + hex("config" + platform),
       predicates: [
-        "https://spdx.dev/Document",
         "https://slsa.dev/provenance/v1",
+        "https://spdx.dev/Document",
       ],
       manifests: [
         {
+          size: 100,
+          mediaType: "application/vnd.oci.image.manifest.v1+json",
           platform: { os: "linux", architecture: platform },
           digest: childDigest,
         },
         {
+          size: 80,
+          mediaType: "application/vnd.oci.image.manifest.v1+json",
+          digest: "sha256:" + hex("proof" + platform),
           platform: { os: "unknown", architecture: "unknown" },
           annotations: {
             "vnd.docker.reference.type": "attestation-manifest",
@@ -59,6 +67,18 @@ function testRecord(sourceCommit, version) {
           },
         },
       ],
+    };
+    return {
+      ...row,
+      indexDigest:
+        "sha256:" +
+        hex(
+          JSON.stringify({
+            schemaVersion: 2,
+            mediaType: "application/vnd.oci.image.index.v1+json",
+            manifests: row.manifests,
+          }),
+        ),
     };
   });
   const index = {
