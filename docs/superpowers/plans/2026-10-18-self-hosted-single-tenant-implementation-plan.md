@@ -7,7 +7,8 @@ open for the whole overhaul. Continue on `single-tenant-self-hosting` in
 reviewable commits. The [140 labels were approved](../reviews/2026-11-17-p12-integration-evidence.md#december-21-fixture-approval).
 P12 remains open and further paid runs are paused. The owner deferred the
 [P00 operator work](../../../deploy/retirement/RECORD.md). Continue
-[independent P13 checks](../reviews/2026-12-22-p13-operations.md)
+[independent P13 checks](../reviews/2026-12-22-p13-operations.md) and
+[prepared P14–P18 work](../reviews/2026-12-22-release-readiness.md)
 while preserving every earlier gate and the [final merge checklist](#final-merge-checklist).
 
 **Baseline:** `e159987a9d15d09c0b08c505cf644f34b8470f14`, branch
@@ -142,7 +143,8 @@ writing this plan.
       into operator-controlled storage and inspect other dotenv variants privately.
       Recovery was verified byte for byte on December 1, 2026. [Custody record](../../../deploy/retirement/RECORD.md#before-the-first-release-merge-to-main)
       No build or local Compose boot may inherit the hosted DATABASE_URL.
-- [ ] Record ownership/evidence without copying credentials or exports into git.
+- [x] Record primary and backup ownership in the [retirement record](../../../deploy/retirement/RECORD.md).
+      Keep credentials and exports outside git.
 
 **Exit:** V0 pre-flight and V23's owner/date/evidence requirements pass. The
 external project/credentials are retained until P17's specified retirement
@@ -256,9 +258,9 @@ does not satisfy that check.
 | Compose contamination | Stale PORT/HOSTNAME/NODE_ENV values in test env_file cannot change the fixed container contract | V23 Compose |
 | Import boundary | Legacy modules import without SDK initialization; first-use delegates preserve call binding | V1 secret-free build prerequisite |
 
-- [ ] All rows pass against the exact image and clean checkout.
-- [ ] Test-owned resources are removed; no application/hosted DB was touched.
-- [ ] README/SELFHOSTING do not describe P01 as the finished self-hosted product.
+- [x] All foundation rows passed on the [isolated P01 image](../reviews/2026-10-18-p01-foundations-evidence.md).
+- [x] Test-owned resources are removed. No application/hosted DB was touched.
+- [x] README/SELFHOSTING do not describe P01 as the finished self-hosted product.
 
 **Rollback:** revert this PR on the integration branch; P01 has not migrated an
 application schema. Retain any unrelated host volumes. **Next:** P02.
@@ -702,11 +704,14 @@ Kubernetes, README/SELFHOSTING/env reference, CONTRIBUTING/SECURITY.
 - [x] Refresh the environment, contributor, security and install guides.
       Verify schema generation in CI. Reserve server version `1.0.0-rc.1`
       in source and [remove unused dependencies and UI files](../reviews/2026-12-22-p13-operations.md#dependency-audit).
-- [ ] Record the read-only V10 run, 1,000-post backfill memory measurement
-      and a manual Neon connection using `sslmode=verify-full`.
-- [ ] Record native AMD64 and ARM64 child digests and build identities for
-      this candidate. Confirm the V23 two-replica run, stale form rejection
-      and drawer reload with the embedded query intact.
+- [x] Record the read-only V10 run and 1,000-post backfill memory measurements.
+      [Both integration runs](../reviews/2026-12-22-release-readiness.md#p13-verification)
+      stayed below 512 MiB combined at the sampled times.
+- [ ] Verify a manual Neon connection using `sslmode=verify-full`.
+- [x] Record native AMD64 and ARM64 identities, V23 two-replica checks,
+      stale form rejection and drawer query preservation for the
+      [P13 checkout](../reviews/2026-12-22-release-readiness.md#p13-verification).
+      Recheck both platforms on every subsequent candidate.
 - [ ] Finish V4/V22 with controlled OAuth and SMTP checks on restored data
       and a measured encrypted recovery drill from a separately administered
       host. Record recovery-point age and elapsed recovery time.
@@ -727,11 +732,16 @@ root package at rc.1. **Next:** public rc.1 operation, then P14.
 resolved, GHCR public and immutable rc.1 published by the release owner.
 **Files:** release/lifecycle CI and `9999_v3_probe` fixture wiring/evidence.
 
+- [x] Run the unpublished [lifecycle rehearsal](../../../ci/lifecycle.sh)
+      against two independent images with a CI-only migration. Preserve the
+      release baseline guard and reject divergent migration histories.
 - [ ] Pull rc.1 only as the old side; upgrade to a CI-built candidate with the
       registered fixture migration, then stop/start back to rc.1. Verify data,
       newer-database handling and old-client reload behavior.
-- [ ] Enforce tag/version/main ancestry, immutable artifact/provenance rules
-      and rollback notes. If fixes are needed, publish rc.2 after the fix;
+- [x] Enforce server tag/version/main ancestry and immutable publication
+      rules in the [guard](../../../ci/server-release.mjs). Preserve existing
+      Git history using `server-vX.Y.Z` and `server-vX.Y.Z-rc.N`.
+- [ ] Verify public provenance, signatures, immutable digests and rollback notes. If fixes are needed, publish rc.2 after the fix;
       rc.1 remains the old-side baseline, not a moving substitute.
 
 **Exit:** V3 real-artifact upgrade/rollback and V23 release contract pass.
@@ -741,6 +751,8 @@ resolved, GHCR public and immutable rc.1 published by the release owner.
 
 **Entry:** P14. **Files:** target definition fixes and recorded V9 walkthrough.
 
+- [x] Supply the [walkthrough](../../../deploy/TARGETS.md) and the separate
+      HTTPS test host using the packed widget.
 - [ ] Deploy through render-rc and an unpublished Railway template without a
       terminal; copy generated setup code from the dashboard; setup/post/embed.
 - [ ] Verify actual secret encoding, custom domains/callbacks, client-IP edge
@@ -758,10 +770,13 @@ passing candidate before final signoff. **Next:** P16.
 **Entry:** P15. **Files:** widget source/metadata/README, packed host fixture,
 app snippets/docs and trusted-publication workflow.
 
-- [ ] Require root board URL, remove hosted/id fallbacks and interim platformId,
+- [x] Require root board URL, remove hosted/id fallbacks and interim platformId,
       preserve sandbox/postMessage/readiness/CORS behavior and useful errors.
-- [ ] Test the npm-packed artifact, React peer compatibility and HTTPS/mixed
-      content cases; configure trusted publishing without publishing stable early.
+- [x] Test the [npm-packed artifact](../../../ci/widget-consumer.mjs)
+      with React 17, 18 and 19 and HTTPS/mixed content cases. Prepare the
+      [trusted publishing workflow](../../../.github/workflows/release-widget.yml).
+- [ ] Configure and verify the npm trusted publisher and GitHub release
+      environment. Verify packed V5 on the final candidate.
 
 **Exit:** V15 and packed-widget V5, real browser/device release checks due by
 P17. **Revert boundary:** do not deprecate 2.x before retirement is ready.
@@ -773,6 +788,8 @@ P17. **Revert boundary:** do not deprecate 2.x before retirement is ready.
 release owner. **Files:** stable versions, frozen render-v1/template contracts,
 retirement record and final release notes.
 
+- [x] Prepare the isolated [hosted signup overlay](../../../deploy/retirement/freeze/),
+      retirement origin and local browser test for readiness and HTTP 410.
 - [ ] Execute stable app/widget publication and public target creation in the
       design's order; run anonymous pull and README-button smokes on actual tags.
 - [ ] Complete parking/readiness/API-410/CORS behavior, npm deprecation, private
@@ -791,7 +808,10 @@ authorized merely by this planning document.
 wrapper and evidence set per commit on #10 for Umbrel, CasaOS, Coolify, Dokploy, Easypanel,
 Zeabur and CapRover.
 
-- [ ] Generate from the supported image/configuration contract; detect drift.
+- [x] [Generate all seven drafts](../../../deploy/STORES.md) from the
+      image/configuration contract. Validate committed output and detect drift.
+- [ ] Regenerate against the signed stable distribution index. Verify code
+      delivery on each store, including the unresolved Umbrel password panel.
 - [ ] Walk actual install, generated code retrieval, setup and restart persistence.
 
 **Exit per store:** V17 manual plus wrapper-drift CI. An untested store remains

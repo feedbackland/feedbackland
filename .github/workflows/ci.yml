@@ -36,6 +36,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: sh ci/validate-deployments.sh
+      - run: npm run lint -- --max-warnings=0
       - run: npm run build -w feedbackland-react
       - run: npm run typecheck
       - run: npm run build
