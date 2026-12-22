@@ -26,6 +26,41 @@ Remove the hosted identifier and path. Allow the board in the host's
 description. Version 2.11 and later 2.x widgets can use a root URL with
 server 1.x during migration. Older versions require an upgrade.
 
+The 2.x popovers clear their status 100 ms after opening. A submission
+that fast may lose the acknowledgement. Check the board before retrying.
+
+## Database changes in the first candidate
+
+This is the first self-hosted release series. There is no supported
+previous release to roll back to on a fresh install. Do not start a hosted
+binary or an arbitrary development build against this database. For an
+existing test installation, take an encrypted backup and verify a restore
+before upgrading. Replacing the binary cannot restore expired reset links,
+discarded settings or deleted votes.
+
+The [migration registry](../../db/migrations/index.ts) runs in order on
+startup. The following list is for the current 1.0.0-rc.1 source.
+
+| Migration | Effect on the board |
+| --- | --- |
+| `0001_init` | Creates the single-board schema, accounts, content, settings and vector indexes. Start with an empty database. |
+| `0002_password_recovery` | Expires outstanding password-reset grants and records their issuer for new grants. Request a fresh reset link. |
+| `0003_ai_dispatch` | Adds configuration and check counters and clears old AI checks and credit-wait state. Recheck AI in Settings. |
+| `0004_moderation_coverage` | Adds partial indexes for posts and comments awaiting full moderation. |
+| `0005_insight_members` | Records insight versions and ordered post membership, backfills valid IDs and maintains them on changes. |
+| `0006_ai_onboarding` | Adds storage for an AI key change that can be undone. |
+| `0007_search_relevance` | Extends the usage ledger to include search relevance requests. |
+| `0008_query_search` | Moves the old preference into the query-only setting and prevents re-enabling excerpt sharing through the old option. |
+| `0009_content_integrity` | Locks content and vote tables for repairs, identifies status changes conservatively, removes orphaned votes and reconciles counts. |
+| `0010_discussion_index` | Replaces the old discussion index with one for non-status comments on a specific post. |
+| `0011_post_scoped_discussion_index` | Repairs test databases that ran the earlier form of 0010. Reuses the correct index on fresh installs. |
+
+Allow time for index creation and the data repairs. The CI-only
+`9999_v3_probe` is absent from the shipped migrations. For later versions,
+compare the registry and migration contents with the signed predecessor.
+Record the actual changes and test the rollback decision below before
+approving the release.
+
 ## Upgrade and rollback
 
 Use the approved signed digest, the same architecture and one app artifact
@@ -43,7 +78,8 @@ writes. Never run two PostgreSQL majors on one data directory.
 
 ## Before publication
 
-Append the exact source, signed index, platform digests, SBOM, provenance,
-migration list and compatibility decision for the release. Link the real
+Reconcile the migration list with the exact source. Append that source,
+the signed index, platform digests, SBOM, provenance and compatibility
+decision for the release. Link the real
 rollback rehearsal, provider tests, supported targets, prices, restore limits
 and release owner's decision. Remove the draft notice only after sign-off.
