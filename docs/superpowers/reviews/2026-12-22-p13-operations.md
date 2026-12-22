@@ -47,6 +47,21 @@ allows independent preparation while P12 is open. The root package reserves
   Read the PR checks for results on the actual candidate commit and its
   proposed merge. Recheck both after changes.
 
+## Supported versions and generated credentials
+
+On December 22, 2026 the [PostgreSQL support table](https://www.postgresql.org/support/versioning/)
+listed majors 15 through 19. [pgvector](https://github.com/pgvector/pgvector#installation)
+requires 15 or newer. The test matrix covers 15 and 18 and uses 17 as
+the source of the major upgrade. Test other combinations before relying
+on them. Recheck both tables at release time.
+
+[Render](https://render.com/docs/blueprint-spec)
+documents a 256-bit base64 value for a fresh generated variable.
+[Railway](https://docs.railway.com/templates/create) accepts a length
+and alphabet for each generated secret. The template requests 64 hex
+digits. Test that each platform's actual setup value decodes to 32 bytes
+and completes setup on a disposable board. Do not retain the value.
+
 ## Required delivery evidence
 
 The native jobs verify OCI child/config digests, the Next build and

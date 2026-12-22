@@ -34,7 +34,7 @@ for (const invalid of [
   { repo: "another/repository" },
   { checkout: "b".repeat(40) },
   { main: "b".repeat(40) },
-  { ref: "refs/heads/single-tenant-self-hosting" },
+  { ref: "refs/heads/feature" },
   { ref: "refs/tags/v1.0.0" },
   { ...tag("1.0.0"), ancestor: false },
   ...["01.0.0", "1.00.0", "1.0.01", "1.0.0-rc.0", "1.0.0+build", "1.0", ""].map(
@@ -56,6 +56,11 @@ assert.deepEqual(checkTags(stable, ["1.2.4"]).tags, ["1.2.3"]);
 const read = (file) => readFileSync(file, "utf8");
 const acceptance = load(read(".github/workflows/ci.yml"));
 const release = load(read(".github/workflows/release.yml"));
+// Exercise the actual integration branches configured for push checks.
+const branches = acceptance.on.push.branches.filter((name) => name !== "main");
+assert(branches.length > 0);
+for (const name of branches)
+  assert.throws(() => releasePlan({ ...push, ref: "refs/heads/" + name }));
 const readOnly = { contents: "read" };
 for (const workflow of [acceptance, release]) {
   assert.deepEqual(workflow.permissions, readOnly);

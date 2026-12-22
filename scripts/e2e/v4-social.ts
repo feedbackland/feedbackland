@@ -813,7 +813,8 @@ export async function phaseFour(
       GOOGLE_CLIENT_SECRET: "fixture-secret",
       MICROSOFT_CLIENT_ID: "fixture-microsoft",
       MICROSOFT_CLIENT_SECRET: "fixture-secret",
-      SMTP_URL: `smtp://localhost:${smtp}`,
+      // Match Mailpit's IPv4-only listener without a DNS lookup during restore.
+      SMTP_URL: `smtp://127.0.0.1:${smtp}`,
       SMTP_FROM: "Fixture <fixture@fixture.invalid>",
       ...(restoreCredentials
         ? { BETTER_AUTH_SECRET: randomBytes(32).toString("hex") }

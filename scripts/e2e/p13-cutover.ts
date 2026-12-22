@@ -23,11 +23,14 @@ async function checkCutover() {
   const email = "admin@fixture.invalid";
   const newPassword = "Restored-" + randomBytes(12).toString("hex");
   const owned = new Set<string>();
+  let serial = 0;
   const run = async (...args: string[]) => {
-    const id = await docker("run", "-d", "--network", network, ...args);
-    assert.match(id, /^[0-9a-f]{64}$/);
-    owned.add(id);
-    return id;
+    // Docker includes pull progress in the combined output on a fresh host.
+    // Select the exact container by our private name, even on a cold pull.
+    const name = network + "-" + ++serial;
+    await docker("run", "-d", "--network", network, "--name", name, ...args);
+    owned.add(name);
+    return name;
   };
   let ports: number[] = [];
   let cohort: string[] = [];
@@ -328,7 +331,8 @@ async function checkCutover() {
     await browser.close();
     proxy.closeAllConnections();
     proxy.close();
-    for (const id of owned) await docker("rm", "-f", "--volumes", id);
+    for (const name of [...owned].reverse())
+      await docker("rm", "-f", "--volumes", name);
     if (created) await docker("network", "rm", network);
   }
 }

@@ -712,7 +712,8 @@ Kubernetes, README/SELFHOSTING/env reference, CONTRIBUTING/SECURITY.
       host. Record recovery-point age and elapsed recovery time.
 - [x] Add the [guarded server workflow](../../../.github/workflows/release.yml)
       and tests for version, ancestry, isolated native builds and tag rules.
-- [ ] Recheck supported PostgreSQL versions and generated platform codes,
+- [x] Recheck [supported PostgreSQL majors and documented code formats](../reviews/2026-12-22-p13-operations.md#supported-versions-and-generated-credentials).
+- [ ] Verify actual generated codes on the target platforms,
       configure and verify the release environment, then follow the separate
       [owner decision](#release-dependency-before-p14) before any publication.
       Record the first private edge and separate visibility change before rc tagging.
