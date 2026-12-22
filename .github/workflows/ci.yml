@@ -178,6 +178,30 @@ jobs:
       - name: Rehearse lifecycle or verify the pinned published rc.1 when recorded
         if: matrix.arch == 'amd64'
         run: bash ci/lifecycle.sh
+      # Manual opt-in on the protected integration branch only. No account
+      # credentials or public archive. Run against the same AMD64 child.
+      - name: Verify Neon TLS and recover encrypted fixtures off-host
+        if: >-
+          github.event_name == 'push' && matrix.arch == 'amd64' &&
+          github.repository == 'feedbackland/feedbackland' && github.ref_protected &&
+          github.ref == 'refs/heads/single-tenant-self-hosting' &&
+          contains(github.event.head_commit.message, '[p13-drill]')
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          npm run build -w feedbackland-react
+          docker build --builder default -f ci/phase-six-runner.Dockerfile --tag feedbackland:phase-six-runner .
+          work="$(mktemp -d "$RUNNER_TEMP/operator.XXXXXXXX")"
+          docker run --rm --init --network host --shm-size=1g \
+            --user "$(id -u):$(id -g)" --group-add "$(stat -c '%g' /var/run/docker.sock)" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=$GITHUB_WORKSPACE" \
+            --mount "type=bind,src=$work,dst=$work" \
+            --mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock \
+            --workdir "$GITHUB_WORKSPACE" --env "TMPDIR=$work" \
+            --env "NPM_CONFIG_CACHE=$work/npm" --env SOURCE_COMMIT --env CI \
+            --env GITHUB_ACTIONS --env NEXT_TELEMETRY_DISABLED=1 \
+            feedbackland:phase-six-runner node --conditions=react-server --import tsx \
+            ci/p13-operator.ts --temporary-neon
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: p13-native-${{ matrix.arch }}

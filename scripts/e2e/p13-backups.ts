@@ -18,7 +18,7 @@ import { submitSetup } from "./setup-browser";
 import { sendImage } from "./image-http-contracts";
 import { signIn } from "./v3-auth";
 import { sealSecret } from "../../lib/secret-box";
-import { recoverBundle } from "./p13-recovery";
+import { recoverBundle, type RecoveryCopy } from "./p13-recovery";
 
 const pg17 =
   "pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061";
@@ -45,7 +45,7 @@ async function onlyDump(dir: string, previous?: string) {
 
 // Real board, two PostgreSQL majors, three clusters. All bind sources are
 // private to this run. No host .env, operator credentials or published DB port.
-export async function verifyBackupUpgrade(image: string) {
+export async function verifyBackupUpgrade(image: string, copy?: RecoveryCopy) {
   const project = "p13-backup-" + randomUUID().slice(0, 12);
   const cwd = await mkdtemp(join(tmpdir(), project + "-"));
   const oldDir = join(cwd, "backups"),
@@ -345,6 +345,7 @@ export async function verifyBackupUpgrade(image: string) {
       );
     }
     await source(...start, "db");
+    const snapshotAt = Date.now();
     await source("start", "backup");
     const final = await onlyDump(oldDir, first.name);
     await source("stop", "backup");
@@ -396,11 +397,14 @@ export async function verifyBackupUpgrade(image: string) {
       image,
       identity.version,
       auth,
+      { POSTGRES_PASSWORD: env.POSTGRES_PASSWORD },
+      copy && { copy, snapshotAt },
     );
     // A replacement platform initially supplies a different secret. Replace
     // that value with the one from the bundle before starting any app replica.
     env.P13_AUTH = randomBytes(32).toString("hex");
     assert(env.P13_AUTH !== recovered.auth);
+    env.POSTGRES_PASSWORD = recovered.environment.POSTGRES_PASSWORD;
     await target(...start, "db-next");
     const pgMajor = await target(
       "exec",
@@ -572,7 +576,9 @@ export async function verifyBackupUpgrade(image: string) {
       postgres: [17, 18],
       oldVolume: "stopped after rollback drill",
       firstScheduledRestore: "passed",
-      encryptedRoundTrip: "local age, inventory and dump checksum verified",
+      encryptedRoundTrip: copy
+        ? "off-host age, inventory and dump checksum verified"
+        : "local age, inventory and dump checksum verified",
       passwordLogin: true,
       exactSearch: true,
       attachmentHashMatched: true,

@@ -16,7 +16,7 @@ import {
   type Page,
 } from "playwright";
 import { command, eventually, toolEnvironment } from "./run";
-import { recoverBundle } from "./p13-recovery";
+import { recoverBundle, type RecoveryCopy } from "./p13-recovery";
 import { submitSetup, fixturePassword } from "./setup-browser";
 import { frameOn, signIn } from "./v3-auth";
 import { createAuthWidgetHost } from "./widget-host";
@@ -649,7 +649,9 @@ export async function phaseFour(
   artifacts: string,
   check: Check,
   restoreCredentials = false,
+  offHost?: RecoveryCopy,
 ) {
+  assert(!offHost || restoreCredentials);
   assert.equal(
     process.platform,
     "linux",
@@ -1158,6 +1160,7 @@ export async function phaseFour(
           "-ec",
           "umask 077; printf '%s\n' '[board]' 'host=/var/run/postgresql' 'dbname=postgres' 'user=postgres' > /tmp/pg-services",
         );
+        const snapshotAt = Date.now();
         const archive = await docker(
           "exec",
           "-e",
@@ -1189,6 +1192,7 @@ export async function phaseFour(
           identity.version,
           integrations.BETTER_AUTH_SECRET,
           integrations,
+          offHost && { copy: offHost, snapshotAt },
         );
         await docker("cp", bundle.dump, database + ":/tmp/recovered.dump");
         await docker(

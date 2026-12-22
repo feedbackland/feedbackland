@@ -262,6 +262,26 @@ assert.deepEqual(build.strategy.matrix.include, [
   { arch: "arm64", runner: "ubuntu-24.04-arm" },
 ]);
 const native = acceptance.jobs["native-image"];
+const drills = native.steps.filter((step) =>
+  step.run?.includes("ci/p13-operator.ts"),
+);
+assert.equal(drills.length, 1);
+assert.equal(
+  drills[0].if,
+  [
+    "github.event_name == 'push'",
+    "matrix.arch == 'amd64'",
+    "github.repository == 'feedbackland/feedbackland'",
+    "github.ref_protected",
+    "github.ref == 'refs/heads/single-tenant-self-hosting'",
+    "contains(github.event.head_commit.message, '[p13-drill]')",
+  ].join(" && "),
+);
+assert.doesNotMatch(
+  JSON.stringify(drills),
+  /secrets\.|github\.token|id-token|--env-file|DATABASE_URL/,
+);
+assert.match(drills[0].run, /ci\/p13-operator\.ts --temporary-neon\s*$/);
 assert.deepEqual(native.strategy.matrix, build.strategy.matrix);
 for (const job of [build, native])
   assert(job.steps.some((s) => s.run === "bash ci/build-native.sh"));

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { command } from "./run";
 
@@ -43,8 +44,38 @@ if [[ "$FAIL" == copy ]]; then echo "interrupted copy" >&2; exit 1; fi
   }
 }
 
-// Exercise the operator commands against a real scheduled archive. Only fixture
-// credentials are present. This is a local round trip, not an off-site receipt.
+// Only the explicitly invoked operator drill provides a transport. Nothing
+// outside the harness gets a plaintext dump, recovery identity or inventory.
+export type RecoveryCopy = (
+  ciphertext: Buffer,
+  snapshotAt: number,
+) => Promise<Buffer>;
+
+export async function retrieveCopy(
+  encrypted: Buffer,
+  copy: RecoveryCopy,
+  snapshotAt: number,
+) {
+  const hash = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+  assert(
+    encrypted.subarray(0, 22).toString() === "age-encryption.org/v1\n",
+    "Expected an age bundle",
+  );
+  assert(
+    Number.isSafeInteger(snapshotAt) &&
+      snapshotAt > 0 &&
+      snapshotAt <= Date.now(),
+  );
+  const expected = hash(encrypted);
+  const result = await copy(encrypted, snapshotAt);
+  assert(
+    result !== encrypted && hash(result) === expected,
+    "Recovery copy mismatch",
+  );
+  return result;
+}
+
+// Keep the default cumulative check local, including all failure injections.
 export async function recoverBundle(
   cwd: string,
   dump: string,
@@ -55,6 +86,7 @@ export async function recoverBundle(
   version: string,
   secret: string,
   integrations: Record<string, string> = {},
+  transfer?: { copy: RecoveryCopy; snapshotAt: number },
 ) {
   const snapshot = join(cwd, "snapshot");
   const inventory = join(cwd, "inventory");
@@ -108,8 +140,18 @@ export async function recoverBundle(
   await assert.rejects(pack(), /checksum check failed/);
   assert(encrypted.equals(await readFile(bundle)));
 
+  let input = bundle;
+  if (transfer) {
+    input = join(restore, "retrieved.tar.age");
+    const bytes = await retrieveCopy(
+      encrypted,
+      transfer.copy,
+      transfer.snapshotAt,
+    );
+    await writeFile(input, bytes, { mode: 0o600, flag: "wx" });
+  }
   const decrypted = join(restore, "bundle.tar");
-  await command("age", ["-d", "-i", identity, "-o", decrypted, bundle]);
+  await command("age", ["-d", "-i", identity, "-o", decrypted, input]);
   await command("tar", ["-xf", decrypted, "-C", restore]);
   await command("sha256sum", ["--status", "-c", "sha256.txt"], {
     cwd: restore,
