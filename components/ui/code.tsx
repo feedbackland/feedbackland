@@ -67,7 +67,7 @@ export function Code({
         className="absolute! top-1.5 right-1.5 size-fit p-2"
         text={code}
       />
-      <div className="scrollbar grow overflow-x-auto pr-9 font-mono text-sm">
+      <div className="scrollbar mr-9 grow overflow-x-auto font-mono text-sm">
         {html ? (
           <div dangerouslySetInnerHTML={{ __html: html }} />
         ) : (

@@ -72,4 +72,28 @@ export async function verifySecureCopy(page: Page, base: string) {
     await page.locator("html").getAttribute("data-copied-example"),
     expected,
   );
+  const original = page.viewportSize();
+  assert(original);
+  await page.setViewportSize({ width: 320, height: 860 });
+  try {
+    const active = await page
+      .getByRole("tab", { name: "Widget", exact: true, selected: true })
+      .boundingBox();
+    assert(active && active.x >= 0 && active.x + active.width <= 320);
+    // At either end of the horizontal scroll range, the entire code viewport
+    // must stay clear of its own copy button.
+    const clear = await page.locator("pre.shiki").evaluateAll((examples) =>
+      examples.map((example) => {
+        const area = example.closest(".scrollbar")!;
+        const copy = area.parentElement!.querySelector("button")!;
+        return (
+          area.getBoundingClientRect().right <=
+          copy.getBoundingClientRect().left
+        );
+      }),
+    );
+    assert.deepEqual(clear, [true, true]);
+  } finally {
+    await page.setViewportSize(original);
+  }
 }

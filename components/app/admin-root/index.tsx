@@ -62,7 +62,7 @@ export default function AdminRoot({
     return (
       <div>
         <div className="w-full overflow-x-auto overflow-y-hidden">
-          <div className="bg-muted inline-flex h-9 w-max items-center gap-1 rounded-lg p-1">
+          <div className="bg-muted flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg p-1">
             {TAB_WIDTHS.map((w, i) => (
               <Skeleton
                 key={i}
@@ -85,7 +85,7 @@ export default function AdminRoot({
             value={getValue()}
             className="w-full overflow-x-auto overflow-y-hidden"
           >
-            <TabsList className="w-max">
+            <TabsList className="flex h-auto w-fit max-w-full flex-wrap justify-start">
               {TABS.map((label) => {
                 const value = label.toLowerCase().replaceAll(" ", "-");
                 return (
