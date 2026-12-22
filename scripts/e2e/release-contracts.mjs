@@ -127,7 +127,9 @@ for (const kind of ["widget", "server"]) {
   }));
   const environment = {
     name: kind + "-release",
-    protection_rules: [{ type: "required_reviewers", reviewers }],
+    protection_rules: [
+      { type: "required_reviewers", reviewers, prevent_self_review: true },
+    ],
     deployment_branch_policy: { custom_branch_policies: true },
   };
   const allowed =
@@ -139,6 +141,22 @@ for (const kind of ["widget", "server"]) {
       : [{ type: "tag", name: "feedbackland-react@*" }];
   const refs = { total_count: allowed.length, branch_policies: allowed };
   checkEnvironment(kind, environment, refs);
+  for (const prevent_self_review of [false, undefined]) {
+    assert.throws(
+      () =>
+        checkEnvironment(
+          kind,
+          {
+            ...environment,
+            protection_rules: [
+              { type: "required_reviewers", reviewers, prevent_self_review },
+            ],
+          },
+          refs,
+        ),
+      /cannot approve/,
+    );
+  }
   assert.throws(() =>
     checkEnvironment(kind, { ...environment, protection_rules: [] }, refs),
   );
@@ -178,6 +196,15 @@ assert.deepEqual(release.on, {
   push: { branches: ["main"], tags: ["server-v*"] },
 });
 const { guard, build, publish } = release.jobs;
+for (const job of [guard, widget.jobs.verify]) {
+  const audit = job.steps.find(
+    (s) =>
+      s.run ===
+      "npm audit --package-lock-only --include=dev --include=optional --workspaces --include-workspace-root --audit-level=low --ignore-scripts",
+  );
+  assert(audit, "Both release paths must audit the locked workspaces");
+  assert(!audit.if && !audit["continue-on-error"] && !audit.env);
+}
 assert.deepEqual(guard.permissions, { ...readOnly, actions: "read" });
 assert(guard.steps.some((s) => s.run === "bash ci/check-main-ci.sh"));
 assert.equal(build.needs, "guard");

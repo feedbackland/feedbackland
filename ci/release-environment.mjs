@@ -20,6 +20,11 @@ export function checkEnvironment(kind, environment, refs) {
     (rule) => rule.type === "required_reviewers",
   );
   assert(protection, "Configure the required release reviewers first");
+  assert.equal(
+    protection.prevent_self_review,
+    true,
+    "The person starting a release cannot approve it",
+  );
   const reviewers = protection.reviewers.map(({ type, reviewer }) => {
     assert.equal(type, "User");
     return reviewer.id;

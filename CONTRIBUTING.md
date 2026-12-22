@@ -93,9 +93,15 @@ GitHub CLI. The commands leave existing environments alone. They request
 review by the recorded release owners, prevent self-review and allow only
 `main` and `server-v*` tags for the server, or `feedbackland-react@*` tags
 for the widget. Confirm in repository settings, restrict administrator
-bypass and protect tag creation. Omit `--create` to check reviewer identities
-and allowed refs without changing anything. Repeat the checks after changing
+bypass and protect tag creation. Omit `--create` to check reviewer identities,
+self-review prevention and allowed refs without changing anything. Repeat the checks after changing
 ownership or access. See [GitHub's environment API](https://docs.github.com/en/rest/deployments/environments).
+
+Both release workflows run a fresh [npm audit](https://docs.npmjs.com/cli/v11/commands/npm-audit/)
+on the server and widget lockfile before any publication job. Resolve reported
+advisories and rerun acceptance on the updated lockfile. An unavailable
+registry also stops the release. Separately verify that Dependabot security
+updates are enabled in repository settings.
 
 The guard requires a passing `ci.yml` push run on the same commit on
 `main`. The two native builds use the PR's verification script and upload

@@ -27,6 +27,8 @@ jobs:
       - run: bash ci/check-main-ci.sh widget
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Check the release lockfile against current advisories
+        run: npm audit --package-lock-only --include=dev --include=optional --workspaces --include-workspace-root --audit-level=low --ignore-scripts
       - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965
         with:
           version: 1.5.0
