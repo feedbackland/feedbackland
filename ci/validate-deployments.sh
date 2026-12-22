@@ -7,6 +7,7 @@ node scripts/e2e/deployment-contracts.mjs "$dir"
 for path in ci/*.sh; do bash -n "$path"; done
 node scripts/e2e/release-contracts.mjs
 node scripts/e2e/pr10-release.mjs
+node scripts/e2e/release-progression.mjs
 node --import tsx scripts/gen-wrappers.ts --check
 node --import tsx ci/check-wrappers.mjs
 download() {

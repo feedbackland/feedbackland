@@ -13,7 +13,7 @@ import {
   parseQueryIntent,
 } from "../lib/search/query-intent";
 import { releaseFixtures, sha256 } from "./ai-release-fixtures";
-import { command } from "./e2e/run";
+import { checkMeasurementSource } from "../ci/measurement-source.mjs";
 import { releaseRequestShapes } from "./ai-release-shapes";
 import {
   estimateEmbeddingCost,
@@ -181,34 +181,14 @@ const evidence = z.object({
     searchVectors: z.array(pair.extend({ query: vector, document: vector })),
   }),
 });
-// Everything is release-sensitive by default, including new files, build inputs
-// and caller code. Only prose documents may change after the measured commit.
+// Keep source eligibility independent from the private measurement and
+// heading receipts. A passing comparison alone cannot qualify an image.
 export async function verifyMeasurementSource(
   measured: string,
   applied: string,
   cwd = process.cwd(),
 ) {
-  await command("git", [
-    "-C",
-    cwd,
-    "merge-base",
-    "--is-ancestor",
-    measured,
-    applied,
-  ]);
-  await command("git", [
-    "-C",
-    cwd,
-    "diff",
-    "--quiet",
-    measured,
-    applied,
-    "--",
-    ".",
-    ":(top,exclude)README.md",
-    ":(top,exclude)SELFHOSTING.md",
-    ":(top,glob,exclude)docs/**/*.md",
-  ]);
+  checkMeasurementSource(measured, applied, cwd);
 }
 
 // Inspect the private measurement before asking a human to review it. This

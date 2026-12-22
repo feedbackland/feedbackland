@@ -76,7 +76,11 @@ assert.equal(stable.databases.length, 1);
 const [web] = stable.services,
   [db] = stable.databases;
 assert.equal(web.image.url, repo + "1");
-assert.equal(candidate.services[0].image.url, repo + "1.0.0-rc.1");
+const version = JSON.parse(read("package.json")).version;
+const candidateImage = candidate.services[0].image.url;
+assert(candidateImage.startsWith(repo));
+assert.match(candidateImage.slice(repo.length), /^1\.0\.0-rc\.[1-9]\d*$/);
+if (version.includes("-rc.")) assert.equal(candidateImage, repo + version);
 candidate.services[0].image.url = web.image.url;
 assert.deepEqual(candidate, stable);
 assert.equal(web.runtime, "image");
@@ -109,7 +113,7 @@ for (const line of [
   "/var/lib/postgresql",
   "/api/health",
   "pgvector/pgvector:pg18",
-  repo + "1.0.0-rc.1",
+  candidateImage,
 ])
   assert(railway.includes(line));
 console.log(

@@ -1,3 +1,4 @@
+import { installedDocs } from "../../ci/installation-docs.mjs";
 import assert from "node:assert/strict";
 import { readFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -22,24 +23,8 @@ async function documentedInstall() {
       ].map(read),
     );
   const pkg = JSON.parse(installed);
-  for (const doc of [readme, guide]) {
-    const install = doc.match(/```bash\n([\s\S]*?)\n```/)![1];
-    const tag = install.match(/^docker build --tag ([\w:-]+) \.$/m)?.[1];
-    assert(
-      tag &&
-        install.includes(
-          "FEEDBACKLAND_IMAGE=" +
-            tag +
-            " docker compose -p feedbackland-demo up",
-        ),
-    );
-    assert.match(
-      install,
-      /git clone .*feedbackland\/feedbackland\.git\ncd feedbackland\n/,
-    );
-    assert.doesNotMatch(doc, /render\.com\/deploy|docker compose pull/);
-    assert(compose.includes("${FEEDBACKLAND_IMAGE:"));
-  }
+  installedDocs();
+  assert(compose.includes("${FEEDBACKLAND_IMAGE:"));
   const recipe = (s: string) =>
     s.match(/npm run verify -- --phase \S+ --image \S+/)?.[0];
   assert(recipe(workflow)?.includes("--phase 6 --image"));
