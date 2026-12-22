@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
 const root = "repos/feedbackland/feedbackland";
-const owners = [188347438, 28001064]; // @feedbackland and @DavidCnoops
+export const owners = [188347438, 28001064]; // @feedbackland and @DavidCnoops
 const policy = {
   server: [
     { name: "main", type: "branch" },
     { name: "server-v*", type: "tag" },
+    { name: "server-pr10-edge-*", type: "tag" },
   ],
   widget: [{ name: "feedbackland-react@*", type: "tag" }],
 };
@@ -45,16 +46,28 @@ export function checkEnvironment(kind, environment, refs) {
   );
 }
 
-function request(path, method = "GET", data) {
+export function request(path, method = "GET", data) {
   const args = ["api", root + path, "--method", method];
   if (data) args.push("--input", "-");
   return JSON.parse(
     execFileSync("gh", args, {
       input: data ? JSON.stringify(data) : undefined,
       encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
     }),
   );
 }
+export function verifyEnvironment(kind, get = request) {
+  const path = "/environments/" + kind + "-release";
+  const environment = get(path);
+  checkEnvironment(
+    kind,
+    environment,
+    get(path + "/deployment-branch-policies"),
+  );
+  return environment;
+}
+
 if (import.meta.main) {
   const [kind, mode, ...extra] = process.argv.slice(2);
   assert(
@@ -89,6 +102,6 @@ if (import.meta.main) {
     });
     for (const ref of policy[kind]) request(routes, "POST", ref);
   }
-  checkEnvironment(kind, request(path), request(routes));
+  verifyEnvironment(kind);
   console.log("Verified " + kind + " release reviewers and allowed refs.");
 }

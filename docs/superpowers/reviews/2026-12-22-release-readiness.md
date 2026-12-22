@@ -108,10 +108,11 @@ GitHub already has a [v1.0.0 release](https://github.com/feedbackland/feedbackla
 and v2 tags. The new Git prefix `server-v` preserves them. The registry
 version remains `1.0.0-rc.1`. Standard release jobs still require main ancestry
 and a passing push on the exact commit. No signed public candidate exists.
-The authorized release process before merging is unresolved.
+The owner authorized implementation of the [PR #10 exception](../../../deploy/releases/README.md).
+Each tag and the visibility change still need separate decisions.
 
-GitHub listed Preview and Production only. The installation denied release
-environment creation with HTTP 403. [Read-only guards and administrator setup](../../../CONTRIBUTING.md#publishing-the-server)
+GitHub listed Preview and Production only. The installation denied ruleset
+and both release environment creation requests with HTTP 403. [Read-only guards and administrator setup](../../../CONTRIBUTING.md#publishing-the-server)
 cover server and widget releases. Confirm both environments, protected tags,
 npm trusted publishing and Dependabot settings independently.
 

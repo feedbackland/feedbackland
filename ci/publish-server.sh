@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Only the server-release job on a verified push can enter this path.
 set -euo pipefail
-plan=$(node ci/server-release.mjs)
 image=ghcr.io/feedbackland/feedbackland
 children="$RUNNER_TEMP/children"
 node ci/native-image.mjs compare "$children"
@@ -13,6 +12,7 @@ for arch in amd64 arm64; do
   done
 done
 # Upload by digest first. Expose a version tag only after signature verification.
+node ci/release-source.mjs server publish
 oras manifest push --media-type application/vnd.oci.image.index.v1+json \
   "$image@$digest" "$children/index.json"
 test "$(oras resolve "$image@$digest")" = "$digest"
@@ -21,17 +21,15 @@ cosign verify --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.git
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "$image@$digest" > "$children/signature.json"
 
-if [[ $(jq -r .kind <<<"$plan") != edge ]]; then
-  oras repo tags "$image" > "$RUNNER_TEMP/previous-tags"
-  plan=$(node ci/server-release.mjs "$RUNNER_TEMP/previous-tags")
-fi
+oras repo tags "$image" > "$RUNNER_TEMP/previous-tags"
+plan=$(node ci/release-source.mjs server tag)
 mapfile -t tags < <(jq -r '.tags[]' <<<"$plan")
 test "${#tags[@]}" -gt 0
 oras tag "$image@$digest" "${tags[@]}"
 for tag in "${tags[@]}"; do
   test "$(oras resolve "$image:$tag")" = "$digest"
 done
-if [[ $(jq -r .kind <<<"$plan") == stable ]]; then
+if [[ $(jq -r .kind <<<"$plan") == stable || $(jq -r '.approval.action' <<<"$plan") == public ]]; then
   clean=$(mktemp -d)
   DOCKER_CONFIG="$clean" docker pull "$image:${tags[0]}"
   test "$(docker image inspect --format '{{.Id}}' "$image:${tags[0]}")" = "$(jq -r .configDigest "$children/amd64.json")"

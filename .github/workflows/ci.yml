@@ -1,4 +1,6 @@
 name: Self-hosting phase 6 acceptance
+# The runs API reports the PR head even when checkout tests the merge.
+run-name: Acceptance ${{ github.event_name }} ${{ github.sha }}
 on:
   push:
     branches: [main, single-tenant-self-hosting]

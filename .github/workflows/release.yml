@@ -2,7 +2,7 @@ name: Publish self-hosted server
 on:
   push:
     branches: [main]
-    tags: ["server-v*"]
+    tags: ["server-v*", "server-pr10-edge-*"]
 permissions:
   contents: read
 concurrency:
@@ -21,6 +21,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,10 +31,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      - name: Require main ancestry, matching version and passing checks on this commit
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          version: 1.5.0
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - name: Require approved source, passing checks and verified predecessor
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash ci/check-main-ci.sh
+        run: node ci/release-source.mjs server guard
       - name: Check the release lockfile against current advisories
         run: npm audit --package-lock-only --include=dev --include=optional --workspaces --include-workspace-root --audit-level=low --ignore-scripts
 
@@ -41,6 +49,8 @@ jobs:
     environment: server-release
     permissions:
       contents: read
+      actions: read
+      pull-requests: read
       packages: write
     strategy:
       fail-fast: false
@@ -65,8 +75,11 @@ jobs:
       - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
         with:
           version: 1.5.0
-      - run: node ci/server-release.mjs
       - run: bash ci/build-native.sh
+      - name: Recheck live approvals before uploading any digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/release-source.mjs server upload
       - name: Upload the verified native manifests by digest only
         env:
           GHCR_TOKEN: ${{ github.token }}
@@ -89,6 +102,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
+      pull-requests: read
       packages: write
       id-token: write
     steps:
@@ -112,9 +127,9 @@ jobs:
           path: ${{ runner.temp }}/children
       - name: Sign, verify and tag the exact multi-architecture index
         env:
-          GHCR_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "$GHCR_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'oras logout ghcr.io' EXIT
           bash ci/publish-server.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

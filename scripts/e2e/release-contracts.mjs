@@ -15,7 +15,7 @@ const push = {
   checkout: sha,
   ref: "refs/heads/main",
   version: "1.0.0-rc.1",
-  ancestor: true,
+  source: "main",
 };
 const tag = (version) => ({
   ...push,
@@ -40,7 +40,7 @@ for (const invalid of [
   { ref: "refs/tags/v1.0.0" },
   { ...tag("1.0.0"), ref: "refs/tags/v1.0.0" },
   { ...tag("1.0.0-rc.1"), ref: "refs/tags/v1.0.0-rc.1" },
-  { ...tag("1.0.0"), ancestor: false },
+  { ...tag("1.0.0"), source: undefined },
   ...["01.0.0", "1.00.0", "1.0.01", "1.0.0-rc.0", "1.0.0+build", "1.0", ""].map(
     tag,
   ),
@@ -73,7 +73,7 @@ const widgetTag = {
   version: "3.0.0",
   sha,
   head: sha,
-  ancestor: true,
+  source: "main",
   server: "1.0.0",
 };
 checkWidget(widgetTag);
@@ -81,32 +81,39 @@ for (const invalid of [
   { event: "pull_request" },
   { repo: "another/repository" },
   { head: "b".repeat(40) },
-  { ancestor: false },
+  { source: undefined },
   { server: "1.0.0-rc.1" },
   { version: "3.0.1" },
   { ref: "refs/tags/v3.0.0" },
   { ref: "refs/heads/main" },
 ])
   assert.throws(() => checkWidget({ ...widgetTag, ...invalid }));
+const guardPermissions = {
+  contents: "read",
+  actions: "read",
+  "pull-requests": "read",
+};
+assert.equal(
+  acceptance["run-name"],
+  "Acceptance ${{ github.event_name }} ${{ github.sha }}",
+);
 assert.deepEqual(widget.on, { push: { tags: ["feedbackland-react@*"] } });
 assert(
   widget.jobs.verify.steps.some(
-    (s) => s.run === "bash ci/check-main-ci.sh widget",
+    (s) => s.run === "node ci/release-source.mjs widget guard",
   ),
 );
 assert.equal(widget.jobs.publish.needs, "verify");
 assert.equal(widget.jobs.publish.environment, "widget-release");
 assert.deepEqual(widget.jobs.publish.permissions, {
-  contents: "read",
+  ...guardPermissions,
   "id-token": "write",
 });
-assert.deepEqual(widget.jobs.verify.permissions, {
-  contents: "read",
-  actions: "read",
-});
+assert.deepEqual(widget.jobs.verify.permissions, guardPermissions);
 assert.deepEqual(
   widget.jobs.publish.steps.filter((s) => s.run).map((s) => s.run),
   [
+    "node ci/release-source.mjs widget publish",
     "npm publish ./verified-widget.tgz --access public --provenance --ignore-scripts",
   ],
 );
@@ -114,12 +121,10 @@ assert.doesNotMatch(
   JSON.stringify(widget),
   /secrets\.|NPM_TOKEN|NODE_AUTH_TOKEN/,
 );
-assert(
-  widget.jobs.verify.steps.some(
-    (s) => s.run === "bash ci/verify-published.sh stable",
-  ),
+assert.equal(
+  widget.jobs.publish.steps.at(-1)["working-directory"],
+  "${{ runner.temp }}/packed",
 );
-assert(read("ci/check-main-ci.sh").includes("node ci/release-environment.mjs"));
 for (const kind of ["widget", "server"]) {
   const reviewers = [188347438, 28001064].map((id) => ({
     type: "User",
@@ -137,6 +142,7 @@ for (const kind of ["widget", "server"]) {
       ? [
           { type: "branch", name: "main" },
           { type: "tag", name: "server-v*" },
+          { type: "tag", name: "server-pr10-edge-*" },
         ]
       : [{ type: "tag", name: "feedbackland-react@*" }];
   const refs = { total_count: allowed.length, branch_policies: allowed };
@@ -193,7 +199,7 @@ for (const workflow of [acceptance, release, widget]) {
   }
 }
 assert.deepEqual(release.on, {
-  push: { branches: ["main"], tags: ["server-v*"] },
+  push: { branches: ["main"], tags: ["server-v*", "server-pr10-edge-*"] },
 });
 const { guard, build, publish } = release.jobs;
 for (const job of [guard, widget.jobs.verify]) {
@@ -205,8 +211,47 @@ for (const job of [guard, widget.jobs.verify]) {
   assert(audit, "Both release paths must audit the locked workspaces");
   assert(!audit.if && !audit["continue-on-error"] && !audit.env);
 }
-assert.deepEqual(guard.permissions, { ...readOnly, actions: "read" });
-assert(guard.steps.some((s) => s.run === "bash ci/check-main-ci.sh"));
+assert.deepEqual(guard.permissions, { ...guardPermissions, packages: "read" });
+assert.deepEqual(build.permissions, { ...guardPermissions, packages: "write" });
+assert.deepEqual(publish.permissions, {
+  ...guardPermissions,
+  packages: "write",
+  "id-token": "write",
+});
+for (const [job, operation] of [
+  [guard, "server guard"],
+  [build, "server upload"],
+  [widget.jobs.verify, "widget guard"],
+  [widget.jobs.publish, "widget publish"],
+]) {
+  const step = job.steps.find(
+    (s) => s.run === "node ci/release-source.mjs " + operation,
+  );
+  assert(step && !step.if && !step["continue-on-error"]);
+  assert.equal(step.env.GH_TOKEN, "${{ github.token }}");
+  const checkout = job.steps.find((s) =>
+    s.uses?.startsWith("actions/checkout@"),
+  );
+  assert.equal(checkout.with["persist-credentials"], false);
+  assert.equal(checkout.with["fetch-depth"], 0);
+}
+const write = build.steps.findIndex((s) => s.run?.includes("oras cp "));
+assert.equal(
+  build.steps[write - 1].run,
+  "node ci/release-source.mjs server upload",
+);
+const index = read("ci/publish-server.sh");
+assert.match(
+  index,
+  /server publish\noras manifest push[\s\S]+cosign verify[\s\S]+release-source\.mjs server tag[\s\S]+oras tag /,
+);
+assert(
+  publish.steps.some(
+    (s) =>
+      s.run?.includes("bash ci/publish-server.sh") &&
+      s.env.GH_TOKEN === "${{ github.token }}",
+  ),
+);
 assert.equal(build.needs, "guard");
 assert.equal(publish.needs, "build");
 for (const job of [build, publish])

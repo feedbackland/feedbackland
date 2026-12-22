@@ -31,8 +31,9 @@ signup closure. No file in this directory runs on a branch push.
 Only after all candidate gates and the release-owner decision, review the
 stable version change to `1.0.0`, its lockfile, release notes, breaking changes
 and rollback plan. Repeat cumulative acceptance and sign off the exact
-revision. Follow the [publication rules](../../CONTRIBUTING.md). The current
-workflows require a successful main push and protected environments.
+revision. Follow the [publication rules](../../CONTRIBUTING.md) and the
+[guarded exception](../releases/README.md) while #10 is open. The exception
+preserves the P00 notice and export requirements for stable publication.
 
 1. Publish the signed server tag `server-v1.0.0`. Store the reviewed release record
    at `deploy/releases/1.0.0.json`. Check the immutable version, moving aliases,

@@ -16,6 +16,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -24,9 +25,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "24"
-      - run: bash ci/check-main-ci.sh widget
-        env:
-          GH_TOKEN: ${{ github.token }}
       - name: Check the release lockfile against current advisories
         run: npm audit --package-lock-only --include=dev --include=optional --workspaces --include-workspace-root --audit-level=low --ignore-scripts
       - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965
@@ -35,7 +33,9 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
         with:
           cosign-release: v3.1.7
-      - run: bash ci/verify-published.sh stable
+      - run: node ci/release-source.mjs widget guard
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: npm ci --no-audit --no-fund
       - run: npm run build -w feedbackland-react
       - run: npx playwright install --with-deps chromium
@@ -54,13 +54,30 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
+      pull-requests: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "24"
           package-manager-cache: false
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965
+        with:
+          version: 1.5.0
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: verified-widget
+          path: ${{ runner.temp }}/packed
+      - run: node ci/release-source.mjs widget publish
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: npm publish ./verified-widget.tgz --access public --provenance --ignore-scripts
+        working-directory: ${{ runner.temp }}/packed

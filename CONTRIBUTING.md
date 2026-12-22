@@ -67,8 +67,8 @@ It says nothing about tag or registry availability.
 4. Verify the encrypted restore and rollback drill. State in the release notes
    whether every migration is backward-compatible with the previous version.
    Describe any required outage, backup and recovery steps.
-5. The release owner must verify tag and package version equality, ancestry
-   on `main`, CI results, native child identities, SBOM, provenance and
+5. The release owner must verify tag and package version equality, approved
+   source, CI results, native child identities, SBOM, provenance and
    keyless signature. Before the first RC, record the private edge build and
    the separate owner decision on public package visibility. An RC gets only
    its exact tag. Never replace a published version. Validate anonymous pulls
@@ -76,12 +76,13 @@ It says nothing about tag or registry availability.
 
 ## Publishing the server
 
-The [release workflow](.github/workflows/release.yml) only handles pushes
-to `main` or server version tags in this repository. Before the first such
+The [release workflow](.github/workflows/release.yml) handles pushes to
+`main`, server version tags and a private bootstrap tag in this repository.
+For pre-merge releases follow the [PR #10 procedure](deploy/releases/README.md)
+including the special branch and tag rulesets. Before the first such
 push, configure the [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 named `server-release` with release-owner reviewers. The YAML references
-that environment but cannot install its approval rules. Keep integration
-work on PR #10 until the release dependency is resolved.
+that environment but cannot install its approval rules. Keep #10 open.
 
 Git tags use the `server-v` prefix. The [historical v1.0.0 release](https://github.com/feedbackland/feedbackland/releases/tag/v1.0.0)
 and the older product's v2 tags stay intact. Container tags omit the prefix.
@@ -91,7 +92,7 @@ environments from a reviewed checkout using `node ci/release-environment.mjs ser
 and `node ci/release-environment.mjs widget --create` with an authenticated
 GitHub CLI. The commands leave existing environments alone. They request
 review by the recorded release owners, prevent self-review and allow only
-`main` and `server-v*` tags for the server, or `feedbackland-react@*` tags
+`main`, `server-v*` and `server-pr10-edge-*` tags for the server, or `feedbackland-react@*` tags
 for the widget. Confirm in repository settings, restrict administrator
 bypass and protect tag creation. Omit `--create` to check reviewer identities,
 self-review prevention and allowed refs without changing anything. Repeat the checks after changing
@@ -103,8 +104,11 @@ advisories and rerun acceptance on the updated lockfile. An unavailable
 registry also stops the release. Separately verify that Dependabot security
 updates are enabled in repository settings.
 
-The guard requires a passing `ci.yml` push run on the same commit on
-`main`. The two native builds use the PR's verification script and upload
+The [guard](ci/release-source.mjs) normally requires `main` ancestry and a
+passing `ci.yml` push run on that commit on `main`. The only exception
+requires the exact protected PR #10 head, both passing acceptance runs,
+a matching owner review and a separate deployment approval. The two
+native builds use the PR's verification script and upload
 their OCI manifests by digest. Before tagging, the publisher assembles the
 index and uses keyless cosign to sign it and verify the workflow identity.
 Review the `server-release-<commit>` artifact for the index, child digests,

@@ -99,20 +99,20 @@ specific commit and keep private evidence outside Git.
 
 ### Release dependency before P14
 
-The [release rules](../specs/2026-09-13-self-hosted-single-tenant-design.md#release-process)
-require `main` ancestry for server and widget tags. The first private `:edge`
-build also depends on `main`. P14 needs a real, public rc.1 and P17 needs real
-stable releases. Under the current rules neither can finish before #10 merges.
-Keep #10 open at this boundary. A local image cannot stand in for rc.1.
+The owner authorized implementing the [guarded pre-merge exception](../../../deploy/releases/README.md)
+on December 22, 2026. Keep #10 open. The ordinary [release rules](../specs/2026-09-13-self-hosted-single-tenant-design.md#release-process)
+still require `main` ancestry. The exception changes only the source allowed
+for this overhaul. P00 remains deferred and paid P12 work stays paused.
 
-Before any publication, obtain a separate release-owner decision on a
-pre-merge release process. The proposed exception would pin each approved
-version to a reviewed commit on the protected integration branch, require
-passing checks for that exact commit, and preserve version, provenance,
-signature and immutable digest checks. It would also need an authorized first
-private build and an explicit registry visibility decision. Until approved,
-implemented and tested, the existing restrictions stand. No branch push,
-checklist item or CI run authorizes publishing, retirement or merging.
+- [x] Bind pre-merge releases to the protected #10 head, both exact passing
+      runs, a version-specific owner review and a separate environment approval.
+      Preserve signature, digest, provenance and tag checks.
+- [ ] Activate and verify the GitHub rulesets and release environments.
+- [ ] Complete the applicable acceptance gates, approve and verify the first
+      private edge, then record a separate package visibility decision.
+- [ ] Approve the exact public candidate and verify its immutable publication.
+      P14 needs the real rc.1. Repeat the checks and approval for every later
+      candidate and each P17 release. No CI run authorizes retirement or merging.
 
 ## P00 — Operational pre-flight
 
@@ -738,8 +738,8 @@ resolved, GHCR public and immutable rc.1 published by the release owner.
 - [ ] Pull rc.1 only as the old side; upgrade to a CI-built candidate with the
       registered fixture migration, then stop/start back to rc.1. Verify data,
       newer-database handling and old-client reload behavior.
-- [x] Enforce server tag/version/main ancestry and immutable publication
-      rules in the [guard](../../../ci/server-release.mjs). Preserve existing
+- [x] Enforce server tag, version, approved ancestry and immutable publication
+      rules in the [guard](../../../ci/release-source.mjs). Preserve existing
       Git history using `server-vX.Y.Z` and `server-vX.Y.Z-rc.N`.
 - [ ] Verify public provenance, signatures, immutable digests and rollback notes. If fixes are needed, publish rc.2 after the fix;
       rc.1 remains the old-side baseline, not a moving substitute.

@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 
 const repository = "feedbackland/feedbackland";
 const versionPattern =
@@ -14,16 +12,24 @@ export function releasePlan({
   checkout,
   version,
   main,
-  ancestor,
+  source,
 }) {
   assert.equal(event, "push");
   assert.equal(repo, repository);
   assert.match(sha, /^[0-9a-f]{40}$/);
   assert.equal(sha, checkout);
-  assert(ancestor, "Release source must be in main history");
+  assert(source === "main" || source === "pr10", "Unverified release source");
   const parsed = versionPattern.exec(version);
   assert(parsed, "Expected a stable version or numbered RC");
+  if (source === "pr10") {
+    assert.match(version, /^1\.0\.0(-rc\.[1-9]\d*)?$/);
+    if (ref === "refs/tags/server-pr10-edge-" + sha) {
+      assert.equal(version, "1.0.0-rc.1");
+      return { kind: "edge", tags: ["edge"] };
+    }
+  }
   if (ref === "refs/heads/main") {
+    assert.equal(source, "main");
     assert.equal(sha, main, "Superseded main push");
     return { kind: "edge", tags: ["edge"] };
   }
@@ -64,36 +70,4 @@ export function checkTags(plan, existing) {
     }
   }
   return { ...plan, tags: [...active] };
-}
-
-if (import.meta.main) {
-  const {
-    GITHUB_EVENT_NAME: event,
-    GITHUB_REPOSITORY: repo,
-    GITHUB_SHA: sha,
-    GITHUB_REF: ref,
-  } = process.env;
-  const git = (...args) =>
-    execFileSync("git", args, { encoding: "utf8" }).trim();
-  const checkout = git("rev-parse", "HEAD");
-  const main = git("rev-parse", "refs/remotes/origin/main");
-  const version = JSON.parse(readFileSync("package.json", "utf8")).version;
-  const ancestor = git("merge-base", checkout, main) === checkout;
-  let plan = releasePlan({
-    event,
-    repo,
-    ref,
-    sha,
-    checkout,
-    version,
-    main,
-    ancestor,
-  });
-  if (plan.kind !== "edge")
-    assert.equal(git("rev-parse", ref + "^{commit}"), checkout);
-  if (process.argv[2]) {
-    const existing = readFileSync(process.argv[2], "utf8").trim().split(/\s+/);
-    plan = checkTags(plan, existing);
-  }
-  console.log(JSON.stringify(plan));
 }

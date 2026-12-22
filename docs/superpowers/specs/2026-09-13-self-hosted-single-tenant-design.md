@@ -3960,9 +3960,8 @@ the implementation and keep them mandatory on later revisions.
 Phase 7 starts with packaging and operations. Verify V4, V7, V10, V22 and V23
 before release. V3 then needs a real published rc.1 for the upgrade and
 rollback test, followed by V9 on both platforms. Keep rc.1 immutable and use a
-new candidate for fixes. The [release dependency](../plans/2026-10-18-self-hosted-single-tenant-implementation-plan.md#release-dependency-before-p14)
-blocks publication while the existing `main` ancestry rule conflicts with the
-single-PR sequence. Do not merge to unblock publication.
+new candidate for fixes. Follow the [release dependency](../plans/2026-10-18-self-hosted-single-tenant-implementation-plan.md#release-dependency-before-p14)
+for the guarded single-PR sequence. Do not merge to unblock publication.
 
 **Phase gates never test a published image in place of the one under test.** Every container check uses the image built earlier in the same CI run, tagged `feedbackland:ci` and passed to the compose files as `FEEDBACKLAND_IMAGE`. The only published images a gate pulls are `:1.0.0-rc.1`, as the old side of V3's phase-7 upgrade, and `:1` in phase 9's V9 smoke.
 
@@ -4009,20 +4008,30 @@ then and a `.env` that already sets `OPENROUTER_API_KEY` (the maintainer's does,
 belongs to the hosted product. Use `server-v` for all new server Git tags.
 The version inside the server and the container tags stay unchanged.
 
-These release guards remain in force. The integration branch has no publication
-authority. See the [pending release decision](../plans/2026-10-18-self-hosted-single-tenant-implementation-plan.md#release-dependency-before-p14)
-before preparing any release tags.
+The [pre-merge exception](../../../deploy/releases/README.md) applies only to
+the current protected head of open PR #10. It allows individually approved
+tags for a first private edge, numbered 1.0.0 candidates, server 1.0.0 and
+widget 3.0.0. Each requires passing push and merge checks, an exact owner
+review and a protected deployment. Approval of the procedure grants no
+version approval. Integration branch pushes have no publication authority.
 
 - **Server:** a `server-vX.Y.Z` tag on `main` builds both architectures on native
   runners and publishes `ghcr.io/feedbackland/feedbackland:X.Y.Z`, `:X.Y`,
   `:X` and `:latest`, records child digests/build identities, then performs an anonymous `docker pull` and fails if the
   image is not public. A `server-vX.Y.Z-rc.N` tag publishes only `:X.Y.Z-rc.N`. Pushes
   to `main` publish `:edge` (from phase 7), for manual testing only.
-- **Visibility:** the first publish — the `:edge` push that merges `release.yml` — creates the GHCR package as **private**. Making it public is a one-time, irreversible manual step in phase 7, done then, before `server-v1.0.0-rc.1` is tagged; an rc being public is harmless. rc tags skip the anonymous-pull check, which runs with an empty `DOCKER_CONFIG`. (The
+- **Visibility:** the first `:edge` build creates a **private** GHCR package.
+  On #10 this requires the protected `server-pr10-edge-<commit>` tag. Record
+  the private build and obtain a separate owner decision before making the
+  package public. The manual change is irreversible. Before rc.1 the exception
+  verifies an anonymous pull of the signed edge with an empty `DOCKER_CONFIG`.
+  It repeats the anonymous check for each public server version. (The
   `feedbackland` GitHub namespace is a user account, not an organisation;
   GHCR works the same for both.)
 - **Widget:** a `feedbackland-react@X.Y.Z` tag publishes that version with `npm publish --provenance` from `release-widget.yml`, through npm **trusted publishing** (configured for that workflow in phase 8, out of tree; phase −1's 2FA leaves no other publish credential). App and widget tags never collide.
-- **Guards:** both release workflows fail unless the tag equals the matching `package.json` version and the tagged commit is an ancestor of `main`.
+- **Guards:** version tags must match the corresponding `package.json`.
+  Both workflows require a passing push on the tagged commit in `main` history
+  or the full #10 exception. A failed main check cannot use the exception.
 - **Supply chain:** the image is built with `provenance: mode=max` and an SBOM, and signed with keyless cosign; every GitHub Action is pinned by commit SHA; Dependabot security updates are on, and an advisory against an exactly pinned package blocks a release.
 - **Versions:** the server's `package.json` version is the release version (`1.0.0-rc.N` at an rc tag, `1.0.0` at phase 9); the running version is shown in the banner,
   `/api/health` and the System panel.
