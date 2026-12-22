@@ -577,6 +577,7 @@ async function runCompose(
             localJourney,
           )
         : { result: await localJourney(), resources: undefined };
+      if (resources) console.log("P13_BACKFILL=" + JSON.stringify(resources));
       const { server, lan } = lanRelay(endpoint.port);
       const runLan = async () => {
         try {

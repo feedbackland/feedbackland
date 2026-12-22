@@ -10,6 +10,7 @@ import {
   rebuildIndex,
   writeVectors,
   type IndexRow,
+  type IndexSnapshot,
 } from "../../lib/llm/search-index";
 import {
   probeIndex,
@@ -23,7 +24,11 @@ import {
   beginCheck,
   beginCreditWait,
 } from "../../lib/llm/settings-store";
-import { acquireLease, requireLease } from "../../lib/jobs/leases";
+import {
+  acquireLease,
+  requireLease,
+  type OwnedLease,
+} from "../../lib/jobs/leases";
 import { maintenanceDiagnostics } from "../../lib/jobs/maintenance";
 import { searchPage } from "../../lib/search/sessions";
 import {
@@ -76,6 +81,85 @@ function vectors(mock: Mock) {
       usage: { prompt_tokens: 4, total_tokens: 4, cost: 0.000001 },
     });
   };
+}
+async function busyContent(
+  mock: Mock,
+  index: IndexSnapshot,
+  owner: OwnedLease,
+) {
+  const [busy, free] = await db
+    .insertInto("feedback")
+    .values(
+      ["Locked post", "Unlocked post"].map((title) => ({
+        title,
+        description: title,
+        plainText: title,
+        moderationState: "screened" as const,
+      })),
+    )
+    .returning(["id", "revision", "title as text"])
+    .execute();
+  const reply = await db
+    .insertInto("comment")
+    .values({
+      postId: busy.id,
+      plainText: "Locked reply",
+      content: "Locked reply",
+      moderationState: "screened",
+    })
+    .returning(["id", "revision", "plainText as text"])
+    .executeTakeFirstOrThrow();
+  const pending: IndexRow[] = [
+    { ...free, kind: "post" },
+    { ...reply, kind: "comment" },
+    { ...busy, kind: "post" },
+  ];
+  const batch = () => backfillBatch(index, owner.lease, owner.signal);
+  const before = mock.requests;
+  await db.transaction().execute(async (other) => {
+    // Keep the parent and child locked on a different connection until
+    // both paths finish. A blocking UPDATE here would time out.
+    for (const [table, { id }] of [
+      ["feedback", busy],
+      ["comment", reply],
+    ] as const)
+      await other
+        .selectFrom(table)
+        .select("id")
+        .where("id", "=", id)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+    // Contention began after the batch was selected. Commit only the
+    // free row, leaving neither a vector nor a permanent skip on the others.
+    assert.equal(
+      await writeVectors(
+        index,
+        pending,
+        [[1, 1, 1], null, [1, 1, 1]],
+        owner.signal,
+        owner.lease,
+      ),
+      1,
+    );
+    assert.equal(await batch(), 0);
+    assert.equal(mock.requests, before);
+  });
+  assert.equal(await batch(), 2);
+  assert.equal(mock.requests, before + 1);
+  assert.equal(await batch(), 0);
+  assert.equal(mock.requests, before + 1);
+  for (const row of pending) {
+    const saved = await db
+      .selectFrom(row.kind === "post" ? "feedback" : "comment")
+      .select(["embedding", "embeddingSkipped"])
+      .where("id", "=", row.id)
+      .executeTakeFirstOrThrow();
+    assert(saved.embedding && !saved.embeddingSkipped);
+  }
+  await db
+    .deleteFrom("feedback")
+    .where("id", "in", [busy.id, free.id])
+    .execute();
 }
 export async function durableSearchContracts(mock: Mock, admin: Actor) {
   await counters();
@@ -366,6 +450,7 @@ export async function durableSearchContracts(mock: Mock, admin: Actor) {
     assert(
       prepareEmbedding(a.config.options.embeddingModel, long)!.tokens <= 8000,
     );
+    await busyContent(mock, a, owner);
     const stale: IndexRow = { ...rows[0], kind: "comment", text: long };
     await db
       .updateTable("comment")
@@ -606,7 +691,7 @@ export async function durableSearchContracts(mock: Mock, admin: Actor) {
     tiers: "mixed posts/comments and unindexed exact",
     snapshot: "one paid request, immutable ordinal pages",
     lease: "91-second renewable dispatch and fenced takeover",
-    backfill: "token bounds, poison split and revision fencing",
+    backfill: "token bounds, poison split, busy rows and revision fencing",
     capacity: 1000,
   };
 }

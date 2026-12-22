@@ -110,9 +110,12 @@ export async function profileBackfill<T>(
       samples: samples.length,
       peak,
     };
-    console.log("P13_BACKFILL=" + JSON.stringify(resources));
     return { result, resources };
   } finally {
     await sql("delete from feedback where " + owned);
+    assert.equal(
+      await sql("select count(*) from feedback where " + owned),
+      "0",
+    );
   }
 }

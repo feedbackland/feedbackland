@@ -246,14 +246,22 @@ export async function backfillBatch(
 ) {
   if (!usableIndex(index)) return 0;
   const wall = deadline(index.config.options.timeoutMs, signal);
+  // Avoid sending content that is already being edited or deleted. These
+  // locks end before tokenization and provider I/O. Lock each table in its
+  // own CTE because PostgreSQL disallows row locking on a UNION.
   const { rows } = await contentTransaction(wall.signal, (trx) =>
-    sql<IndexRow>`select * from (
-    (select 'post' as kind,id,revision,case when trim("plainText")='' then '' else title||chr(10)||"plainText" end as text from feedback
-      where embedding is null and not "embeddingSkipped" order by id limit ${backfillRows})
-    union all (select 'comment' as kind,id,revision,"plainText" as text from comment
-      where embedding is null and not "embeddingSkipped" order by id limit ${backfillRows})) candidates order by id,kind limit ${backfillRows}`.execute(
-      trx,
-    ),
+    sql<IndexRow>`with posts as (
+      select 'post' as kind,id,revision,
+        case when trim("plainText")='' then '' else title||chr(10)||"plainText" end as text from feedback
+      where embedding is null and not "embeddingSkipped"
+      order by id limit ${backfillRows} for no key update skip locked
+    ), replies as (
+      select 'comment' as kind,id,revision,"plainText" as text from comment
+      where embedding is null and not "embeddingSkipped"
+      order by id limit ${backfillRows} for no key update skip locked
+    )
+    select * from posts union all select * from replies
+    order by id,kind limit ${backfillRows}`.execute(trx),
   );
   const batch: IndexRow[] = [];
   let tokens = 0,

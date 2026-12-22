@@ -130,9 +130,20 @@ export async function writeVectors(
     let written = 0;
     for (const [i, row] of rows.entries()) {
       const v = vectors[i];
-      const result = await trx
-        .updateTable(row.kind === "post" ? "feedback" : "comment")
+      // A bulk delete (or a post cascading to replies) can take row locks
+      // in the opposite order while the provider is working. Never wait on
+      // that writer while holding other content locks. A surviving pending
+      // revision stays eligible for a later batch, including on null input.
+      const table = row.kind === "post" ? "feedback" : "comment";
+      const available = trx
+        .selectFrom(table)
+        .select("id")
         .where("id", "=", row.id)
+        .forNoKeyUpdate()
+        .skipLocked();
+      const result = await trx
+        .updateTable(table)
+        .where("id", "=", available)
         .where("revision", "=", row.revision)
         .where("embedding", "is", null)
         .where("embeddingSkipped", "=", false)

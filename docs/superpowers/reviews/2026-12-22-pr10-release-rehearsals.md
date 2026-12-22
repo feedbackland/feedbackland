@@ -55,6 +55,36 @@ also remove, duplicate, fail and strip the evidence from every required group.
 The inventory checks completeness. Human review of the results and the
 separate live operations remains necessary.
 
+### Deletion during search indexing
+
+The [proposed merge for `e1aa4e20`](https://github.com/feedbackland/feedbackland/actions/runs/51180354124/job/158074344808)
+reported a PostgreSQL deadlock while deleting from `feedback` after the
+1,000-post sample. The log identified the delete but did not include both
+queries. A local PostgreSQL 18.6 test at `29081cfd` reproduced SQLSTATE
+`40P01` with the actual vector writer and a competing delete. One test
+locked a post in a cohort of 1,000 before deleting the cohort. Another
+locked a single post while the writer updated its reply first. Cascading
+the delete then needed the reply lock.
+
+The [worker](../../../lib/llm/embeddings.ts) skips busy candidates before
+requesting vectors. Its selection transaction ends before calling the
+provider. The [write](../../../lib/llm/search-index.ts) checks availability
+again under the existing lease, generation and revision checks. A busy
+revision stays pending. The [regression test](../../../scripts/e2e/durable-search.ts)
+holds post and reply locks on a separate connection, checks that the free
+row commits, verifies zero requests for the locked rows and then checks
+that a single batch indexes both after release. The deployment test emits
+`P13_BACKFILL` only after confirming the workload rows are gone.
+
+With the change, ten bulk deletes and ten cascading deletes completed.
+With 128 of 256 rows locked, the worker indexed the 128 free rows in
+two batches and the rest in two more after release. A separate six-row
+test took locks from inside the simulated provider response. It removed a
+post and its reply, edited another post and kept two rows locked. Only
+the unchanged, available row got its original vector. Later batches
+indexed the revised text and the two released rows. These tests used
+synthetic content, a local response fixture and no paid requests.
+
 ## Registry and lifecycle
 
 At `92517d8a` the [branch](https://github.com/feedbackland/feedbackland/actions/runs/51084941803)
