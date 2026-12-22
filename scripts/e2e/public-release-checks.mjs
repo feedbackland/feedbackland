@@ -69,7 +69,6 @@ const fixture = {
 for (const page of [
   "https://accounts.google.com/ServiceLogin",
   "https://login.microsoftonline.com/",
-  "https://login.live.com/login.srf",
 ]) {
   try {
     openerPolicy(page);

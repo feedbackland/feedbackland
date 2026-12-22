@@ -210,8 +210,8 @@ export function readRegistry(source, { signatureOnly = false } = {}) {
       integrity,
       sha,
       ref,
-      run,
-      attempt,
+      source.run,
+      source.attempt,
     );
   } finally {
     rmSync(cwd, { recursive: true, force: true });

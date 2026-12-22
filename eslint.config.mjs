@@ -33,6 +33,12 @@ const eslintConfig = [
   ...nextCoreWebVitals,
   ...nextTypescript,
   {
+    // TypeScript checks references only in typed files. Keep this rule
+    // active in plain JavaScript, including scripts used only at release.
+    files: ["**/*.{js,jsx,mjs}"],
+    rules: { "no-undef": "error" },
+  },
+  {
     files: JS_AND_TS,
     rules: {
       "@next/next/no-img-element": "warn",
