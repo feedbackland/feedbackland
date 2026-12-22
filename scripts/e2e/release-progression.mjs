@@ -12,6 +12,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import {
+  classify,
+  outcome,
+  settingsEndpoint,
+  targetBuild,
+} from "../../ci/observe-cutover.mjs";
 import { checkMeasurementSource } from "../../ci/measurement-source.mjs";
 import {
   checkInstallationDocs,
@@ -31,7 +37,7 @@ function testRecord(sourceCommit, version) {
     const artifactId = hex(
       [sourceCommit, sourceTreeHash, architecture, buildNonce].join(":"),
     );
-    const childDigest = "sha256:" + hex(platform);
+    const childDigest = "sha256:" + hex(platform + sourceCommit);
     const row = {
       platform,
       sourceCommit,
@@ -91,6 +97,93 @@ function testRecord(sourceCommit, version) {
     indexDigest: "sha256:" + hex(JSON.stringify(index)),
     children,
   };
+}
+
+async function observationContracts(previous, next) {
+  const origin = "https://board.example.test";
+  assert.equal(settingsEndpoint(origin + "/").href, origin + "/api/settings");
+  for (const raw of [
+    origin.replace("https:", "http:"),
+    origin + "/admin",
+    origin + "?query",
+    origin + "#fragment",
+    "https://user@board.example.test",
+    "https://user:secret@board.example.test",
+  ])
+    assert.throws(() => settingsEndpoint(raw));
+  const read = (file) =>
+    file === "deploy/releases/" + candidate + ".json"
+      ? json(previous)
+      : file === "deploy/releases/" + stable + ".json"
+        ? json(next)
+        : assert.fail();
+  const from = targetBuild(candidate, "amd64", read);
+  const to = targetBuild(stable, "amd64", read);
+  const other = targetBuild(stable, "arm64", read);
+  assert.throws(() => targetBuild(candidate, "linux", read));
+  assert.throws(() => targetBuild("../1.0.0", "amd64", read));
+  assert.throws(() => targetBuild(stable, "amd64", () => json(previous)));
+  const spoofed = structuredClone(next);
+  spoofed.children[0].artifactId = "a".repeat(64);
+  assert.throws(() => targetBuild(stable, "amd64", () => json(spoofed)));
+  const current = {
+    version: to.version,
+    buildIdentity: to.identity,
+    appUrl: origin,
+    isSetupComplete: true,
+  };
+  const reply = (value, statusCode = 200, cache = "no-store") => {
+    const data = Buffer.from(value);
+    const stream = [data.subarray(0, 10), data.subarray(10)];
+    return classify(
+      Object.assign(stream, {
+        statusCode,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": cache,
+        },
+      }),
+      origin,
+      from,
+      to,
+    );
+  };
+  assert.equal(await reply(json(current)), "next");
+  assert.equal(
+    await reply(
+      json({ ...current, buildIdentity: from.identity, version: from.version }),
+    ),
+    "previous",
+  );
+  for (const copy of [
+    { ...current, appUrl: "https://another.example.test" },
+    { ...current, isSetupComplete: false },
+    null,
+  ])
+    assert.equal(await reply(json(copy)), "invalid");
+  for (const copy of [
+    { ...current, buildIdentity: from.identity },
+    { ...current, version: from.version },
+    { ...current, buildIdentity: other.identity, version: other.version },
+  ])
+    assert.equal(await reply(json(copy)), "unknown");
+  assert.equal(await reply(json(current), 200, "public"), "invalid");
+  assert.equal(await reply("malformed"), "invalid");
+  assert.equal(await reply(json(current) + " ".repeat(65536)), "invalid");
+  assert.equal(await reply("", 302), "http-302");
+  const a = ["previous", "previous", "previous"],
+    b = ["next", "next", "next"];
+  assert.equal(outcome([...a, ...b]), "ordered samples");
+  for (const rows of [a, b, [...a, "next"], ["previous", ...b]])
+    assert.equal(outcome(rows), "insufficient observations");
+  for (const bad of ["unknown", "invalid"])
+    assert.equal(outcome([...a, bad, ...b]), "unverified response");
+  for (const bad of ["http-503", "http-302", "unavailable"])
+    assert.equal(outcome([...a, bad, ...b]), "interrupted");
+  assert.equal(
+    outcome([...a, "next", "unavailable", "previous", ...b]),
+    "reversion",
+  );
 }
 
 function buttonContracts(record) {
@@ -264,6 +357,7 @@ try {
   verify(published);
   checkMeasurementSource(release, published, cwd);
   buttonContracts(record);
+  await observationContracts(testRecord(withEdge, candidate), record);
   const reject = (change) => {
     git("switch", "--detach", "-q", published);
     change();

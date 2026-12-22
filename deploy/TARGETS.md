@@ -122,6 +122,35 @@ Repeat after fixes on a new numbered candidate, retaining rc.1 as the
 lifecycle baseline. Record the final anonymous stable pull and both public
 button walks using the same evidence fields.
 
+## Observe a change of build
+
+The install walk stays in the dashboard and browser. For an additional
+independent measurement during a scheduled change, a reviewer can run
+[the read-only observer](../ci/observe-cutover.mjs) on a separate machine
+with Node 24. Use only a disposable board you operate. Verify both releases'
+[signatures and records](releases/README.md#verify-the-registry-contents)
+first. Use the actual architecture and version numbers. This example is for
+a future upgrade where both records exist in `deploy/releases`.
+
+```sh
+node ci/observe-cutover.mjs https://board.example.org amd64 1.0.0-rc.1 1.0.0-rc.2 180 > observations.json
+```
+
+Start before cutover. The command samples `/api/settings` on fresh HTTPS
+connections, pausing one second between requests. Choose 10 to 1,800
+samples to span the change. It sends no credentials, follows no redirects
+and logs only timing, known build identifiers and result categories.
+For rollback reverse the two versions and write a separate file.
+
+An ordered result requires at least three observations of each expected
+build with no interruption or return to the previous one. Inspect nonzero
+results for outages, redirects, stale builds, wrong origins and insufficient
+samples. Even during planned downtime, preserve the interrupted trace and
+record service availability separately. Repeat from independent clients
+and compare with provider routing logs. One client can miss mixed traffic
+between samples or on a different route. The observer never approves an
+upgrade or authenticates a release signature.
+
 ## Public links
 
 Keep the README on a source build until the reviewed stable release exists.

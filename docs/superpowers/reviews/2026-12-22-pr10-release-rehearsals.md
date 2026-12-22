@@ -112,6 +112,25 @@ and an 88-byte logo. These timings exclude the later rotation and have no
 bearing on dashboard restore time. The [published limits](../../../deploy/TARGETS.md#cost-and-recovery-checks-before-launch)
 still need confirmation on the deployed services.
 
+### Observing cutover
+
+The [optional observer](../../../deploy/TARGETS.md#observe-a-change-of-build)
+classified nine local TLS cases with ten new connections per case. Only
+the ordered change passed. Redirect, timeout and 503 were interruptions.
+Oversized or malformed replies and a different architecture were
+unverified. A return to the first build and a run with no change failed.
+
+A separate local HTTPS check used the public settings endpoints of the
+`388822ec` and `42e2efbe` standalone builds and a shared disposable
+PostgreSQL database. The first client used the browser fixture hostname
+outside its local resolver and could not reach the endpoint. Using verified
+loopback TLS, five samples identified each build before and after the
+switch and five more identified the original after rollback. The observer
+also classified a 502 while the app was stopped as an interruption.
+The administrator session, single post and logo survived. This tested the
+sampler on unpublished builds. It provides no evidence about live platform
+routing or a signed public baseline.
+
 ### GitHub access
 
 The [protected branch access job](https://github.com/feedbackland/feedbackland/actions/runs/51101490304/job/157797538386)
