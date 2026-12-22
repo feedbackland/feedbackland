@@ -162,11 +162,18 @@ uploads a one-line `widget-v5-N.txt` receipt containing that integrity value.
 Repeat both checks on the final candidate, including the manual provider
 and Safari checks in the release checklist.
 
-The [consumer](ci/widget-consumer.mjs) renders each React 17, 18 and 19
-trigger on Node, hydrates that same button in Chromium, then opens and
-closes the drawer at desktop and phone widths. It type-checks both Bundler
-and NodeNext consumers. The Node entry uses CommonJS resolution for React
+The [consumer](ci/widget-consumer.mjs) renders the drawer and popover
+triggers on Node with React 17, 18 and 19. In Chromium it checks hydration,
+actual drawer close clicks at desktop and phone widths, and an unsent
+popover draft across a change of width. It type-checks both Bundler and
+NodeNext consumers. The Node entry uses CommonJS resolution for React
 17's JSX runtime. Browser builds use the ES module.
+
+To repeat the full browser check used on pushes and pull requests, run
+`npx playwright install --with-deps chromium firefox webkit` and then
+`node --import tsx ci/widget-consumer.mjs --all-browsers`. The engines
+share the same archive, installed dependencies and server-rendered HTML.
+The release job repeats the Chromium check on the verified package.
 
 To reproduce a [receipt](docs/superpowers/reviews/2026-12-22-pr10-release-rehearsals.md#packed-widget-in-server-rendered-apps),
 use a clean checkout and `npm ci` inside it with the workflow's Node and npm

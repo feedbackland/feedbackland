@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 import { command } from "../scripts/e2e/run.ts";
 import { checkArchive, checkV5Receipt } from "./check-widget-release.mjs";
 import { packedWidgetEntry } from "../scripts/e2e/packed-widget.ts";
@@ -37,7 +37,6 @@ for (const invalid of [
 const root = await mkdtemp(join(tmpdir(), "widget-consumer-"));
 const host = "https://host.example";
 const board = "https://board.test";
-let browser;
 try {
   const packed = await packedWidgetEntry(root);
   const pkg = join(root, "packed-widget");
@@ -85,7 +84,7 @@ try {
     record.id,
     record.integrity,
   );
-  browser = await chromium.launch();
+  const consumers = [];
   for (const version of ["17.0.2", "18.3.1", "19.2.8"]) {
     const dir = join(root, version);
     await mkdir(dir);
@@ -189,203 +188,69 @@ try {
     // Render with the consumer's own React and the installed tarball. The
     // browser must attach to this trigger without discarding server markup.
     const drawer = { url: board + "/unused?private=1#test" };
-    const markup = await command(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        [
-          'import React from "react";',
-          'import {createRequire} from "node:module";',
-          'const {renderToString}=createRequire(import.meta.url)("react-dom/server");',
-          'import {FeedbackButton} from "feedbackland-react";',
-          "const props=JSON.parse(process.argv[1]);",
-          "process.stdout.write(renderToString(React.createElement(FeedbackButton,props)));",
-        ].join("\n"),
-        JSON.stringify(drawer),
-      ],
-      { cwd: dir, env: { NODE_ENV: "production" } },
-    );
-    assert.match(markup, /<button\b/);
-    assert(!markup.includes("<iframe"));
+    const popover = { widget: "popover", url: board + "/posts" };
     const shell = await readFile(join(dir, "dist/index.html"), "utf8");
-    const rendered = shell.replace(
-      /<div id="app"[^>]*>/,
-      (tag) => tag + markup,
-    );
-    assert.notEqual(rendered, shell);
-    const page = await browser.newPage();
-    page.setDefaultTimeout(6000);
-    const errors = [],
-      sent = [],
-      frames = [];
-    page.on("pageerror", (err) => errors.push(err.message));
-    const replies = [
-      [
-        429,
-        { code: "DAILY_LIMIT", resetsAt: "2030-01-02T03:04:05Z" },
-        /paused until .*local time/,
-      ],
-      [429, {}, /Too many submissions/],
-      [503, {}, /could not be sent/],
-      [201, { id: "ok" }, /Feedback received/],
-    ];
-    await page.route("**/*", async (route) => {
-      const req = route.request(),
-        url = new URL(req.url());
-      if (url.origin === host && url.pathname === "/hydrate")
-        return route.fulfill({ contentType: "text/html", body: rendered });
-      if (
-        url.origin === host &&
-        (url.pathname === "/" || /^\/assets\/[\w-]+\.js$/.test(url.pathname))
-      )
-        return route.fulfill({
-          path: join(
-            dir,
-            "dist",
-            url.pathname === "/" ? "index.html" : url.pathname,
-          ),
-        });
-      if (url.origin === board && url.pathname === "/") {
-        frames.push(url);
-        return route.fulfill({
-          contentType: "text/html",
-          body: '<script>parent.postMessage({type:"feedbackland:loading"},"*")</script><p>Board loaded</p>',
-        });
-      }
-      if (url.href === board + "/api/feedback/create") {
-        const headers = {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Headers": "Content-Type",
-          "Access-Control-Allow-Methods": "POST, OPTIONS",
-        };
-        if (req.method() === "OPTIONS")
-          return route.fulfill({ status: 204, headers });
-        const [status, json] = replies[sent.length] ?? [500, {}];
-        sent.push([
-          req.method(),
-          req.postDataJSON(),
-          (await req.allHeaders()).cookie,
-          req.headers().referer,
-        ]);
-        return route.fulfill({ status, headers, json });
-      }
-      errors.push("Unexpected request " + url.origin);
-      return route.abort();
-    });
-    const button = (name) => page.getByRole("button", { name, exact: true });
-    const open = async (props) => {
-      await page.goto(host + "/?" + new URLSearchParams(props));
-      await button("Feedback")
-        .click()
-        .catch((err) => {
-          assert.deepEqual(errors, []);
-          throw err;
-        });
-    };
-    for (const widget of ["popover", "drawer"]) {
-      for (const props of [
-        {},
-        { url: "http://board.test" },
-        { url: "https://user@board.test" },
-      ]) {
-        await open({ widget, ...props });
-        await page.getByText("Feedback widget misconfigured").first().waitFor();
-        assert.equal(await page.locator("iframe,textarea").count(), 0);
-      }
-    }
-    assert.equal(frames.length + sent.length, 0);
-    await page.goto(host + "/hydrate?" + new URLSearchParams(drawer));
-    await page.locator("iframe").waitFor({ state: "attached" });
-    const checkHydration = async () => {
-      assert(
-        await page.evaluate(
-          () =>
-            !window.hydrationFailed &&
-            window.serverTrigger === document.querySelector("#app button"),
-        ),
-        "Hydration discarded the server-rendered trigger",
+    const render = async (props) => {
+      const markup = await command(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          [
+            'import React from "react";',
+            'import {createRequire} from "node:module";',
+            'const {renderToString}=createRequire(import.meta.url)("react-dom/server");',
+            'import {FeedbackButton} from "feedbackland-react";',
+            "const props=JSON.parse(process.argv[1]);",
+            "process.stdout.write(renderToString(React.createElement(FeedbackButton,props)));",
+          ].join("\n"),
+          JSON.stringify(props),
+        ],
+        { cwd: dir, env: { NODE_ENV: "production" } },
       );
+      assert.match(markup, /<button\b/);
+      assert(!markup.includes("<iframe"));
+      const rendered = shell.replace(
+        /<div id="app"[^>]*>/,
+        (tag) => tag + markup,
+      );
+      assert.notEqual(rendered, shell);
+      return rendered;
     };
-    await checkHydration();
-    await button("Feedback").click();
-    const frame = page.frameLocator("iframe");
-    await frame.getByText("Board loaded").waitFor();
-    assert.equal(frames.length, 1);
-    assert.deepEqual([...frames[0].searchParams.keys()].sort(), [
-      "embed",
-      "mode",
-    ]);
-    assert.equal(frames[0].searchParams.get("embed"), "drawer");
-    const skeleton = page.locator("iframe + div");
-    await skeleton.waitFor();
-    await page.evaluate((origin) => {
-      const source = document.querySelector("iframe").contentWindow;
-      for (const message of [
-        { source, origin: "https://elsewhere.test" },
-        { source: window, origin },
-      ]) {
-        window.dispatchEvent(
-          new MessageEvent("message", {
-            ...message,
-            data: { type: "feedbackland:ready" },
-          }),
+    const drawerPage = await render(drawer);
+    const popoverPage = await render(popover);
+    consumers.push({ version, dir, drawer, popover, drawerPage, popoverPage });
+  }
+
+  // Every engine hydrates the same server HTML and bundle. Install each
+  // consumer just once and keep only one browser process open at a time.
+  const engines =
+    process.argv[2] === "--all-browsers"
+      ? [chromium, firefox, webkit]
+      : [chromium];
+  for (const engine of engines) {
+    const browser = await engine.launch();
+    try {
+      for (const consumer of consumers) {
+        console.log(
+          "Testing",
+          engine.name(),
+          browser.version(),
+          "React",
+          consumer.version,
+        );
+        await exerciseBrowser(browser, consumer);
+        console.log(
+          "PASS packed browser",
+          engine.name(),
+          browser.version(),
+          "React",
+          consumer.version,
         );
       }
-      return new Promise((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      );
-    }, board);
-    assert(await skeleton.isVisible());
-    await frame
-      .getByText("Board loaded")
-      .evaluate(() => parent.postMessage({ type: "feedbackland:ready" }, "*"));
-    await skeleton.waitFor({ state: "detached" });
-    // A visible button can be clipped by its parent. Require an actual
-    // pointer click on both sides of the layout breakpoint.
-    const close = button("Close feedback panel");
-    await close.click();
-    await page.locator("iframe").waitFor({ state: "hidden" });
-    await page.setViewportSize({ width: 390, height: 820 });
-    await button("Feedback").click();
-    await frame.getByText("Board loaded").waitFor();
-    await close.click();
-    await page.locator("iframe").waitFor({ state: "hidden" });
-    assert.equal(frames.length, 1, "Reopening must keep the original iframe");
-    await checkHydration();
-    await page.setViewportSize({ width: 1280, height: 720 });
-    console.log(
-      "PASS types, hydration and drawer close at both widths on React " +
-        version,
-    );
-    await page.context().addCookies([
-      {
-        url: board,
-        name: "test",
-        value: "private",
-        secure: true,
-        sameSite: "None",
-      },
-    ]);
-    await open({ widget: "popover", url: board + "/posts" });
-    for (const [status, , copy] of replies) {
-      await page.locator("textarea").fill("Test submission");
-      await button("Submit feedback").click();
-      await page.getByText(copy).first().waitFor();
-      if (status !== 201) await button("Back to feedback").click();
+    } finally {
+      await browser.close();
     }
-    assert.deepEqual(
-      sent,
-      replies.map(() => [
-        "POST",
-        { description: "Test submission" },
-        undefined,
-        undefined,
-      ]),
-    );
-    assert.deepEqual(errors, []);
-    await page.close();
-    console.log("PASS packed HTTPS widget on React " + version);
   }
   const tested = await readFile(archive);
   checkArchive(tested, record.integrity);
@@ -398,6 +263,212 @@ try {
       "integrity=" + record.integrity + "\n",
     );
 } finally {
-  await browser?.close();
   await rm(root, { force: true, recursive: true });
+}
+
+async function exerciseBrowser(
+  browser,
+  { version, dir, drawer, popover, drawerPage, popoverPage },
+) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [],
+    sent = [],
+    frames = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  const replies = [
+    [
+      429,
+      { code: "DAILY_LIMIT", resetsAt: "2030-01-02T03:04:05Z" },
+      /paused until .*local time/,
+    ],
+    [429, {}, /Too many submissions/],
+    [503, {}, /could not be sent/],
+    [201, { id: "ok" }, /Feedback received/],
+  ];
+  await page.route("**/*", async (route) => {
+    const req = route.request(),
+      url = new URL(req.url());
+    if (url.origin === host && url.pathname === "/hydrate")
+      return route.fulfill({
+        contentType: "text/html",
+        body:
+          url.searchParams.get("widget") === "popover"
+            ? popoverPage
+            : drawerPage,
+      });
+    if (
+      url.origin === host &&
+      (url.pathname === "/" || /^\/assets\/[\w-]+\.js$/.test(url.pathname))
+    )
+      return route.fulfill({
+        path: join(
+          dir,
+          "dist",
+          url.pathname === "/" ? "index.html" : url.pathname,
+        ),
+      });
+    if (url.origin === board && url.pathname === "/") {
+      frames.push(url);
+      return route.fulfill({
+        contentType: "text/html",
+        body: '<script>parent.postMessage({type:"feedbackland:loading"},"*")</script><p>Board loaded</p>',
+      });
+    }
+    if (url.href === board + "/api/feedback/create") {
+      const headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "Content-Type",
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+      };
+      if (req.method() === "OPTIONS")
+        return route.fulfill({ status: 204, headers });
+      const [status, json] = replies[sent.length] ?? [500, {}];
+      sent.push([
+        req.method(),
+        req.postDataJSON(),
+        (await req.allHeaders()).cookie,
+        req.headers().referer,
+      ]);
+      return route.fulfill({ status, headers, json });
+    }
+    errors.push("Unexpected request " + url.origin);
+    return route.abort();
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const open = async (props) => {
+    await page.goto(host + "/?" + new URLSearchParams(props));
+    await button("Feedback")
+      .click()
+      .catch((err) => {
+        assert.deepEqual(errors, []);
+        throw err;
+      });
+  };
+  for (const widget of ["popover", "drawer"]) {
+    for (const props of [
+      {},
+      { url: "http://board.test" },
+      { url: "https://user@board.test" },
+    ]) {
+      await open({ widget, ...props });
+      await page.getByText("Feedback widget misconfigured").first().waitFor();
+      assert.equal(await page.locator("iframe,textarea").count(), 0);
+    }
+  }
+  assert.equal(frames.length + sent.length, 0);
+  await page.goto(host + "/hydrate?" + new URLSearchParams(drawer));
+  await page.locator("iframe").waitFor({ state: "attached" });
+  const checkHydration = async () => {
+    assert(
+      await page.evaluate(
+        () =>
+          !window.hydrationFailed &&
+          window.serverTrigger === document.querySelector("#app button"),
+      ),
+      "Hydration discarded the server-rendered trigger",
+    );
+  };
+  await checkHydration();
+  await button("Feedback").click();
+  const frame = page.frameLocator("iframe");
+  await frame.getByText("Board loaded").waitFor();
+  assert.equal(frames.length, 1);
+  assert.deepEqual([...frames[0].searchParams.keys()].sort(), [
+    "embed",
+    "mode",
+  ]);
+  assert.equal(frames[0].searchParams.get("embed"), "drawer");
+  const skeleton = page.locator("iframe + div");
+  await skeleton.waitFor();
+  await page.evaluate((origin) => {
+    const source = document.querySelector("iframe").contentWindow;
+    for (const message of [
+      { source, origin: "https://elsewhere.test" },
+      { source: window, origin },
+    ]) {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          ...message,
+          data: { type: "feedbackland:ready" },
+        }),
+      );
+    }
+    return new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  }, board);
+  assert(await skeleton.isVisible());
+  await frame
+    .getByText("Board loaded")
+    .evaluate(() => parent.postMessage({ type: "feedbackland:ready" }, "*"));
+  await skeleton.waitFor({ state: "detached" });
+  // A visible button can be clipped by its parent. Require an actual
+  // pointer click on both sides of the layout breakpoint.
+  const close = button("Close feedback panel");
+  await close.click();
+  await page.locator("iframe").waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 390, height: 820 });
+  await button("Feedback").click();
+  await frame.getByText("Board loaded").waitFor();
+  await close.click();
+  await page.locator("iframe").waitFor({ state: "hidden" });
+  assert.equal(frames.length, 1, "Reopening must keep the original iframe");
+  await checkHydration();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  console.log(
+    "PASS types, hydration and drawer close at both widths on React " + version,
+  );
+  await page.context().addCookies([
+    {
+      url: board,
+      name: "test",
+      value: "private",
+      secure: true,
+      sameSite: "None",
+    },
+  ]);
+  // Start from real SSR markup at each width. On a phone the responsive
+  // renderer replaces the desktop trigger after hydration.
+  const hydratePopover = async (width, slot) => {
+    await page.setViewportSize({ width, height: 820 });
+    await page.goto(host + "/hydrate?" + new URLSearchParams(popover));
+    await page
+      .locator('#app button[data-slot="' + slot + '-trigger"]')
+      .waitFor();
+    await button("Feedback").click();
+    await page.locator("textarea").waitFor();
+    assert.equal(await page.evaluate(() => !!window.hydrationFailed), false);
+  };
+  await hydratePopover(390, "drawer");
+  await page.locator("textarea").fill("Keep my draft");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('#app button[data-slot="popover-trigger"]').waitFor();
+  assert.equal(await page.locator("textarea").inputValue(), "Keep my draft");
+  await hydratePopover(1280, "popover");
+  await checkHydration();
+  console.log(
+    "PASS popover SSR, mobile hydration and draft after resize on React " +
+      version,
+  );
+  // Exercise the standalone client mount as well as both hydrated forms.
+  await open(popover);
+  for (const [status, , copy] of replies) {
+    await page.locator("textarea").fill("Test submission");
+    await button("Submit feedback").click();
+    await page.getByText(copy).first().waitFor();
+    if (status !== 201) await button("Back to feedback").click();
+  }
+  assert.deepEqual(
+    sent,
+    replies.map(() => [
+      "POST",
+      { description: "Test submission" },
+      undefined,
+      undefined,
+    ]),
+  );
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("PASS packed HTTPS widget on React " + version);
 }

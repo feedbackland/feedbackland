@@ -175,10 +175,17 @@ assert(!publicCheck.env);
 const retirement = acceptance.jobs.widget.steps.find((step) =>
   step.run?.includes("ci/retirement-check.mjs --all-2x"),
 );
-assert.equal(
-  retirement.run,
-  "npx playwright install --with-deps firefox webkit\nnode ci/retirement-check.mjs --all-2x\n",
-);
+assert.equal(retirement.run, "node ci/retirement-check.mjs --all-2x");
+const consumers = acceptance.jobs.widget.steps;
+const consumerIndex = consumers.findIndex((step) => step.id === "consumer");
+assert(consumerIndex > 0);
+assert.deepEqual(consumers[consumerIndex - 1], {
+  run: "npx playwright install --with-deps chromium firefox webkit",
+});
+assert.deepEqual(consumers[consumerIndex], {
+  id: "consumer",
+  run: "node --import tsx ci/widget-consumer.mjs --all-browsers",
+});
 assert.equal(retirement.if, publicCheck.if);
 assert(!retirement.env);
 assert.equal(widget.jobs.publish["runs-on"], "ubuntu-24.04");

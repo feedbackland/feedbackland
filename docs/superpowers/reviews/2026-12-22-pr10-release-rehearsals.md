@@ -406,6 +406,25 @@ component and a direct import, plus an HTTP board on an HTTPS host.
 All twelve drawer and popover cases passed in local Chromium with
 controlled board responses. This leaves real device acceptance open.
 
+The [branch](https://github.com/feedbackland/feedbackland/actions/runs/51138424204/job/157927335870)
+and [proposed merge](https://github.com/feedbackland/feedbackland/actions/runs/51138440335/job/157927397635)
+at `1a94e1af` still rendered only the drawer on Node for React 17.
+An external consumer rendering the popover on 17.0.0 and 17.0.2 threw
+`ReferenceError: window is not defined`. The React 17 external-store shim
+reads the client snapshot even on Node. The revised [media query hook](../../../feedbackland-react/src/hooks/use-media-query.ts)
+starts observing the viewport after the initial render. The consumer
+caught the old failure before the fix. With the fix, both widgets rendered
+on Node, a phone-sized popover opened after hydration and the draft
+survived resizing to desktop width on all three supported React majors.
+The independent Node 24.22.3 check covered both imports, custom and
+default buttons, HTTPS, loopback and missing configuration, with React
+17.0.0, 17.0.2, 18.0.0, 18.3.1, 19.0.0, 19.2.8 and 19.3.0 in production
+and development modes. A separate local pass using Linux Node 18.0.0,
+18.20.8, 20.20.2, 22.24.0, 24.24.0 and 26.15.1 ran the same tests
+for a total of 1,008 renders without a warning or error. The binaries matched their official
+[Node release checksums](https://nodejs.org/dist/). This measures package
+compatibility only. The server requires the documented Node 24 runtime.
+
 Earlier local packs also exposed two reproducibility differences. At
 `addac052`, a restrictive file creation mask changed tar headers without
 changing any file contents. Linking dependencies from another checkout
