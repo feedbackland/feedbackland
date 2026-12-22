@@ -1,0 +1,16 @@
+{
+  "id": "feedbackland",
+  "name": "Feedbackland",
+  "description": "Collect feedback, discuss ideas and track a public roadmap on your own server.",
+  "version": "v1.0.0-rc.1",
+  "logo": "icon.svg",
+  "links": {
+    "github": "https://github.com/feedbackland/feedbackland",
+    "website": "https://github.com/feedbackland/feedbackland",
+    "docs": "https://github.com/feedbackland/feedbackland/blob/v1.0.0-rc.1/SELFHOSTING.md"
+  },
+  "tags": [
+    "productivity",
+    "feedback"
+  ]
+}
