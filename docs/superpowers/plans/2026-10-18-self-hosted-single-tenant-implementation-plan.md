@@ -709,14 +709,15 @@ Kubernetes, README/SELFHOSTING/env reference, CONTRIBUTING/SECURITY.
 - [x] Record the read-only V10 run and 1,000-post backfill memory measurements.
       [Both integration runs](../reviews/2026-12-22-release-readiness.md#p13-verification)
       stayed below 512 MiB combined at the sampled times.
-- [ ] Verify a manual Neon connection using `sslmode=verify-full`.
+- [x] Verify a manual Neon connection using `sslmode=verify-full`.
+      [TLS, setup and restart on PostgreSQL 18.7](../reviews/2026-12-22-p13-operations.md#manual-connection)
 - [x] Record native AMD64 and ARM64 identities, V23 two-replica checks,
       stale form rejection and drawer query preservation for the
       [P13 checkout](../reviews/2026-12-22-release-readiness.md#p13-verification).
       Recheck both platforms on every subsequent candidate.
-- [ ] Finish V4/V22 with controlled OAuth and SMTP checks on restored data
+- [x] Finish V4/V22 with controlled OAuth and SMTP checks on restored data
       and a measured encrypted recovery drill from a separately administered
-      host. Record recovery-point age and elapsed recovery time.
+      host. [Record recovery-point age and elapsed recovery time.](../reviews/2026-12-22-p13-operations.md#encrypted-recovery)
 - [x] Add the [guarded server workflow](../../../.github/workflows/release.yml)
       and tests for version, ancestry, isolated native builds and tag rules.
 - [x] Recheck [supported PostgreSQL majors and documented code formats](../reviews/2026-12-22-p13-operations.md#supported-versions-and-generated-credentials).

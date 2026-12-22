@@ -26,7 +26,8 @@ allows independent preparation while P12 is open. The root package reserves
   test transfer over loopback SSH verified the destination checksum,
   duplicate refusal and decryption. Injected copy and checksum failures
   preserved earlier bytes. These timings do not establish off-site recovery
-  objectives. Use a separately administered host for that drill.
+  objectives. The [separate drill below](#neon-and-off-host-recovery)
+  used a Neon-managed host.
 - Strict kubeconform validation against Kubernetes 1.34.0 passed all seven
   resources across the template, both architecture renderings and optional
   Ingress. The template checks reject a missing, invalid or ambiguous child
@@ -88,10 +89,83 @@ preserved the digest in a separate layout. Actual registry upload, keyless
 signing, visibility and anonymous pulls still require authorized release
 evidence.
 
-Keep the manual Neon connection, off-site recovery and timing, restored
-OAuth and SMTP checks, live platform settings and release-owner steps open.
+Keep live platform settings and release-owner steps open.
 The [release dependency](../plans/2026-10-18-self-hosted-single-tenant-implementation-plan.md#release-dependency-before-p14)
 still applies. The operator deferred P00 and has paused paid P12 work.
+
+## Neon and off-host recovery
+
+On December 22, 2026 the [operator job](https://github.com/feedbackland/feedbackland/actions/runs/51061990858/job/157660395989)
+passed on PR revision `13d703134e4daf0a1a06ed127bc6b2114edd88de`. The
+[unpublished AMD64 record](https://github.com/feedbackland/feedbackland/actions/runs/51061990858/artifacts/17549287987)
+matches the Docker configuration digest `sha256:7b2927e35f1cea95db98b1e3ca65d8b1fe471584079674844d11b33001227db7`
+and application source hash `e4993cfb716dbbf234b6981c892468272f9ca1bceaf01e6ac45d352859d359f0`.
+The GitHub archive matched its SHA-256, byte length, ZIP checksum and log record.
+The temporary project deletion succeeded before the final receipt.
+
+### Manual connection
+
+The [opt-in drill](../../../ci/p13-operator.ts) provisioned a fresh
+[temporary Neon project](https://neon.com/docs/reference/claimable-neon).
+PostgreSQL 18.7 and pgvector 0.8.7 accepted the app migrations and setup.
+The app database options required `sslmode=verify-full`. The driver negotiated
+TLS 1.3 with an authorized certificate. The peer matched the actual host
+and failed a wrong-host check. The test read the socket because [Neon
+terminates TLS at its proxy](https://neon.com/docs/connect/connect-securely).
+After a browser setup and a synthetic post, the first app container was
+removed. A fresh container without a setup code served the exact post to
+an anonymous browser. A separate SQL read matched the saved text and ID.
+
+### Encrypted recovery
+
+The two recovery sources and fresh targets ran on the GitHub runner.
+The separately operated Neon host stored the encrypted bundles after
+the Neon app containers were removed. The [transport](../../../ci/p13-neon.ts)
+compared local and remote SHA-256 values, rejected duplicate inserts and
+opened another verified TLS session to retrieve each point. Only those
+returned bytes were decrypted. The age identity stayed with the controller.
+Both stored hashes still matched after both restores.
+
+All times are UTC on December 22. Point age runs from just before the dump
+with writers stopped to the simulated incident before retrieval. Elapsed
+time includes retrieval, decryption, restore, verification and fixture
+cleanup. These are conservative timings for small synthetic boards.
+
+| Fixture | Capture | Incident | Point age | Elapsed | Encrypted bytes | SHA-256 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Scheduled dump | 12:57:16.408 | 12:57:19.086 | 2.678 s | 43.004 s | 93835 | `65f12e84df31ded3d10bd5ad3b0b9e262f00158e6aa6ab2b7a844e3217fb1bb8` |
+| Integrations | 12:59:36.917 | 12:59:37.684 | 0.767 s | 216.637 s | 165531 | `3042e9b0b90bb829d6990a88c9f44601067337a57c26ebe9f7d055942cf32e56` |
+
+- The scheduled backup restored from PostgreSQL 17 onto a new 18 volume.
+  Checks covered rollback before writes, password access, exact search,
+  the image hash, AI key recovery and rotation, and a restore of the
+  first 18 backup on a third cluster.
+- Both integration replicas restarted against a fresh database and the
+  saved auth and provider inventory. The administrator session survived
+  on both. Mailpit received one SMTP reset and reuse failed. Controlled
+  OIDC sign-in ran on Chromium, Firefox and WebKit after restore.
+- The transport here was managed PostgreSQL over TLS. The SSH copy test
+  above was separate. A real operator still needs independent key custody,
+  scheduled retention and a drill at their own data volume. These timings
+  establish neither sustained retention nor 1 GiB performance. Live Google,
+  Microsoft, device and deployment checks remain due.
+
+### Repeat and interpret the test
+
+Include `[p13-drill]` in the head commit message of a reviewed push to the
+protected PR branch to request this extra test. No customer data, project
+credentials or billing key are inputs. Check the AMD64 step, both source
+identities, the final `P13_OPERATOR` receipt and project deletion. Ordinary
+runs skip the remote step. A skipped step is not evidence of a new drill.
+
+The [first attempt](https://github.com/feedbackland/feedbackland/actions/runs/51060443908/job/157655089523)
+failed after the first restore. A clean checkout reproduced a missing
+generated identity in the recovery contract process. The retry generated
+and compared it before provisioning. The separate [cumulative job](https://github.com/feedbackland/feedbackland/actions/runs/51061990858/job/157660396106)
+on the retry revision failed its source scan on a duplicate branch name in
+a test. The test now uses the common branch policy. The scan was unchanged.
+Only the operator job is cited here. Check the [current PR runs](https://github.com/feedbackland/feedbackland/pull/10/checks)
+for the full acceptance result.
 
 ## Dependency audit
 

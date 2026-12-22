@@ -38,9 +38,9 @@ Old setup and recovery forms sent no stale actions. A late action was
 rejected and the reloaded drawer retained its query. All four archived
 local distribution records available during review passed the new index
 and child identity verifier. The [recovery notes](2026-12-22-p13-operations.md)
-distinguish the loopback exercise from the required independently
-administered host. Manual Neon TLS, off-site recovery, live provider and
-platform checks remain open.
+distinguish the loopback exercise from the later [Neon TLS and off-host
+recovery drill](2026-12-22-p13-operations.md#neon-and-off-host-recovery).
+Live provider and platform checks remain open.
 
 ## P14 and P15
 
