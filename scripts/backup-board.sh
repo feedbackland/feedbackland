@@ -20,7 +20,7 @@ case "$mode" in
       catch { console.error("The selected app has no usable database URL."); process.exit(1); }
       const name = decodeURIComponent(url.pathname.slice(1));
       if (!["postgres:", "postgresql:"].includes(url.protocol) ||
-          url.hostname !== "db" || (url.port && url.port !== "5432") ||
+          !["db", "db-next"].includes(url.hostname) || (url.port && url.port !== "5432") ||
           url.search || url.hash || !/^[a-zA-Z0-9_-]+$/.test(name)) {
         console.error("Use a private libpq service for this app database.");
         process.exit(1);
@@ -31,12 +31,13 @@ case "$mode" in
         await client.connect();
         const {rows:[row]} = await client.query("select current_schema() as schema");
         if (!row.schema || /[\r\n]/.test(row.schema)) throw new Error();
-        process.stdout.write(name+"\n"+row.schema);
+        process.stdout.write(name+"\n"+row.schema+"\n"+url.hostname);
       })().catch(() => { console.error("Could not identify the application schema."); process.exitCode=1; }).finally(()=>client.end());
     ')
     database=$(printf '%s\n' "$coordinates" | sed -n '1p')
     application_schema=$(printf '%s\n' "$coordinates" | sed -n '2p')
-    pg() { docker compose -p "$source_name" exec -T -e PGUSER=postgres -e PGDATABASE="$database" db "$@"; }
+    database_service=$(printf '%s\n' "$coordinates" | sed -n '3p')
+    pg() { docker compose -p "$source_name" exec -T -e PGUSER=postgres -e PGDATABASE="$database" "$database_service" "$@"; }
     ;;
   service)
     pg() { PGSERVICE="$source_name" "$@"; }
@@ -56,6 +57,8 @@ trap 'exit 1' HUP INT TERM
 
 pg psql -X -qAt -v ON_ERROR_STOP=1 -v expected_board="$board" -v application_schema="$application_schema" > "$dir/source.json" <<'SQL'
 select json_build_object('database', current_database(), 'server', inet_server_addr(),
+  'postgresVersion', current_setting('server_version_num'),
+  'vectorVersion', (select extversion from pg_extension where extname = 'vector'),
   'port', inet_server_port(), 'applicationSchema', :'application_schema', 'board', "platformTitle", 'setupAt', "setupCompletedAt",
   'vectorSchema', (select extnamespace::regnamespace::text from pg_extension where extname = 'vector'),
   'checkedAt', clock_timestamp()) from :"application_schema".settings

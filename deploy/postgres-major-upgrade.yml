@@ -1,0 +1,44 @@
+# Overlay for an existing bundled PG17 project. Keep the original file and
+# original volume for rollback. Start only db-next until the restore succeeds.
+services:
+  db:
+    profiles: [previous-db]
+  backup:
+    profiles: !override [previous-backup]
+  db-next:
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-feedbackland}
+      POSTGRES_DB: feedbackland
+    volumes:
+      - feedbackland-db-next:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d feedbackland"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  app:
+    depends_on: !override
+      db-next:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-feedbackland}@db-next:5432/feedbackland
+  backup-next:
+    extends:
+      file: compose.yml
+      service: backup
+    image: pgvector/pgvector:pg18
+    depends_on: !override
+      db-next:
+        condition: service_healthy
+    environment:
+      PGHOST: db-next
+    volumes:
+      - type: bind
+        source: ./backups-next
+        target: /backups
+        bind:
+          create_host_path: false
+volumes:
+  feedbackland-db-next:

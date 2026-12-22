@@ -47,5 +47,80 @@ services:
     tmpfs: ["/tmp:size=64m", "/app/.next/cache:size=64m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+  # Opt in after setup. Run one writer per private host directory.
+  backup:
+    profiles: [backup]
+    image: pgvector/pgvector:pg18
+    restart: "no"
+    init: true
+    stop_signal: SIGTERM
+    user: "${BACKUP_UID:-1000}:${BACKUP_GID:-1000}"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGDATABASE: feedbackland
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:-feedbackland}
+      PGCONNECT_TIMEOUT: "10"
+      CUSTOM_DATABASE: "${DATABASE_URL:+yes}"
+      BACKUP_INTERVAL_HOURS: "${BACKUP_INTERVAL_HOURS-24}"
+      BACKUP_KEEP: "${BACKUP_KEEP-14}"
+    volumes:
+      - type: bind
+        source: ./backups
+        target: /backups
+        bind:
+          create_host_path: false
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        export LC_ALL=C
+        valid() {
+          case "$$1" in
+            [1-9]|[1-9][0-9]|[1-9][0-9][0-9]) [ "$$1" -le "$$2" ] ;;
+            *) return 1 ;;
+          esac
+        }
+        valid "$$BACKUP_INTERVAL_HOURS" 168 || { echo "BACKUP_INTERVAL_HOURS must be 1..168" >&2; exit 1; }
+        valid "$$BACKUP_KEEP" 365 || { echo "BACKUP_KEEP must be 1..365" >&2; exit 1; }
+        [ -z "$$CUSTOM_DATABASE" ] || { echo "Use a libpq service for a custom DATABASE_URL" >&2; exit 1; }
+        cd /backups
+        [ -w . ] || { echo "Backup directory is not writable" >&2; exit 1; }
+        exec 9<.
+        flock -n 9 || { echo "Backup directory is already in use" >&2; exit 1; }
+        partial=
+        trap 'if [ -n "$$partial" ]; then rm -f -- "$$partial"; fi' EXIT
+        trap 'exit 1' HUP INT
+        trap 'exit 0' TERM
+        while true; do
+          # Never rotate a good recovery point for a blank installation.
+          if [ "$$(psql -XAt -v ON_ERROR_STOP=1 -c 'SELECT 1 FROM settings WHERE id=1 AND "setupCompletedAt" IS NOT NULL')" = 1 ] &&
+             stamp=$$(date -u +%Y%m%dT%H%M%SZ) &&
+             partial=$$(mktemp ".feedbackland-$$stamp-XXXXXXXX") &&
+             pg_dump -Fc -Z 6 -f "$$partial" &&
+             pg_restore --file=/dev/null "$$partial" &&
+             name="$${partial#.}.dump" &&
+             [ ! -e "$$name" ] && mv -T -- "$$partial" "$$name"; then
+            partial=
+            echo "Verified backup: $$name"
+            # Only rotate files this schedule owns. Always keep this run.
+            find . -maxdepth 1 -regextype posix-extended -type f ! -name "$$name" \
+              -regex './feedbackland-[0-9]{8}T[0-9]{6}Z-[a-zA-Z0-9]{8}\.dump' \
+              -printf '%T@ %p\n' | sort -rn | tail -n +"$$BACKUP_KEEP" | cut -d' ' -f2 | xargs -r rm --
+          else
+            if [ -n "$$partial" ]; then rm -f -- "$$partial"; partial=; fi
+            echo "Backup failed. Previous dumps retained." >&2
+          fi
+          # A shell waiting on a foreground sleep can ignore stop until SIGKILL.
+          sleep "$$((BACKUP_INTERVAL_HOURS * 3600))" &
+          wait "$$!"
+        done
 volumes:
   db:

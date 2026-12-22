@@ -13,6 +13,7 @@ import { verifyP12ReviewContracts } from "./e2e/p12-review-contracts";
 import { verifyModelShapes } from "./e2e/v23-model-shapes";
 import { aiFoundations } from "./e2e/v6a-foundations";
 import { phaseFive } from "./e2e/v4-backup";
+import { verifyBackupUpgrade } from "./e2e/p13-backups";
 import { phaseFour } from "./e2e/v4-social";
 import { phaseTwo } from "./e2e/v2-surfaces";
 import { removal } from "./e2e/v14-tenancy";
@@ -129,6 +130,10 @@ async function main() {
     if (phase >= 4) await phaseFour(image, runId, directory, check);
     if (phase >= 5) await phaseFive(image, runId, directory, check);
     if (values.phase === "6") {
+      await check(
+        "V4/V22 scheduled backups and PostgreSQL 17 to 18 restore",
+        () => verifyBackupUpgrade(image),
+      );
       await check("V2/V11/V16 keyless primary flow and observed egress", () =>
         keylessEgress(image),
       );

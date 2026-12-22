@@ -53,6 +53,13 @@ NUL
 # Generated artifact identity and private verification evidence
 /lib/build-identity.json
 /artifacts/self-hosting/
+/backups/
+/backups-next/
+*.dump
+*.dump.partial
+*.tar.age
+*.tar.age.sha256
+/inventory.json
 
 # workspace package: build output and lockfile/.env safety
 feedbackland-react/dist/

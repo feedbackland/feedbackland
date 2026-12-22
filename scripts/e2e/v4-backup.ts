@@ -553,6 +553,8 @@ export async function phaseFive(
     );
     assert.equal(inventory.database, "postgres");
     assert.equal(inventory.applicationSchema, "board_data");
+    assert.match(inventory.postgresVersion, /^18\d{4}$/);
+    assert.match(inventory.vectorVersion, /^\d+\.\d+/);
     assert.equal(inventory.board, "Fixture board");
     assert(inventory.setupAt && inventory.checkedAt && inventory.vectorSchema);
     const checksum = await docker(
