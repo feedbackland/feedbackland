@@ -228,30 +228,34 @@ try {
     process.argv[2] === "--all-browsers"
       ? [chromium, firefox, webkit]
       : [chromium];
+  const failures = [];
   for (const engine of engines) {
     const browser = await engine.launch();
     try {
       for (const consumer of consumers) {
-        console.log(
-          "Testing",
+        const label = [
           engine.name(),
           browser.version(),
           "React",
           consumer.version,
-        );
-        await exerciseBrowser(browser, consumer);
-        console.log(
-          "PASS packed browser",
-          engine.name(),
-          browser.version(),
-          "React",
-          consumer.version,
-        );
+        ].join(" ");
+        console.log("Testing", label);
+        const page = await browser.newPage();
+        try {
+          await exerciseBrowser(page, consumer);
+          console.log("PASS packed browser", label);
+        } catch (error) {
+          console.error("FAIL packed browser", label, error);
+          failures.push(label);
+        } finally {
+          await page.close();
+        }
       }
     } finally {
       await browser.close();
     }
   }
+  assert.deepEqual(failures, [], "Packed widget browser failures");
   const tested = await readFile(archive);
   checkArchive(tested, record.integrity);
   if (process.argv[2] === "--release") {
@@ -267,10 +271,9 @@ try {
 }
 
 async function exerciseBrowser(
-  browser,
+  page,
   { version, dir, drawer, popover, drawerPage, popoverPage },
 ) {
-  const page = await browser.newPage();
   page.setDefaultTimeout(6000);
   const foreign = "https://elsewhere.test";
   const errors = [],
@@ -478,12 +481,35 @@ async function exerciseBrowser(
   assert.deepEqual(errors, []);
   step = "board interaction";
   const input = frame.getByRole("textbox", { name: "Board input" });
+  // Keep the focus trace confined to the synthetic board and omit all text.
+  await input.evaluate(() => {
+    window.focusEvents = [];
+    for (const type of ["pointerdown", "click", "focusin", "focusout"])
+      document.addEventListener(type, (event) => {
+        window.focusEvents.push([
+          type,
+          event.target.tagName,
+          event.clientX,
+          event.clientY,
+        ]);
+      });
+  });
   await input.click();
   await checkFocus(page.locator("iframe"));
-  assert(
-    await input.evaluate((field) => document.activeElement === field),
-    "The board input did not receive focus after clicking",
-  );
+  const state = await input.evaluate(async (field) => {
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    const { x, y, width, height } = field.getBoundingClientRect();
+    return {
+      focused: document.activeElement === field,
+      active: document.activeElement?.tagName,
+      documentFocused: document.hasFocus(),
+      field: [x, y, width, height],
+      events: window.focusEvents,
+    };
+  });
+  assert(state.focused, "Board input lost focus " + JSON.stringify(state));
   await page.keyboard.type("Draft");
   assert.equal(await input.inputValue(), "Draft");
   assert.deepEqual(errors, []);
@@ -570,6 +596,5 @@ async function exerciseBrowser(
     ]),
   );
   assert.deepEqual(errors, []);
-  await page.close();
   console.log("PASS packed HTTPS widget on React " + version);
 }

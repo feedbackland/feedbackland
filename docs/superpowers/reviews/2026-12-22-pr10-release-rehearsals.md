@@ -453,6 +453,17 @@ The [widget runner](../../../ci/widget-browsers.sh) shares the pinned
 browser image with the cumulative suite. An [earlier run](https://github.com/feedbackland/feedbackland/actions/runs/51141755524/job/157939028482)
 had exhausted the job time limit downloading system dependencies.
 
+Waiting for the slide was insufficient. On `4e0adf04` the [branch](https://github.com/feedbackland/feedbackland/actions/runs/51147001895/job/157957235834)
+and [merge](https://github.com/feedbackland/feedbackland/actions/runs/51147021532/job/157957299706)
+both focused the frame but failed the input focus check in Playwright
+1.64.1's Firefox. Playwright documented a [focus emulation regression](https://github.com/microsoft/playwright/issues/43506).
+The 1.66.1 [Firefox patch](https://github.com/microsoft/playwright/blob/v1.66.1/browser_patches/firefox/patches/bootstrap.diff#L482-L501)
+permits focus transfers between documents. The lockfile and Linux runner
+now use 1.66.1 together. The test still requires a single click on the
+input, real keyboard entry and the retained draft. It records only element
+types, focus state and coordinates on a missed click. Every pairing runs
+before the job decides whether to issue a receipt.
+
 Earlier local packs also exposed two reproducibility differences. At
 `addac052`, a restrictive file creation mask changed tar headers without
 changing any file contents. Linking dependencies from another checkout

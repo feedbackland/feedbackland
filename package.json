@@ -124,7 +124,7 @@
     "helmet": "8.3.0",
     "js-yaml": "4.3.3",
     "kysely-codegen": "^0.20.0",
-    "playwright": "1.64.1",
+    "playwright": "1.66.1",
     "postcss": "^8.5.28",
     "prettier": "^3.9.6",
     "prettier-plugin-tailwindcss": "^0.8.1",
