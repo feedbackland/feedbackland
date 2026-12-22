@@ -1,5 +1,21 @@
 import { spawn } from "node:child_process";
 
+// Never treat a path supplied by a fixture, repository or environment as
+// an executable. Reuse this runner's Node binary and pass arguments directly.
+const programs = [
+  process.execPath,
+  "age",
+  "age-keygen",
+  "bash",
+  "docker",
+  "git",
+  "npm",
+  "openssl",
+  "sha256sum",
+  "tar",
+  "taskkill",
+];
+
 /** Child tools receive OS/tool configuration, never inherited app credentials. */
 export function toolEnvironment(
   extra: Record<string, string | undefined> = {},
@@ -27,6 +43,8 @@ export async function command(
     input?: string;
   } = {},
 ): Promise<string> {
+  const executable = programs.find((name) => name === program);
+  if (!executable) throw new Error("Unrecognized test executable");
   const timeout = options.timeout ?? 120_000;
   const limit = options.maxOutputBytes ?? 8 * 1024 * 1024;
   if (
@@ -39,7 +57,8 @@ export async function command(
       "Command timeout and output limit must be positive integers",
     );
   return new Promise((resolve, reject) => {
-    const child = spawn(program, args, {
+    const child = spawn(executable, args, {
+      shell: false,
       cwd: options.cwd,
       env: toolEnvironment(options.env),
       windowsHide: true,

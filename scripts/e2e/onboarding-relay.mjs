@@ -8,18 +8,31 @@ const tls = {
 };
 const relay = (protocol) => (incoming, outgoing) => {
   const url = new URL(incoming.url, "http://localhost");
-  if (
-    protocol === "http" &&
-    url.pathname === "/fixture-parent" &&
-    /^\d{1,5}$/.test(url.searchParams.get("port") ?? "")
-  ) {
+  if (protocol === "http" && url.pathname === "/fixture-parent") {
+    const values = url.searchParams.getAll("port");
+    const port = Number(values[0]);
+    if (
+      values.length !== 1 ||
+      !Number.isInteger(port) ||
+      port < 1 ||
+      port > 65535 ||
+      String(port) !== values[0]
+    ) {
+      outgoing
+        .writeHead(400, { "content-type": "text/plain" })
+        .end("Invalid fixture port");
+      return;
+    }
     outgoing.writeHead(200, {
-      "content-type": "text/html",
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy":
+        "default-src 'none'; frame-src https://board.test:" + port,
+      "x-content-type-options": "nosniff",
       "cache-control": "no-store",
     });
     outgoing.end(
       '<!doctype html><html lang="en"><title>Separate host</title><iframe title="Feedback drawer" width="900" height="800" src="https://board.test:' +
-        url.searchParams.get("port") +
+        port +
         '/?embed=drawer"></iframe></html>',
     );
     return;

@@ -115,6 +115,17 @@ async function main() {
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
+  for (const program of [join(tmpdir(), "git"), "git --version", "", "./node"])
+    await assert.rejects(command(program, []), /Unrecognized test executable/);
+  const literal = "path with spaces & punctuation";
+  assert.equal(
+    await command(process.execPath, [
+      "-e",
+      "console.log(process.argv[1])",
+      literal,
+    ]),
+    literal,
+  );
   assert.equal(
     await command(process.execPath, ["-e", "console.log('fixture success')"]),
     "fixture success",

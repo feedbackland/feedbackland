@@ -120,6 +120,20 @@ export async function onboardingBrowser(f: Fixture) {
     await peer.goto(publicBoard + path);
     await off(peer);
     await mark(peer);
+    for (const invalid of [
+      "",
+      "port=0",
+      "port=65536",
+      "port=443&port=1",
+      "port=1e2",
+      "port=45%22",
+    ]) {
+      const response = await host.request.get(
+        lan + "/fixture-parent?" + invalid,
+      );
+      assert.equal(response.status(), 400);
+      assert.equal(await response.text(), "Invalid fixture port");
+    }
     await host.goto(lan + "/fixture-parent?port=" + f.secure);
     await mark(host);
     await host.evaluate(() =>
