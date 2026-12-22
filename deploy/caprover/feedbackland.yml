@@ -1,0 +1,42 @@
+captainVersion: 5
+services:
+  $$cap_appname-db:
+    image: pgvector/pgvector:pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+    volumes:
+      - $$cap_appname-db-data:/var/lib/postgresql
+    environment:
+      POSTGRES_PASSWORD: $$cap_db_password
+      POSTGRES_DB: feedbackland
+    caproverExtra:
+      notExposeAsWebApp: "true"
+  $$cap_appname:
+    image: ghcr.io/feedbackland/feedbackland:1.0.0-rc.1@PENDING_SIGNED_INDEX
+    depends_on:
+      - $$cap_appname-db
+    environment:
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      KEEP_ALIVE_TIMEOUT: "65000"
+      DATABASE_URL: postgres://postgres:$$cap_db_password@srv-captain--$$cap_appname-db:5432/feedbackland
+      APP_URL: https://$$cap_appname.$$cap_root_domain
+      SETUP_CODE: $$cap_setup_code
+    caproverExtra:
+      containerHttpPort: "3000"
+caproverOneClickApp:
+  displayName: Feedbackland
+  description: Collect feedback, discuss ideas and track a public roadmap on your own server.
+  documentation: https://github.com/feedbackland/feedbackland
+  variables:
+    - id: $$cap_db_password
+      label: Database password
+      defaultValue: $$cap_gen_random_hex(64)
+      validRegex: ^[a-fA-F0-9]{64}$
+    - id: $$cap_setup_code
+      label: One-time board setup code
+      defaultValue: $$cap_gen_random_hex(64)
+      validRegex: ^[a-fA-F0-9]{64}$
+  instructions:
+    start: Save the generated setup code privately before deploying.
+    end: Enable HTTPS for the board before setup. Clear SETUP_CODE after claiming the board.
