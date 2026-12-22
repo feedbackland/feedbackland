@@ -10,6 +10,10 @@ tokens, email addresses, generated secrets, request headers and customer data.
 | Render | Protected `render-rc` branch with [the candidate](render-rc.yaml) as root `render.yaml` | README button to protected `render-v1` with [the stable Blueprint](../render.yaml) | Pending both walks |
 | Railway | Private, unpublished [template](railway/TEMPLATE.md) on the candidate tag | README button to the published template on `:1` | Pending both walks |
 
+The [local configuration checks](../docs/superpowers/reviews/2026-12-22-pr10-release-rehearsals.md#nine-deployment-configurations)
+use a test proxy and disposable storage. Check the real dashboard, ingress
+and data recovery independently on each platform.
+
 ## Walk the dashboard without a terminal
 
 1. Record the UTC time, reviewer, URL of the definition, server tag and

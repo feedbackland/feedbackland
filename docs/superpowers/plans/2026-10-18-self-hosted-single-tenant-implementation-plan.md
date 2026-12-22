@@ -103,6 +103,8 @@ The owner authorized implementing the [guarded pre-merge exception](../../../dep
 on December 22, 2026. Keep #10 open. The ordinary [release rules](../specs/2026-09-13-self-hosted-single-tenant-design.md#release-process)
 still require `main` ancestry. The exception changes only the source allowed
 for this overhaul. P00 remains deferred and paid P12 work stays paused.
+See the [December 22 rehearsal results](../reviews/2026-12-22-pr10-release-rehearsals.md)
+for the checks that can run before a release and the outstanding live work.
 
 - [x] Bind pre-merge releases to the protected #10 head, both exact passing
       runs, a version-specific owner review and a separate environment approval.
@@ -785,6 +787,9 @@ app snippets/docs and trusted-publication workflow.
       permissions and 2FA policy. [December 22 settings check](../reviews/2026-12-22-release-readiness.md#npm-publisher-and-package)
 - [ ] Verify packed V5 on the final candidate. [Recheck the publisher](../../../CONTRIBUTING.md#react-widget)
       immediately before the approved release and recreate it if expired.
+
+The [rehearsal and archive checks](../reviews/2026-12-22-pr10-release-rehearsals.md#widget-acceptance-and-publication)
+apply to specific integration builds. Repeat them for the final candidate.
 
 **Exit:** V15 and packed-widget V5, real browser/device release checks due by
 P17. **Revert boundary:** do not deprecate 2.x before retirement is ready.

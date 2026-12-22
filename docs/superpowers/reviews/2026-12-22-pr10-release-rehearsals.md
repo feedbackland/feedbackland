@@ -1,0 +1,159 @@
+# Evidence for the remaining PR #10 release checks
+
+This December 22, 2026 self-review supplements the [earlier readiness record](2026-12-22-release-readiness.md).
+It covers specific parts of the [open items](../plans/2026-10-18-self-hosted-single-tenant-implementation-plan.md#release-dependency-before-p14).
+P00 is deferred. No release, live install, retirement or merge is approved by
+this record.
+
+## P12 without inference
+
+On the standalone build from `388822ec`, Linux Chromium 158.0.8127.0 used a
+local HTTPS origin and generated a Connect request with S256, matching state
+and callback, a Secure HttpOnly pending cookie, a suggested limit of 10 and
+a monthly reset. At 15:02 UTC a separate cookie-free client sent the generated
+authorization URL to OpenRouter and followed the sign-up redirect (307, 200).
+The test domain stayed on loopback. No customer site, provider consent,
+code exchange, billing operation or public-domain callback was involved.
+
+The original private [label review](2026-11-17-p12-integration-evidence.md#december-21-fixture-approval)
+still validated for 40 screening, 80 moderation and 20 search cases. Both
+80-case regression archives loaded. Five changed receipt variants failed.
+At 15:41 UTC three read-only metadata requests returned HTTP 200. The listings
+included `google/gemini-4-hydrogen-20261112` and `openai/text-embedding-3-small`.
+A key limit that excludes BYOK does not establish how a future request will
+be routed. There were zero new inference requests. No qualification result
+can be inferred from catalogue metadata, a signed-out page or approved labels.
+The [account checks](2026-11-17-p12-integration-evidence.md#live-connect-and-operator-record),
+measurement, independent result review and measured-image checks remain due.
+
+## Registry and lifecycle
+
+At `92517d8a` the [branch](https://github.com/feedbackland/feedbackland/actions/runs/51084941803)
+and [proposed merge](https://github.com/feedbackland/feedbackland/actions/runs/51084961030)
+passed six jobs each. Both native runners uploaded their image by digest to
+a temporary loopback registry and signed the index with a disposable key.
+The signed index verified and its unsigned child failed. Downloaded files
+passed [layer, build identity, SPDX and SLSA checks](../../../ci/release-layout.mjs).
+The rehearsal permits an OCI referrers index only for the expected child
+and the recorded attestation digests. A separate local test introduced an
+unexpected `latest` tag and the check stopped before signing.
+
+Both runs upgraded with `9999_v3_probe` and switched back to the original
+image. The anonymous read and stored post survived each switch, the old
+binary reported a newer database, and stale writes were zero. The two
+[unpublished test images](../../../ci/lifecycle.sh) cannot substitute for
+the signed public rc.1. The first private edge, visibility change and each
+tag still follow the [release procedure](../../../deploy/releases/README.md).
+
+## Nine deployment configurations
+
+The [branch](https://github.com/feedbackland/feedbackland/actions/runs/51096566819/job/157781832390)
+and [proposed merge](https://github.com/feedbackland/feedbackland/actions/runs/51096588554/job/157781406059)
+AMD64 jobs for `f8aadf9a` ran [the installation test](../../../scripts/e2e/target-installations.ts)
+on the exact native image and packed widget host. Each exercised Render,
+Railway and the seven stores. The Linux PostgreSQL image came from the
+`pgvector/pgvector:pg18` index
+`sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d`.
+The AMD64 and ARM64 child manifest bytes were also checked independently.
+
+- Each configuration claimed the board and submitted one post from a
+  separate HTTPS site. Both containers were replaced with the database
+  volume retained. The administrator session, single post and consumed setup
+  code survived. Umbrel received the same app password again.
+- Both managed configurations refused sign-in at a different origin with
+  HTTP 403, then allowed it after the `APP_URL` change. The System page,
+  three provider callbacks and widget snippet followed the new domain.
+  Sessions recorded the two intended fixture addresses, even with conflicting
+  headers. The local proxy supplied these values. The actual ingress, billing,
+  traffic switching, domain and recovery checks in the [walkthrough](../../../deploy/TARGETS.md)
+  remain open.
+- Both Render Blueprints matched the [published JSON schema](https://render.com/schema/render.yaml.json).
+  Three malformed variants of each failed. The local inputs modelled the
+  [Render generator](https://render.com/docs/blueprint-spec#generating-random-secrets)
+  and [Railway variables](https://docs.railway.com/templates/create). Confirm
+  the actual generated values privately at deployment.
+
+### Recovery with disposable data
+
+Between 15:01 and 15:05 UTC the separate standalone test from `388822ec`
+exercised the nine setup and authentication configurations with local TLS,
+Chromium 158 and PostgreSQL 18.6. A second user signed in through the
+packed drawer. Each popover submitted one post. The administrator uploaded
+a logo. After a restart and an age-encrypted custom dump, each restore
+used a new database on the same disposable cluster. The original session
+worked, the single post and logo bytes matched and the setup code stayed
+cleared. Render and Railway used the original injected authentication
+secret. Their encrypted fixtures were 73,604 and 73,547 bytes respectively.
+This exercise covers application recovery. It says nothing about a particular
+platform's scheduled backups or recovery window. See the [separate off-host
+drill](2026-12-22-p13-operations.md#neon-and-off-host-recovery).
+
+## Store review
+
+The native platforms still require the [seven installation records](../../../deploy/STORES.md)
+and signed stable index. The December 22 draft checks found the following.
+
+| Draft | Evidence and correction |
+| --- | --- |
+| [CapRover](../../../deploy/caprover/REVIEW.md) | The upstream dashboard validator rejected all 512 valid values with the old syntax. The slash-delimited patterns accepted 512 and rejected 2,048 malformed values. The [server mapping](https://github.com/caprover/caprover/tree/9cf1091030ff59ffd163cd64306353367386a3eb/src/user/oneclick) passed 256 service conversions. |
+| [CasaOS](../../../deploy/casaos/REVIEW.md) | The upstream validator rejected the old ID and mandatory interpolation. It now reports no issues with and without a supplied password. The [v2 store builder](https://github.com/IceWhaleTech/build-appstore-action/tree/c9bb47fad5b32d7928a07978fad68801f52e910f) parsed `com.feedbackland.board`. The app and a fresh database both refused startup without credentials. |
+| [Coolify](../../../deploy/coolify/REVIEW.md) | The paired URL variables separate the container port from the public origin. Parser review and local Compose rendering covered this mapping. The dashboard must still supply the real HTTPS origin and credentials. |
+| [Dokploy](../../../deploy/dokploy/REVIEW.md) | The upstream template and Compose validators passed. The database uses the current hex helper. The runtime produced 256 setup values including 195 containing `+` or `/`. Together with the CapRover generation test all 1,024 generated values were distinct. |
+| [Easypanel](../../../deploy/easypanel/REVIEW.md) | The [templates project](https://github.com/easypanel-io/templates/tree/51c888849f05bb572a371b5285105ebef3391542) built the draft in isolation. Chromium exercised the logo, service names, primary domain, regeneration and duplicate-name rejection and recovery. The test observed 22 distinct generated secrets. |
+| [Umbrel](../../../deploy/umbrel/REVIEW.md) | The [app runtime](https://github.com/getumbrel/umbrel/tree/d6fc036223c499763b2e0b3963be49bedf3e7466/packages/umbreld/source/modules/apps) keeps app password and seed separate. The local derivation test used synthetic input. Verify the app password in the private device panel. |
+| [Zeabur](../../../deploy/zeabur/REVIEW.md) | The pinned upstream template and service schemas passed and rejected seven invalid variants. The database declares TCP 5432 with forwarding disabled. Confirm isolation, dependency order and health on the platform. |
+
+## Widget acceptance and publication
+
+The [branch](https://github.com/feedbackland/feedbackland/actions/runs/51089446734)
+and [merge](https://github.com/feedbackland/feedbackland/actions/runs/51089469227)
+at `a47abde8` and `2ed34b36` also passed all six jobs, 47 cumulative
+groups and both archive checks for each platform. Both sets of downloaded
+artifacts matched the published digests and the same V5 receipt below.
+
+The two `92517d8a` runs above tested the package on React 17, 18 and 19
+and exercised V5 on Chromium, Firefox and WebKit. Their six artifacts per
+run were downloaded and checked against the GitHub digests. Both 96-byte
+V5 receipts matched, SHA-256
+`fef0f102531af88c47beecb40ae15c11839411ac6fa89a113d08d90737acfe11`.
+The recorded package integrity was
+`sha512-VGgw1aBHPQoT7UBfRRHJuZvbKjtU9ZFyOhSHIqurGj8FlEHgrfVH8T3sp+OyO006ruurZfLooaMeJj204lWqrQ==`.
+The release jobs require fresh, matching receipts for the exact release
+source and compute the digest again before publishing.
+
+The [read-only registry test](https://github.com/feedbackland/feedbackland/actions/runs/51089446734/job/157755324315)
+at `a47abde8` verified `feedbackland-react@2.12.1` with
+[`npm audit signatures`](https://docs.npmjs.com/cli/v11/commands/npm-audit/#audit-signatures).
+This resolves the local Sigstore metadata download limitation for the legacy
+package. The same test independently verified the public archive, published
+statements and direct workflow certificate for
+[`nanoid@6.0.1`](https://github.com/ai/nanoid/actions/runs/30806684047).
+An earlier fixture used a reusable signing workflow and did not match
+the direct signer required for this release. Subsequent runs fixed a
+reporting error and removed an obsolete domain reference in a comment.
+Only the [real readback](../../../ci/verify-widget-registry.mjs) can establish
+the publisher of `feedbackland-react@3.0.0`. Follow the [npm recheck](../../../CONTRIBUTING.md#react-widget)
+when the signed stable server and release approvals are available.
+
+In the same job the public Google entry page redirected (302) with
+`unsafe-none` to a page (200) with a report-only same-origin policy.
+The Microsoft entry page returned 200 with no opener policy header. These
+were signed-out HEAD requests. Real provider redirects, COOP behavior and
+device sessions still need review.
+
+## Hosted retirement rehearsal
+
+At `b6d80fdf` the [inventory](../../../ci/retirement-inventory.mjs) covered
+105 versions of 0.x, 58 of 1.x and 25 of 2.x. A separate local check verified
+the npm registry signatures for all 188 version and integrity pairs. None
+had been deprecated and `latest` was 2.12.1. The check for a completed
+retirement correctly rejected this state and 13 altered fixture states.
+
+All 25 pinned 2.x archives ran against local parking in Chromium. Each drawer
+showed the retirement page. Each popover made one synthetic submission,
+received HTTP 410 and displayed an error. The older trigger APIs and the
+later readiness message are covered separately. Browser requests stayed
+inside the fixture. The [cutover procedure](../../../deploy/retirement/RUNBOOK.md)
+still requires live checks, dated retirement operations and an authenticated
+owner to deprecate the old range. The verification command never writes to
+the registry.

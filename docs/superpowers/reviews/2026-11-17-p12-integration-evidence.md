@@ -290,6 +290,10 @@ The contract checks cover early and late timer callbacks, a pending discovery an
 
 ## Live Connect and operator record
 
+The [December 22 HTTPS and catalogue recheck](2026-12-22-pr10-release-rehearsals.md#p12-without-inference)
+reached the signed-out provider from a locally generated request. Consent,
+return, attribution and funding remain open. No new inference requests ran.
+
 At 22:23 UTC on December 21, Linux Chromium 156.0.8078.79 reached OpenRouter from a disposable board built at `619a6bc7`, local image `sha256:5dd33e6cb1e14766eeef2ce1eae46ccefc06d69dd31eeabb0fb583c3de302eeb`. The dependency install used a temporary build secret for the Cloud proxy CA. On `http://localhost:3000` the callback matched the board and state. Numeric loopback and a private LAN address used the focused code field without a callback or state. All three sent S256, received an HTTP 307 from `/auth` and reached an HTTP 200 provider page. No account consent or exchange took place. The run removed the disposable board, database and network. Private report SHA-256 `686d4c6d5d0e0321f521af088dc362d88eafaf5b481a0346ab013631342d8a6c`.
 
 That image omitted the key limit from all three handoffs. Connect now requests `limit=10` and `usage_limit_type=monthly`. The [browser authorization guide](https://openrouter.ai/docs/guides/overview/auth/oauth#optional-parameters) documents an editable amount. The [authorization code API](https://openrouter.ai/docs/api/api-reference/o-auth/create-auth-keys-code) documents the reset field. Browser support for a monthly reset still needs a live consent check. Record the prefilled values, any operator edits and the resulting key metadata separately. The board displays the provider's observed amount, reset interval and balance.

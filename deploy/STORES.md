@@ -6,6 +6,10 @@ series. For a stable version, the release owner must verify the matching
 signed index and check in its release record. Never substitute
 a different version, a local image ID or an architecture-specific child.
 
+The [draft review](../docs/superpowers/reviews/2026-12-22-pr10-release-rehearsals.md#store-review)
+records upstream validation and local application tests. Complete each
+store's own walkthrough before recommending it.
+
 From the repository root, after `npm ci`, run the following.
 
 ```sh
