@@ -95,9 +95,9 @@ and `node ci/release-environment.mjs widget --create` with an authenticated
 GitHub CLI. The commands leave existing environments alone. They request
 review by the recorded release owners, prevent self-review and allow only
 `main`, `server-v*` and `server-pr10-edge-*` tags for the server, or `feedbackland-react@*` tags
-for the widget. Confirm in repository settings, restrict administrator
+for the widget. Confirm in repository settings, disable administrator
 bypass and protect tag creation. Omit `--create` to check reviewer identities,
-self-review prevention and allowed refs without changing anything. Repeat the checks after changing
+self-review prevention, administrator bypass and allowed refs without changing anything. Repeat the checks after changing
 ownership or access. See [GitHub's environment API](https://docs.github.com/en/rest/deployments/environments).
 
 Both release workflows run a fresh [npm audit](https://docs.npmjs.com/cli/v11/commands/npm-audit/)

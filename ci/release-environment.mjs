@@ -17,6 +17,12 @@ const key = ({ name, type }) => type + "/" + name;
 export function checkEnvironment(kind, environment, refs) {
   assert(Object.hasOwn(policy, kind));
   assert.equal(environment.name, kind + "-release");
+  assert.equal(
+    environment.can_admins_bypass,
+    false,
+    "Disable administrator bypass in Settings > Environments > " +
+      environment.name,
+  );
   const protection = environment.protection_rules.find(
     (rule) => rule.type === "required_reviewers",
   );
@@ -39,6 +45,7 @@ export function checkEnvironment(kind, environment, refs) {
     environment.deployment_branch_policy?.custom_branch_policies,
     true,
   );
+  assert.equal(environment.deployment_branch_policy.protected_branches, false);
   assert.equal(refs.total_count, policy[kind].length);
   assert.deepEqual(
     refs.branch_policies.map(key).sort(),
@@ -93,6 +100,7 @@ if (import.meta.main) {
       assert(["admin", "maintain", "write"].includes(account.permission));
     }
     request(path, "PUT", {
+      can_admins_bypass: false,
       prevent_self_review: true,
       reviewers: owners.map((id) => ({ type: "User", id })),
       deployment_branch_policy: {
@@ -103,5 +111,9 @@ if (import.meta.main) {
     for (const ref of policy[kind]) request(routes, "POST", ref);
   }
   verifyEnvironment(kind);
-  console.log("Verified " + kind + " release reviewers and allowed refs.");
+  console.log(
+    "Verified " +
+      kind +
+      " release reviewers, bypass prevention and allowed refs.",
+  );
 }

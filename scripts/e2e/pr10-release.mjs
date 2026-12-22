@@ -81,6 +81,7 @@ function fixture(tag = "server-v" + first, stage = "publish") {
   const environment = {
     id: 25,
     name: kind + "-release",
+    can_admins_bypass: false,
     protection_rules: [
       {
         type: "required_reviewers",
@@ -88,7 +89,10 @@ function fixture(tag = "server-v" + first, stage = "publish") {
         prevent_self_review: true,
       },
     ],
-    deployment_branch_policy: { custom_branch_policies: true },
+    deployment_branch_policy: {
+      protected_branches: false,
+      custom_branch_policies: true,
+    },
   };
   const allowed =
     kind === "widget"
@@ -352,6 +356,7 @@ try {
         state: "CHANGES_REQUESTED",
       }),
     (f) => (f.environment.protection_rules = []),
+    (f) => (f.environment.can_admins_bypass = true),
     (f) => (f.approval.state = "rejected"),
     (f) =>
       f.api["/actions/runs/77/approvals"].push({

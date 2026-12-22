@@ -193,10 +193,14 @@ for (const kind of ["widget", "server"]) {
   }));
   const environment = {
     name: kind + "-release",
+    can_admins_bypass: false,
     protection_rules: [
       { type: "required_reviewers", reviewers, prevent_self_review: true },
     ],
-    deployment_branch_policy: { custom_branch_policies: true },
+    deployment_branch_policy: {
+      protected_branches: false,
+      custom_branch_policies: true,
+    },
   };
   const allowed =
     kind === "server"
@@ -208,6 +212,25 @@ for (const kind of ["widget", "server"]) {
       : [{ type: "tag", name: "feedbackland-react@*" }];
   const refs = { total_count: allowed.length, branch_policies: allowed };
   checkEnvironment(kind, environment, refs);
+  for (const can_admins_bypass of [true, undefined, null, "false"]) {
+    assert.throws(
+      () => checkEnvironment(kind, { ...environment, can_admins_bypass }, refs),
+      /administrator bypass/,
+    );
+  }
+  assert.throws(() =>
+    checkEnvironment(
+      kind,
+      {
+        ...environment,
+        deployment_branch_policy: {
+          protected_branches: true,
+          custom_branch_policies: true,
+        },
+      },
+      refs,
+    ),
+  );
   for (const prevent_self_review of [false, undefined]) {
     assert.throws(
       () =>
