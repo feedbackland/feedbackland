@@ -1,7 +1,5 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { version as uuidVersion } from "uuid";
-import { validate as uuidValidate } from "uuid";
 
 // Custom merge logic to handle 'fl:' prefix collisions
 export function cn(...inputs: ClassValue[]) {
@@ -25,8 +23,4 @@ export function cn(...inputs: ClassValue[]) {
     .filter(Boolean)
     .map((cls) => mapping[cls] || cls)
     .join(" ");
-}
-
-export function validateUUID(uuid: string) {
-  return uuidValidate(uuid) && uuidVersion(uuid) === 4;
 }

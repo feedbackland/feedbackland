@@ -18,7 +18,7 @@ async function documentedInstall() {
         ".github/workflows/ci.yml",
         "compose.yml",
         "package-lock.json",
-        "node_modules/feedbackland-react-published-v2/package.json",
+        "feedbackland-react/package.json",
       ].map(read),
     );
   const pkg = JSON.parse(installed);
@@ -76,10 +76,11 @@ async function documentedInstall() {
       locked["node_modules/better-auth"].version,
     );
   for (const doc of [readme, widget]) {
-    assert(doc.includes("npm install feedbackland-react@" + pkg.version));
+    assert.equal(pkg.version.split(".")[0], "3");
+    assert(doc.includes("npm install feedbackland-react@^3"));
     const code = doc.match(/```tsx\n([\s\S]*?)\n```/)![1];
     assert.match(code, /<FeedbackButton [^>]+widget="popover"/);
-    assert.match(code, /<FeedbackButton [^>\n]+url="[^"]+" \/>/);
+    assert.match(code, /<FeedbackButton [^>\n]*url="[^"]+" \/>/);
     const dir = await mkdtemp(resolve("node_modules/.widget-contract-"));
     try {
       await writeFile(
@@ -94,12 +95,7 @@ async function documentedInstall() {
             noEmit: true,
             types: ["react"],
             paths: {
-              "feedbackland-react": [
-                resolve(
-                  "node_modules/feedbackland-react-published-v2",
-                  pkg.types,
-                ),
-              ],
+              "feedbackland-react": [resolve("feedbackland-react", pkg.types)],
             },
           },
           files: ["example.tsx"],
@@ -114,10 +110,7 @@ async function documentedInstall() {
         ]);
       };
       await compile(code);
-      await assert.rejects(
-        compile(code.replaceAll('platformId=""', "")),
-        /platformId/,
-      );
+      await assert.rejects(compile(code.replace(/url="[^"]+"/g, "")), /url/);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

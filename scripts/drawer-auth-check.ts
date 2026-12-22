@@ -1,3 +1,4 @@
+import { packedWidgetEntry } from "./e2e/packed-widget";
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
 import {
@@ -836,7 +837,7 @@ async function main() {
     // to the production navigation and credential behavior under test.
     const { build } = await import("vite");
     const entries: Record<string, string> = {
-      "feedbackland-react": "feedbackland-react/dist/feedbackland-react.js",
+      "feedbackland-react": await packedWidgetEntry(directory),
       "fixture-copy": "lib/copy-text.ts",
       "fixture-error": "app/global-error.tsx",
       "fixture-image-actions":
@@ -847,6 +848,8 @@ async function main() {
       "react/jsx-dev-runtime": "node_modules/react/jsx-dev-runtime.js",
       "react-dom": "node_modules/react-dom/index.js",
       "react-dom/client": "node_modules/react-dom/client.js",
+      "use-sync-external-store/shim":
+        "node_modules/use-sync-external-store/shim/index.js",
     };
     const bundle = await build({
       configFile: false,

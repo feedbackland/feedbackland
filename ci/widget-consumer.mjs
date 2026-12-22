@@ -1,0 +1,274 @@
+// Run with node --import tsx after building the workspace. Exercise real installs
+// outside the repository so workspace hoisting cannot hide broken peer ranges.
+import assert from "node:assert/strict";
+import {
+  copyFile,
+  mkdtemp,
+  mkdir,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { build } from "vite";
+import { chromium } from "playwright";
+import { command } from "../scripts/e2e/run.ts";
+import { packedWidgetEntry } from "../scripts/e2e/packed-widget.ts";
+import { resolveBoardUrls } from "../feedbackland-react/src/lib/resolve-board-urls.ts";
+
+for (const host of ["localhost", "board.localhost", "127.0.0.1", "[::1]"])
+  assert.equal(
+    resolveBoardUrls("http://" + host + ":3000", "https:").boardUrl,
+    "http://" + host + ":3000",
+  );
+for (const invalid of [
+  "https://",
+  "javascript:void(0)",
+  "//host",
+  "http://localhost.example",
+  "https://user@board.example",
+  "https://board.example\\other",
+])
+  assert(resolveBoardUrls(invalid, "https:").error);
+
+const root = await mkdtemp(join(tmpdir(), "widget-consumer-"));
+const host = "https://host.example";
+const board = "https://board.test";
+let browser;
+try {
+  await packedWidgetEntry(root);
+  const pkg = join(root, "packed-widget");
+  const archives = (await readdir(pkg)).filter((n) => n.endsWith(".tgz"));
+  assert.equal(archives.length, 1);
+  browser = await chromium.launch();
+  for (const version of ["17.0.2", "18.3.1", "19.2.8"]) {
+    const dir = join(root, version);
+    await mkdir(dir);
+    await writeFile(
+      join(dir, "package.json"),
+      '{"private":true,"type":"module"}',
+    );
+    await command(
+      "npm",
+      [
+        "install",
+        "--no-audit",
+        "--no-fund",
+        "--ignore-scripts",
+        "--legacy-peer-deps=false",
+        join(pkg, archives[0]),
+        "react@" + version,
+        "react-dom@" + version,
+        "@types/react@" +
+          { 17: "17.0.90", 18: "18.3.27", 19: "19.2.18" }[
+            version.split(".")[0]
+          ],
+      ],
+      {
+        cwd: dir,
+        env: {
+          HTTPS_PROXY: process.env.HTTPS_PROXY,
+          NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS,
+        },
+      },
+    );
+    await writeFile(
+      join(dir, "index.html"),
+      '<div id="app" style="margin:100px auto;width:10rem"></div><script type="module" src="/main.js"></script>',
+    );
+    await writeFile(
+      join(dir, "main.js"),
+      [
+        'import React from "react";',
+        'import { FeedbackButton } from "feedbackland-react";',
+        "const props=Object.fromEntries(new URLSearchParams(location.search));",
+        "const widget=React.createElement(FeedbackButton,props);",
+        'const root=document.querySelector("#app");',
+        version.startsWith("17.")
+          ? 'import ReactDOM from "react-dom"; ReactDOM.render(widget,root);'
+          : 'import {createRoot} from "react-dom/client"; createRoot(root).render(widget);',
+      ].join("\n"),
+    );
+    await writeFile(
+      join(dir, "consumer.tsx"),
+      [
+        'import { FeedbackButton } from "feedbackland-react";',
+        'const valid=<FeedbackButton url="https://board.test" />;',
+        "// @ts-expect-error a URL is mandatory",
+        'const missing=<FeedbackButton widget="popover" />;',
+        "// @ts-expect-error asChild requires a trigger",
+        'const child=<FeedbackButton asChild url="https://board.test" />;',
+      ].join("\n"),
+    );
+    await command(
+      process.execPath,
+      [
+        join(process.cwd(), "node_modules/typescript/bin/tsc"),
+        "--strict",
+        "--noEmit",
+        "--jsx",
+        "react-jsx",
+        "--target",
+        "es2022",
+        "--module",
+        "esnext",
+        "--moduleResolution",
+        "bundler",
+        "consumer.tsx",
+      ],
+      { cwd: dir },
+    );
+    await build({
+      root: dir,
+      configFile: false,
+      envDir: false,
+      logLevel: "error",
+    });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(6000);
+    const errors = [],
+      sent = [],
+      frames = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    const replies = [
+      [
+        429,
+        { code: "DAILY_LIMIT", resetsAt: "2030-01-02T03:04:05Z" },
+        /paused until .*local time/,
+      ],
+      [429, {}, /Too many submissions/],
+      [503, {}, /could not be sent/],
+      [201, { id: "ok" }, /Feedback received/],
+    ];
+    await page.route("**/*", async (route) => {
+      const req = route.request(),
+        url = new URL(req.url());
+      if (
+        url.origin === host &&
+        (url.pathname === "/" || /^\/assets\/[\w-]+\.js$/.test(url.pathname))
+      )
+        return route.fulfill({
+          path: join(
+            dir,
+            "dist",
+            url.pathname === "/" ? "index.html" : url.pathname,
+          ),
+        });
+      if (url.origin === board && url.pathname === "/") {
+        frames.push(url);
+        return route.fulfill({
+          contentType: "text/html",
+          body: '<script>parent.postMessage({type:"feedbackland:loading"},"*")</script><p>Board loaded</p>',
+        });
+      }
+      if (url.href === board + "/api/feedback/create") {
+        const headers = {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+        };
+        if (req.method() === "OPTIONS")
+          return route.fulfill({ status: 204, headers });
+        const [status, json] = replies[sent.length] ?? [500, {}];
+        sent.push([
+          req.method(),
+          req.postDataJSON(),
+          (await req.allHeaders()).cookie,
+          req.headers().referer,
+        ]);
+        return route.fulfill({ status, headers, json });
+      }
+      errors.push("Unexpected request " + url.origin);
+      return route.abort();
+    });
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const open = async (props) => {
+      await page.goto(host + "/?" + new URLSearchParams(props));
+      await button("Feedback")
+        .click()
+        .catch((err) => {
+          assert.deepEqual(errors, []);
+          throw err;
+        });
+    };
+    for (const widget of ["popover", "drawer"]) {
+      for (const props of [
+        {},
+        { url: "http://board.test" },
+        { url: "https://user@board.test" },
+      ]) {
+        await open({ widget, ...props });
+        await page.getByText("Feedback widget misconfigured").first().waitFor();
+        assert.equal(await page.locator("iframe,textarea").count(), 0);
+      }
+    }
+    assert.equal(frames.length + sent.length, 0);
+    await open({ url: board + "/unused?private=1#test" });
+    const frame = page.frameLocator("iframe");
+    await frame.getByText("Board loaded").waitFor();
+    assert.equal(frames.length, 1);
+    assert.deepEqual([...frames[0].searchParams.keys()].sort(), [
+      "embed",
+      "mode",
+    ]);
+    assert.equal(frames[0].searchParams.get("embed"), "drawer");
+    const skeleton = page.locator("iframe + div");
+    await skeleton.waitFor();
+    await page.evaluate((origin) => {
+      const source = document.querySelector("iframe").contentWindow;
+      for (const message of [
+        { source, origin: "https://elsewhere.test" },
+        { source: window, origin },
+      ]) {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            ...message,
+            data: { type: "feedbackland:ready" },
+          }),
+        );
+      }
+      return new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+    }, board);
+    assert(await skeleton.isVisible());
+    await frame
+      .getByText("Board loaded")
+      .evaluate(() => parent.postMessage({ type: "feedbackland:ready" }, "*"));
+    await skeleton.waitFor({ state: "detached" });
+    await page.context().addCookies([
+      {
+        url: board,
+        name: "test",
+        value: "private",
+        secure: true,
+        sameSite: "None",
+      },
+    ]);
+    await open({ widget: "popover", url: board + "/posts" });
+    for (const [status, , copy] of replies) {
+      await page.locator("textarea").fill("Test submission");
+      await button("Submit feedback").click();
+      await page.getByText(copy).first().waitFor();
+      if (status !== 201) await button("Back to feedback").click();
+    }
+    assert.deepEqual(
+      sent,
+      replies.map(() => [
+        "POST",
+        { description: "Test submission" },
+        undefined,
+        undefined,
+      ]),
+    );
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("PASS packed HTTPS widget on React " + version);
+  }
+  if (process.argv[2] === "--release")
+    await copyFile(join(pkg, archives[0]), "verified-widget.tgz");
+} finally {
+  await browser?.close();
+  await rm(root, { force: true, recursive: true });
+}

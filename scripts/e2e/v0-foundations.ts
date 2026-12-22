@@ -255,6 +255,20 @@ export async function foundations(image: string, runId: string, check: Check) {
         (response) => response.status === 503,
       );
       assert(down.elapsedMs < 2_500);
+      const submission = await fetch(url + "/api/feedback/create", {
+        method: "POST",
+        headers: {
+          Origin: "https://widget.example",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ description: "Database unavailable" }),
+        signal: AbortSignal.timeout(15000),
+      });
+      assert(submission.status >= 500 && submission.status < 600);
+      assert.equal(submission.headers.get("access-control-allow-origin"), "*");
+      assert.deepEqual(await submission.json(), {
+        error: "CONTENT_UNAVAILABLE",
+      });
       await compose("start", "db");
       const recovered = await eventually(
         () => health(url),
@@ -268,6 +282,7 @@ export async function foundations(image: string, runId: string, check: Check) {
         concurrentRequests: 40,
         maximumMs: Math.max(...storm!.map((item) => item.elapsedMs)),
         stoppedDatabase: down,
+        crossOriginOutage: submission.status,
         restoredDatabase: recovered,
         restarts: 0,
       };

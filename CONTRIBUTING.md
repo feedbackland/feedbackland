@@ -99,3 +99,40 @@ the artifact expires. Never upload secrets or full database dumps.
   job verifies an anonymous pull with an empty Docker configuration.
   If a release was interrupted, check the existing digests first. The
   workflow refuses to replace an exact version.
+
+## Lifecycle verification
+
+The AMD64 acceptance job runs `bash ci/lifecycle.sh` after inspecting its
+native image. It registers the empty `9999_v3_probe` table in a temporary
+archive. Never publish that image. The test persists a board and post, drains
+both replicas at each switch, exercises stalled recovery forms in both
+directions, verifies the migration ledger and checks the rollback warning.
+Until the first public candidate exists the output says `rehearsal`.
+
+To enable the published check, review the server-release workflow's
+`release-record.json` against its tag, signed index, children and provenance.
+Store that exact file in `deploy/releases/1.0.0-rc.1.json` and preserve it
+through all subsequent releases. CI checks the public tag, signing identity,
+index, AMD64 configuration and running build. A mismatch fails the job.
+Record the published run link in the release log. Never replace the baseline
+with a subsequent candidate. Release fixes as a new numbered candidate.
+Follow [the rollback instructions](SELFHOSTING.md) and restore a verified
+backup if changes are incompatible. The empty probe is additive only.
+
+## React widget
+
+Run `npm run build -w feedbackland-react`, `npx playwright install chromium`
+and `node --import tsx ci/widget-consumer.mjs` to test the packed package in
+clean apps. The cumulative gate embeds that package against the actual board.
+
+Before tagging, configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
+for `feedbackland-react`, repository `feedbackland/feedbackland`, workflow
+`release-widget.yml`, environment `widget-release`. Require owner review
+and restrict that environment to protected widget tags. Retain 2FA and
+disable long-lived publish tokens. Use GitHub-hosted runners and npm 11.5.1
+or later. Record the settings check privately. After the stable server release,
+confirm its anonymous pull and exact commit's main acceptance before tagging
+`feedbackland-react@3.0.0`. Only the publish job receives OIDC access.
+It publishes the tested archive with provenance. Verify the registry integrity
+and attestation against the uploaded artifact before promoting the widget.
+The older versions stay available through the retirement window.

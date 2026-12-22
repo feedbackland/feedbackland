@@ -34,7 +34,9 @@ const WIDGET_DEFAULT: Widget = "drawer";
 
 /** Render a JSX attribute value — JSON.stringify handles embedded quotes. */
 function jsxStr(value: string): string {
-  return JSON.stringify(value);
+  return /["&<>\r\n]/.test(value)
+    ? `{${JSON.stringify(value)}}`
+    : JSON.stringify(value);
 }
 
 export function buildPlaygroundSnippet(c: WidgetSnippetConfig): string {
@@ -42,13 +44,11 @@ export function buildPlaygroundSnippet(c: WidgetSnippetConfig): string {
     `import { FeedbackButton } from "feedbackland-react";`,
     ``,
     `export function GiveFeedback() {`,
-    `  // 2.x requires this empty compatibility prop; the server ignores it.`,
     `  return (`,
     `    <FeedbackButton`,
-    `      platformId=${jsxStr("")}`,
   ];
 
-  if (c.url) lines.push(`      url=${jsxStr(c.url)}`);
+  lines.push(`      url=${jsxStr(c.url)}`);
   if (c.widget !== WIDGET_DEFAULT)
     lines.push(`      widget=${jsxStr(c.widget)}`);
   if (c.text && c.text !== TEXT_DEFAULT)

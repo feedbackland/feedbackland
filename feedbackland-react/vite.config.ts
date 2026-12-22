@@ -6,7 +6,8 @@ import cssInjectedByJsPlugin from "vite-plugin-css-injected-by-js";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
-import { name } from "./package.json";
+import metadata from "./package.json" with { type: "json" };
+const { name } = metadata;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -31,7 +32,12 @@ export default defineConfig({
       formats: ["es"],
     },
     rollupOptions: {
-      external: ["react", "react-dom", "react/jsx-runtime"],
+      external: [
+        "react",
+        "react-dom",
+        "react/jsx-runtime",
+        "use-sync-external-store/shim",
+      ],
       output: {
         globals: {
           react: "React",

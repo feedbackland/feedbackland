@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Main pushes start CI and release preparation together. A tag may arrive later.
 set -euo pipefail
-node ci/server-release.mjs
+case "${1:-server}" in
+  server) node ci/server-release.mjs ;;
+  widget) node ci/check-widget-release.mjs ;;
+  *) exit 2 ;;
+esac
 for ((i=0; i<150; i++)); do
   state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
     --event push --branch main --commit "$GITHUB_SHA" --limit 1 \

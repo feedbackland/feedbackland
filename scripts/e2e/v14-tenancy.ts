@@ -14,6 +14,7 @@ const roots = [
   "trpc",
   "db",
   "scripts",
+  "feedbackland-react/src",
 ];
 async function files(directory: string): Promise<string[]> {
   return (
@@ -212,6 +213,8 @@ export async function removal() {
       source = maskEnvironmentLiterals(source, expected);
     if (!file.startsWith("scripts/"))
       assert.doesNotMatch(source, /NEXT_PUBLIC_|supabase/i, file);
+    if (file.startsWith("feedbackland-react/src/"))
+      assert.doesNotMatch(source, new RegExp(fixture.widgetPattern, "i"), file);
     if (pattern.test(file) || pattern.test(source)) violations.push(file);
     if (
       !file.startsWith("scripts/") &&

@@ -1,3 +1,4 @@
+import { packedWidgetEntry } from "./packed-widget";
 import assert from "node:assert/strict";
 import { createServer, type RequestListener } from "node:http";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -21,6 +22,7 @@ export async function createAuthWidgetHost(
       join(directory, "entry.js"),
       await readFile("ci/fixtures/auth-widget-host.js", "utf8"),
     );
+    const packed = await packedWidgetEntry(directory);
     const result = await build({
       configFile: false,
       envDir: false,
@@ -32,13 +34,14 @@ export async function createAuthWidgetHost(
           enforce: "pre",
           resolveId(source) {
             const entries: Record<string, string> = {
-              "feedbackland-react":
-                "feedbackland-react/dist/feedbackland-react.js",
+              "feedbackland-react": packed,
               react: "node_modules/react/index.js",
               "react/jsx-runtime": "node_modules/react/jsx-runtime.js",
               "react/jsx-dev-runtime": "node_modules/react/jsx-dev-runtime.js",
               "react-dom": "node_modules/react-dom/index.js",
               "react-dom/client": "node_modules/react-dom/client.js",
+              "use-sync-external-store/shim":
+                "node_modules/use-sync-external-store/shim/index.js",
             };
             return entries[source] ? resolve(entries[source]) : undefined;
           },

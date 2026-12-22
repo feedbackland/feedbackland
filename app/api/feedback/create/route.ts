@@ -21,6 +21,19 @@ export async function OPTIONS() {
 }
 const schema = z.object({ description: z.string().trim().min(1).max(10000) });
 export async function POST(request: Request) {
+  // The setup and rate-limit checks also use PostgreSQL. Cross-origin
+  // clients must be able to read a failure before a post is created.
+  try {
+    return await submit(request);
+  } catch {
+    discardBody(request);
+    return Response.json(
+      { error: "CONTENT_UNAVAILABLE" },
+      { status: 503, headers: cors },
+    );
+  }
+}
+async function submit(request: Request) {
   if (!(await isSetupComplete())) {
     discardBody(request);
     return Response.json(

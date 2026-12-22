@@ -49,7 +49,7 @@ const SIZE_OPTIONS: { value: Size; label: string }[] = [
 ];
 
 export function WidgetDocs() {
-  const { appUrl, appUrlInferred } = useSettings();
+  const { appUrl, appUrlInferred, version } = useSettings();
   const [widget, setWidget] = useState<Widget>("drawer");
   const [text, setText] = useState("Feedback");
   const [variant, setVariant] = useState<Variant>("default");
@@ -181,7 +181,7 @@ export function WidgetDocs() {
               </code>{" "}
               prop —{" "}
               <a
-                href="https://github.com/feedbackland/feedbackland/tree/main/feedbackland-react#readme"
+                href={`https://github.com/feedbackland/feedbackland/tree/v${version.split("+")[0]}/feedbackland-react#readme`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-foreground inline-flex items-center gap-0.5 underline-offset-4 hover:underline"
@@ -205,7 +205,6 @@ export function WidgetDocs() {
           </div>
           <div className="relative flex min-h-[140px] w-full items-center justify-center px-4 py-8">
             <FeedbackButton
-              platformId=""
               url={previewUrl}
               widget={widget}
               text={text || "Feedback"}
@@ -221,7 +220,7 @@ export function WidgetDocs() {
             </span>
           </div>
           <Code
-            code="npm install feedbackland-react"
+            code="npm install feedbackland-react@^3"
             lang="bash"
             className="rounded-none! border-0 border-b"
           />

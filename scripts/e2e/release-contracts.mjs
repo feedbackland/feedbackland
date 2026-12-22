@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { load } from "js-yaml";
+import { checkWidget } from "../../ci/check-widget-release.mjs";
 import { checkTags, releasePlan } from "../../ci/server-release.mjs";
 
 const sha = "a".repeat(40);
@@ -61,8 +62,57 @@ const branches = acceptance.on.push.branches.filter((name) => name !== "main");
 assert(branches.length > 0);
 for (const name of branches)
   assert.throws(() => releasePlan({ ...push, ref: "refs/heads/" + name }));
+const widget = load(read(".github/workflows/release-widget.yml"));
+const widgetTag = {
+  repo: push.repo,
+  event: "push",
+  ref: "refs/tags/feedbackland-react@3.0.0",
+  version: "3.0.0",
+  sha,
+  head: sha,
+  ancestor: true,
+  server: "1.0.0",
+};
+checkWidget(widgetTag);
+for (const invalid of [
+  { event: "pull_request" },
+  { repo: "another/repository" },
+  { head: "b".repeat(40) },
+  { ancestor: false },
+  { server: "1.0.0-rc.1" },
+  { version: "3.0.1" },
+  { ref: "refs/tags/v3.0.0" },
+  { ref: "refs/heads/main" },
+])
+  assert.throws(() => checkWidget({ ...widgetTag, ...invalid }));
+assert.deepEqual(widget.on, { push: { tags: ["feedbackland-react@*"] } });
+assert(
+  widget.jobs.verify.steps.some(
+    (s) => s.run === "bash ci/check-main-ci.sh widget",
+  ),
+);
+assert.equal(widget.jobs.publish.needs, "verify");
+assert.equal(widget.jobs.publish.environment, "widget-release");
+assert.deepEqual(widget.jobs.publish.permissions, {
+  contents: "read",
+  "id-token": "write",
+});
+assert.deepEqual(widget.jobs.verify.permissions, {
+  contents: "read",
+  actions: "read",
+});
+assert.deepEqual(
+  widget.jobs.publish.steps.filter((s) => s.run).map((s) => s.run),
+  [
+    "npm publish ./verified-widget.tgz --access public --provenance --ignore-scripts",
+  ],
+);
+assert.doesNotMatch(
+  JSON.stringify(widget),
+  /secrets\.|NPM_TOKEN|NODE_AUTH_TOKEN/,
+);
 const readOnly = { contents: "read" };
-for (const workflow of [acceptance, release]) {
+for (const workflow of [acceptance, release, widget]) {
   assert.deepEqual(workflow.permissions, readOnly);
   for (const job of Object.values(workflow.jobs)) {
     if (workflow === acceptance)

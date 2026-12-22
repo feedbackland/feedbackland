@@ -6,23 +6,19 @@ import { OverlayWidget } from "./OverlayWidget";
 import { PopoverWidget } from "./PopoverWidget";
 import { Button } from "./components/ui/button";
 import { type ClassValue } from "clsx";
+import { resolveBoardUrls } from "./lib/resolve-board-urls";
 import { cn } from "@/lib/utils";
 
 type StyledVariant =
-  | "default"
-  | "link"
-  | "outline"
-  | "ghost"
-  | "destructive"
-  | "secondary";
+  "default" | "link" | "outline" | "ghost" | "destructive" | "secondary";
 
 type Variant = StyledVariant | "unstyled";
 
 type Size = "default" | "sm" | "lg" | "icon" | "icon-sm" | "icon-lg";
 
 type CommonProps = {
-  platformId: string;
-  url?: string;
+  /** The root HTTP(S) URL of your Feedbackland installation. */
+  url: string;
   widget?: "drawer" | "popover";
   text?: string;
   variant?: Variant;
@@ -45,11 +41,10 @@ type CommonProps = {
 export type FeedbackButtonProps = CommonProps &
   (
     | { asChild?: false; children?: React.ReactNode }
-    | { asChild: true; children: React.ReactNode }
+    | { asChild: true; children: React.ReactElement }
   );
 
 export const FeedbackButton = ({
-  platformId,
   url,
   widget = "drawer",
   text = "Feedback",
@@ -58,7 +53,7 @@ export const FeedbackButton = ({
   className,
   asChild = false,
   children,
-}: FeedbackButtonProps) => {
+}: FeedbackButtonProps): React.ReactElement => {
   // Runtime guard for JavaScript callers (or TypeScript users who
   // suppress the discriminated-union error). Fires once per misuse instead
   // of on every render. The warning is unconditional because the only way
@@ -74,6 +69,13 @@ export const FeedbackButton = ({
     }
   }, [asChild, children]);
 
+  const board = React.useMemo(() => resolveBoardUrls(url), [url]);
+  React.useEffect(() => {
+    if (board.strippedPath)
+      console.warn(
+        "[feedbackland-react] Using the root board URL. Paths, query strings and fragments are ignored.",
+      );
+  }, [board]);
   const content = children ?? text;
 
   let trigger: React.ReactNode;
@@ -94,7 +96,12 @@ export const FeedbackButton = ({
   } else {
     // Default: styled internal Button.
     trigger = (
-      <Button variant={variant} size={size} className={cn("", className)}>
+      <Button
+        type="button"
+        variant={variant}
+        size={size}
+        className={cn("", className)}
+      >
         {content}
       </Button>
     );
@@ -102,11 +109,11 @@ export const FeedbackButton = ({
 
   const inner =
     widget === "popover" ? (
-      <PopoverWidget platformId={platformId} url={url}>
+      <PopoverWidget key={board.boardUrl ?? board.error} board={board}>
         {trigger}
       </PopoverWidget>
     ) : (
-      <OverlayWidget platformId={platformId} url={url}>
+      <OverlayWidget key={board.boardUrl ?? board.error} board={board}>
         {trigger}
       </OverlayWidget>
     );

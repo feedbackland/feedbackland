@@ -46,26 +46,30 @@ and one-click installs are still pending release acceptance.
 
 ## The widget
 
-Install the published v2 widget and give it your board’s HTTPS origin.
+Widget 3.x works with server 1.x. This branch contains the v3 candidate.
+Until publication, run `npm ci` at the repository root, then
+`npm pack -w feedbackland-react`. Install the resulting local tarball in
+your React project. After publication, use the major version below.
 
 ```bash
-npm install feedbackland-react@2.12.1
+npm install feedbackland-react@^3
 ```
 
 ```tsx
 import { FeedbackButton } from "feedbackland-react";
 
 export function BoardDrawer() {
-  return <FeedbackButton platformId="" url="https://feedback.yourcompany.com" />;
+  return <FeedbackButton url="https://feedback.yourcompany.com" />;
 }
 
 export function BoardPopover() {
-  return <FeedbackButton platformId="" url="https://feedback.yourcompany.com" widget="popover" />;
+  return <FeedbackButton url="https://feedback.yourcompany.com" widget="popover" />;
 }
 ```
 
-That's the whole integration. It opens your full board in a slide-in drawer, or
-a lightweight popover form. Style the button or bring your own.
+Use the board's root URL. Widget 2.11 and later 2.x versions can also
+connect to server 1.x with the root URL supplied explicitly. Earlier
+versions are unsupported.
 [Widget docs →](feedbackland-react/README.md)
 
 <picture>

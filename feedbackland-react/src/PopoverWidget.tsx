@@ -18,8 +18,8 @@ import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTheme } from "./hooks/use-theme";
 import { useMediaQuery } from "./hooks/use-media-query";
-import { resolvePlatformUrls } from "./lib/resolve-platform-urls";
-import { cn, validateUUID } from "@/lib/utils";
+import type { ResolvedBoardUrls } from "./lib/resolve-board-urls";
+import { cn } from "@/lib/utils";
 import { CircleCheck, InfoIcon, XCircle } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -45,12 +45,10 @@ const STATUS_RESET_DELAY_MS = 100;
 
 export const PopoverWidget = memo(
   ({
-    platformId,
-    url,
+    board,
     children,
   }: {
-    platformId: string;
-    url?: string;
+    board: ResolvedBoardUrls;
     children: React.ReactNode;
   }) => {
     const [isPending, setIsPending] = useState(false);
@@ -68,13 +66,11 @@ export const PopoverWidget = memo(
     const isDarkMode = theme === "dark";
     const isDesktop = useMediaQuery(DESKTOP_BREAKPOINT_QUERY, true);
 
-    // Resolve URLs once from `platformId` / `url`; thread dark-mode propagation
-    // through the board href as a query param (the API endpoint is theme-agnostic).
-    const { boardUrl: resolvedBoardUrl, apiUrl } = useMemo(
-      () => resolvePlatformUrls({ platformId, url }),
-      [platformId, url],
+    const { boardUrl: resolvedBoardUrl, apiUrl } = board;
+    const [reason, setReason] = useState("");
+    const [formId] = useState(
+      () => "feedback-form-" + Math.random().toString(36).slice(2),
     );
-
     const boardUrl = useMemo(() => {
       if (!resolvedBoardUrl) return undefined;
       return `${resolvedBoardUrl}?mode=${isDarkMode ? "dark" : "light"}`;
@@ -90,17 +86,7 @@ export const PopoverWidget = memo(
     async function onSubmit(data: z.infer<typeof formSchema>) {
       const { description } = data;
 
-      if (!description) return;
-
-      // Reject submissions that have neither a custom URL nor a valid UUID.
-      if (!url && (!platformId || !validateUUID(platformId))) {
-        console.warn(
-          "[feedbackland-react] Cannot submit: `platformId` is invalid and no `url` prop was provided.",
-        );
-        setStatus("error");
-        return;
-      }
-
+      if (!description || !apiUrl || isPending) return;
       try {
         setIsPending(true);
         form.clearErrors();
@@ -110,20 +96,33 @@ export const PopoverWidget = memo(
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({
-            orgId: platformId,
-            description,
-          }),
+          credentials: "omit",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
+          body: JSON.stringify({ description }),
         });
 
-        if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`);
+        if (response.status === 429) {
+          const result = await response.json().catch(() => null);
+          const reset =
+            typeof result?.resetsAt === "string"
+              ? Date.parse(result.resetsAt)
+              : NaN;
+          setReason(
+            result?.code === "DAILY_LIMIT" && Number.isFinite(reset)
+              ? "New posts are paused until " +
+                  new Date(reset).toLocaleString() +
+                  " (local time)."
+              : "Too many submissions. Try again shortly.",
+          );
+          setStatus("error");
+          return;
         }
-
+        if (!response.ok) throw new Error("Submission failed");
         setStatus("success");
         form.reset();
-      } catch (err) {
-        console.error("[feedbackland-react] feedback submission failed:", err);
+      } catch {
+        setReason("Your feedback could not be sent. Please try again later.");
         setStatus("error");
       } finally {
         setIsPending(false);
@@ -139,6 +138,10 @@ export const PopoverWidget = memo(
       setOpen(next);
       if (resetTimeoutRef.current !== null) {
         window.clearTimeout(resetTimeoutRef.current);
+      }
+      if (next) {
+        setStatus("active");
+        return;
       }
       // Wait for the close animation before flipping the form back to its
       // "active" state, so success/error UI doesn't flash on the way out.
@@ -157,11 +160,16 @@ export const PopoverWidget = memo(
       };
     }, []);
 
-    const Inner = (
+    const Inner = board.error ? (
+      <div role="alert" className="fl:space-y-2 fl:text-sm">
+        <strong>Feedback widget misconfigured</strong>
+        <p>{board.error}</p>
+      </div>
+    ) : (
       <>
         {status === "active" && (
           <div className="fl:space-y-3">
-            <form id="feedback-form" onSubmit={form.handleSubmit(onSubmit)}>
+            <form id={formId} onSubmit={form.handleSubmit(onSubmit)}>
               <FieldGroup>
                 <Controller
                   name="description"
@@ -169,7 +177,7 @@ export const PopoverWidget = memo(
                   render={({ field, fieldState }) => (
                     <Field data-invalid={fieldState.invalid}>
                       <FieldLabel
-                        htmlFor="feedback-form-description"
+                        htmlFor={formId + "-description"}
                         className="fl:sr-only"
                       >
                         Feedback
@@ -177,7 +185,7 @@ export const PopoverWidget = memo(
                       <InputGroup>
                         <InputGroupTextarea
                           {...field}
-                          id="feedback-form-description"
+                          id={formId + "-description"}
                           placeholder="Describe your idea, issue, or any other feedback..."
                           rows={6}
                           className="fl:min-h-24 fl:resize-none fl:text-primary"
@@ -215,7 +223,7 @@ export const PopoverWidget = memo(
               <Button
                 size="sm"
                 type="submit"
-                form="feedback-form"
+                form={formId}
                 className=""
                 loading={isPending}
               >
@@ -256,11 +264,17 @@ export const PopoverWidget = memo(
           >
             <XCircle className="fl: fl:mx-auto fl:size-8! fl:shrink-0 fl:mb-3 fl:text-red-700" />
             <div className="fl:text-base fl:font-semibold fl:mb-2">
-              Something went wrong
+              Feedback wasn’t sent
             </div>
-            <div className="fl:text-sm fl:font-normal">
-              Your feedback could not be sent. Please try again later.
-            </div>
+            <div className="fl:text-sm fl:font-normal">{reason}</div>
+            <Button
+              type="button"
+              variant="outline"
+              className="fl:mt-3"
+              onClick={() => setStatus("active")}
+            >
+              Back to feedback
+            </Button>
           </div>
         )}
       </>

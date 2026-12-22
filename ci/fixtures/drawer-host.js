@@ -36,7 +36,6 @@ if (params.get("fixture") === "error") {
 } else {
   createRoot(document.getElementById("root")).render(
     React.createElement(FeedbackButton, {
-      platformId: "00000000-0000-4000-8000-000000000001",
       url: params.get("board"),
       text: "Open feedback",
       widget: "drawer",

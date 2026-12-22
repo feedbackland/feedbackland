@@ -11,7 +11,13 @@ const pg =
   "pgvector/pgvector@sha256:2358fcba361ed2233a5ed81b5fe4ca779ccb304120ce531a3bf51c0ed7e2bc11";
 
 async function checkCutover() {
-  const [first, second] = process.argv.slice(2);
+  const [first, second, lifecycle] = process.argv.slice(2);
+  if (lifecycle) assert(["rehearsal", "published"].includes(lifecycle));
+  const baseline =
+    lifecycle === "published"
+      ? process.env.BASELINE_COMMIT
+      : process.env.SOURCE_COMMIT;
+  if (lifecycle === "published") assert.match(baseline ?? "", /^[a-f0-9]{40}$/);
   for (const id of [first, second]) assert.match(id, /^sha256:[0-9a-f]{64}$/);
   assert.notEqual(first, second);
   const docker = (...args: string[]) =>
@@ -84,7 +90,7 @@ async function checkCutover() {
   try {
     await docker("network", "create", network);
     created = true;
-    await run(
+    const database = await run(
       "--network-alias",
       "db",
       "--tmpfs",
@@ -184,8 +190,12 @@ async function checkCutover() {
           "Replica advertised the wrong server build",
         );
         if (identity) assert.deepEqual(got, identity);
-        if (process.env.SOURCE_COMMIT)
-          assert.equal(got.sourceCommit, process.env.SOURCE_COMMIT);
+        const commit = id === first ? baseline : process.env.SOURCE_COMMIT;
+        if (commit) assert.equal(got.sourceCommit, commit);
+        if (id === first && lifecycle === "published") {
+          assert.equal(got.artifactId, process.env.BASELINE_ARTIFACT);
+          assert.match(got.version, /^1\.0\.0-rc\.1\+/);
+        }
         identity = got;
         next.push(port);
       }
@@ -286,6 +296,86 @@ async function checkCutover() {
     const original = await replace(first);
     const firstIdentity = original.artifactId + ":" + original.architecture;
     const page = await browser.newPage();
+    if (lifecycle) {
+      const sql = (statement: string) =>
+        docker(
+          "exec",
+          database,
+          "psql",
+          "-XAt",
+          "-v",
+          "ON_ERROR_STOP=1",
+          "-U",
+          "postgres",
+          "-d",
+          "feedbackland",
+          "-c",
+          statement,
+        );
+      const migration =
+        "select count(*) from kysely_migration where name='9999_v3_probe'";
+      assert.equal(await sql(migration), "0");
+      assert.equal(await sql("select to_regclass('v3_probe') is null"), "t");
+      await submitSetup(page, base, setup);
+      const description = "Lifecycle persistence " + randomUUID();
+      const response = await page.request.post(base + "/api/feedback/create", {
+        data: { description },
+      });
+      assert.equal(response.status(), 201);
+      const { id } = await response.json();
+      assert.match(id, /^[a-f0-9-]{36}$/);
+      const post = 'select "plainText" from feedback where id=\'' + id + "'";
+      assert.equal(await sql(post), description);
+      const recover = await browser.newPage();
+      await recover.goto(base + "/recover");
+      await ready(recover, firstIdentity);
+      await recover.route("**/api/settings", (route) => route.abort());
+      await fill(recover, false);
+      const upgraded = await replace(second);
+      assert.notEqual(upgraded.sourceTreeHash, original.sourceTreeHash);
+      const after = upgraded.artifactId + ":" + upgraded.architecture;
+      await stale(recover, "Confirm recovery", after);
+      const verifyData = async () => {
+        assert.equal(await sql(migration), "1");
+        assert.equal(await sql("select count(*) from v3_probe"), "0");
+        assert.equal(await sql(post), description);
+        const reader = await browser.newPage();
+        try {
+          await reader.goto(base + "/");
+          await reader
+            .getByText(description, { exact: false })
+            .first()
+            .waitFor();
+        } finally {
+          await reader.close();
+        }
+      };
+      await verifyData();
+      await recover.route("**/api/settings", (route) => route.abort());
+      await fill(recover, false);
+      assert.deepEqual(await replace(first), original);
+      for (const name of cohort)
+        assert.match(
+          await docker("logs", name),
+          /boot\.database-newer-than-image/,
+        );
+      await stale(recover, "Confirm recovery", firstIdentity);
+      await verifyData();
+      assert(traces.slice(1).every((t) => t.form.length === 0));
+      console.log(
+        "P14_LIFECYCLE=" +
+          JSON.stringify({
+            mode: lifecycle,
+            images: [first, second, first],
+            builds: [original.artifactId, upgraded.artifactId],
+            migration: "9999_v3_probe",
+            postSurvived: true,
+            newerDatabaseWarning: true,
+            staleWrites: 0,
+          }),
+      );
+      return;
+    }
     await page.goto(base + "/setup");
     await ready(page, firstIdentity);
     // Hold polling off until submit to exercise the gap between two polls.

@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { verifyRecord } from "./check-release-record.mjs";
 import { childReference } from "../scripts/render-kubernetes.mjs";
 
 const [mode, dir, arch] = process.argv.slice(2);
@@ -270,6 +271,11 @@ if (mode === "inspect") {
       2,
     ) + "\n",
     { flag: "wx" },
+  );
+  verifyRecord(
+    JSON.parse(readFileSync("package.json", "utf8")).version,
+    file("release-record.json"),
+    file("index.json"),
   );
   console.log("P13_INDEX=" + indexDigest);
   console.log(

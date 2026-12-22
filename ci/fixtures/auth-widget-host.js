@@ -4,7 +4,6 @@ import { FeedbackButton } from "feedbackland-react";
 
 createRoot(document.getElementById("root")).render(
   React.createElement(FeedbackButton, {
-    platformId: "",
     url: new URLSearchParams(location.search).get("board"),
     text: "Open feedback",
     widget:

@@ -81,6 +81,21 @@ jobs:
           name: self-hosting-phase-6
           path: ${{ steps.evidence.outputs.files }}
           retention-days: 14
+  widget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build -w feedbackland-react
+      - run: npx playwright install --with-deps chromium
+      - run: node --import tsx ci/widget-consumer.mjs
+
   development-boot:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -143,6 +158,13 @@ jobs:
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
           node --conditions=react-server --import tsx scripts/e2e/p13-cutover.ts "$first" "$second"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        if: matrix.arch == 'amd64' && hashFiles('deploy/releases/1.0.0-rc.1.json') != ''
+        with:
+          cosign-release: v3.1.7
+      - name: Rehearse lifecycle or verify the pinned published rc.1 when recorded
+        if: matrix.arch == 'amd64'
+        run: bash ci/lifecycle.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: p13-native-${{ matrix.arch }}

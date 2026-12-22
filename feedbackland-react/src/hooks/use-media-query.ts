@@ -1,25 +1,19 @@
 "use client";
+import { useCallback } from "react";
+import { useSyncExternalStore } from "use-sync-external-store/shim";
 
-import { useEffect, useState } from "react";
-
-/**
- * SSR-safe matchMedia hook. Listens to the underlying MediaQueryList rather
- * than re-rendering on every window resize tick.
- */
-export function useMediaQuery(query: string, ssrDefault = false): boolean {
-  const [matches, setMatches] = useState<boolean>(() => {
-    if (typeof window === "undefined") return ssrDefault;
-    return window.matchMedia(query).matches;
-  });
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mq = window.matchMedia(query);
-    const handler = (event: MediaQueryListEvent) => setMatches(event.matches);
-    setMatches(mq.matches);
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, [query]);
-
-  return matches;
+export function useMediaQuery(query: string, ssrDefault = false) {
+  const subscribe = useCallback(
+    (update: () => void) => {
+      const media = window.matchMedia(query);
+      media.addEventListener("change", update);
+      return () => media.removeEventListener("change", update);
+    },
+    [query],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => window.matchMedia(query).matches,
+    () => ssrDefault,
+  );
 }
