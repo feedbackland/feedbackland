@@ -276,7 +276,8 @@ async function exerciseBrowser(
   const errors = [],
     sent = [],
     frames = [];
-  page.on("pageerror", (err) => errors.push(err.message));
+  let step = "configuration";
+  page.on("pageerror", (err) => errors.push([step, err.message]));
   const replies = [
     [
       429,
@@ -318,7 +319,7 @@ async function exerciseBrowser(
       frames.push(url);
       return route.fulfill({
         contentType: "text/html",
-        body: '<script>parent.postMessage({type:"feedbackland:loading"},"*")</script><p>Board loaded</p>',
+        body: '<script>parent.postMessage({type:"feedbackland:loading"},"*")</script><p>Board loaded</p><input aria-label="Board input">',
       });
     }
     if (url.href === board + "/api/feedback/create") {
@@ -363,6 +364,7 @@ async function exerciseBrowser(
     }
   }
   assert.equal(frames.length + sent.length, 0);
+  step = "drawer hydration";
   await page.goto(host + "/hydrate?" + new URLSearchParams(drawer));
   await page.locator("iframe").waitFor({ state: "attached" });
   const checkHydration = async () => {
@@ -376,7 +378,23 @@ async function exerciseBrowser(
     );
   };
   await checkHydration();
-  await button("Feedback").click();
+  step = "keyboard open";
+  const close = button("Close feedback panel");
+  const checkFocus = async (target) => {
+    await target.waitFor();
+    await page.waitForFunction(
+      (element) => document.activeElement === element,
+      await target.elementHandle(),
+    );
+  };
+  await button("Feedback").press("Enter");
+  await checkFocus(close);
+  // The host outside the dialog stays isolated, even though the board
+  // manages its own focus and may be on another origin.
+  await page.evaluate(() => window.serverTrigger.focus());
+  await page.waitForFunction(() =>
+    Boolean(document.activeElement?.closest('[role="dialog"]')),
+  );
   const frame = page.frameLocator("iframe");
   await frame.getByText("Board loaded").waitFor();
   assert.equal(frames.length, 1);
@@ -387,6 +405,7 @@ async function exerciseBrowser(
   assert.equal(frames[0].searchParams.get("embed"), "drawer");
   const skeleton = page.locator("iframe + div");
   await skeleton.waitFor();
+  step = "readiness";
   // Use native message delivery. A same-origin sibling must not unlock the
   // panel, nor may the board frame after it navigates to another origin.
   await page.evaluate((src) => {
@@ -447,16 +466,35 @@ async function exerciseBrowser(
     .evaluate(() => parent.postMessage({ type: "feedbackland:ready" }, "*"));
   await received(board, true);
   await skeleton.waitFor({ state: "detached" });
+  assert.deepEqual(errors, []);
+  step = "board interaction";
+  const input = frame.getByRole("textbox", { name: "Board input" });
+  await input.click();
+  await page.keyboard.type("Draft");
+  await checkFocus(page.locator("iframe"));
+  assert.equal(await input.inputValue(), "Draft");
+  assert.deepEqual(errors, []);
   // A visible button can be clipped by its parent. Require an actual
   // pointer click on both sides of the layout breakpoint.
-  const close = button("Close feedback panel");
+  step = "pointer close";
   await close.click();
   await page.locator("iframe").waitFor({ state: "hidden" });
+  await checkFocus(button("Feedback"));
+  step = "mobile reopen";
   await page.setViewportSize({ width: 390, height: 820 });
   await button("Feedback").click();
+  await checkFocus(close);
   await frame.getByText("Board loaded").waitFor();
+  assert.equal(await input.inputValue(), "Draft");
   await close.click();
   await page.locator("iframe").waitFor({ state: "hidden" });
+  step = "keyboard close";
+  await button("Feedback").press("Enter");
+  await checkFocus(close);
+  await page.keyboard.press("Escape");
+  await page.locator("iframe").waitFor({ state: "hidden" });
+  await checkFocus(button("Feedback"));
+  assert.deepEqual(errors, []);
   assert.equal(frames.length, 2, "Reopening unexpectedly reloaded the board");
   assert(
     await page.evaluate(
@@ -468,6 +506,7 @@ async function exerciseBrowser(
   console.log(
     "PASS types, hydration and drawer close at both widths on React " + version,
   );
+  step = "popover";
   await page.context().addCookies([
     {
       url: board,

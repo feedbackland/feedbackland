@@ -425,6 +425,25 @@ for a total of 1,008 renders without a warning or error. The binaries matched th
 [Node release checksums](https://nodejs.org/dist/). This measures package
 compatibility only. The server requires the documented Node 24 runtime.
 
+The [first Firefox check](https://github.com/feedbackland/feedbackland/actions/runs/51141775465/job/157939099414)
+rejected a synthetic message before delivery. The consumer now uses a real
+second frame at the board origin, then navigates the original frame to
+another origin. It checks the sender and origin of each browser event.
+Neither message may reveal the board. Only a ready message from the
+restored board may dismiss the loading screen in this test. Dropping
+either check separately failed the Chromium test.
+
+At `32bc00eb`, both the [branch](https://github.com/feedbackland/feedbackland/actions/runs/51144320339/job/157947927550)
+and [merge](https://github.com/feedbackland/feedbackland/actions/runs/51144339950/job/157947997537)
+reported six cross-origin document errors on WebKit with React 17.
+The focus manager tried to follow focus into the embedded document.
+The drawer now focuses Close on opening and leaves the board in charge
+of focus inside its own frame. The test tries to move focus back to
+the host while the drawer is open, types a draft in the frame and
+checks it after reopening at phone width. It also checks that keyboard
+opening followed by Escape restores focus to the trigger. Page errors
+still fail the job.
+
 Earlier local packs also exposed two reproducibility differences. At
 `addac052`, a restrictive file creation mask changed tar headers without
 changing any file contents. Linking dependencies from another checkout

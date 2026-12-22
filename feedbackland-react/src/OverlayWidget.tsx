@@ -305,6 +305,10 @@ export const OverlayWidget = memo(
                 onClickOutside={handleClose}
                 onEscapeKey={handleClose}
                 crossFrame={true}
+                // FocusOn passes this predicate to FocusLock's whiteList.
+                // The board is inside this dialog and owns its focus. Exclude
+                // only that frame from the cross-origin document probe.
+                shouldIgnore={(element) => element !== iframeRef.current}
               >
                 <div
                   role="dialog"
@@ -425,6 +429,7 @@ export const OverlayWidget = memo(
                     {/* The reserved gutter keeps this button on screen at all widths. */}
                     <button
                       type="button"
+                      data-autofocus
                       aria-label="Close feedback panel"
                       onClick={handleClose}
                       className="fl:[all:unset] fl:flex! fl:items-center! fl:justify-center! fl:shrink-0! fl:appearance-none! fl:bg-transparent! fl:border-none! fl:p-0! fl:m-0! fl:size-6! fl:cursor-pointer! fl:absolute! fl:top-[18px]! fl:-left-[34px]! fl:text-white! fl:hover:text-white! fl:rounded-md! fl:hover:bg-black/50! fl:focus-visible:outline-2! fl:focus-visible:outline-offset-2! fl:focus-visible:outline-white!"
