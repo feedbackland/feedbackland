@@ -12,7 +12,7 @@ submitter: Feedbackland
 submission: https://github.com/feedbackland/feedbackland
 repo: https://github.com/feedbackland/feedbackland
 support: https://github.com/feedbackland/feedbackland/issues
-icon: https://raw.githubusercontent.com/feedbackland/feedbackland/v1.0.0-rc.1/app/icon.svg
+icon: https://raw.githubusercontent.com/feedbackland/feedbackland/server-v1.0.0-rc.1/app/icon.svg
 dependencies: []
 gallery: []
 path: ""

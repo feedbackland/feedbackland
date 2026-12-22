@@ -83,6 +83,20 @@ named `server-release` with release-owner reviewers. The YAML references
 that environment but cannot install its approval rules. Keep integration
 work on PR #10 until the release dependency is resolved.
 
+Git tags use the `server-v` prefix. The [historical v1.0.0 release](https://github.com/feedbackland/feedbackland/releases/tag/v1.0.0)
+and the older product's v2 tags stay intact. Container tags omit the prefix.
+
+Before the first release, a repository administrator can provision **missing**
+environments from a reviewed checkout using `node ci/release-environment.mjs server --create`
+and `node ci/release-environment.mjs widget --create` with an authenticated
+GitHub CLI. The commands leave existing environments alone. They request
+review by the recorded release owners, prevent self-review and allow only
+`main` and `server-v*` tags for the server, or `feedbackland-react@*` tags
+for the widget. Confirm in repository settings, restrict administrator
+bypass and protect tag creation. Omit `--create` to check reviewer identities
+and allowed refs without changing anything. Repeat the checks after changing
+ownership or access. See [GitHub's environment API](https://docs.github.com/en/rest/deployments/environments).
+
 The guard requires a passing `ci.yml` push run on the same commit on
 `main`. The two native builds use the PR's verification script and upload
 their OCI manifests by digest. Before tagging, the publisher assembles the
@@ -93,8 +107,8 @@ the artifact expires. Never upload secrets or full database dumps.
 
 - A current `main` push gets `:edge` only. Confirm the new package is
   private. Changing visibility is a separate irreversible owner action.
-- A matching `vX.Y.Z-rc.N` tag gets the exact RC tag only.
-- A matching `vX.Y.Z` tag gets the exact version, plus minor, major and
+- A matching `server-vX.Y.Z-rc.N` tag gets the exact RC tag only.
+- A matching `server-vX.Y.Z` tag gets the exact version, plus minor, major and
   `latest` aliases where that release is the newest stable version. The
   job verifies an anonymous pull with an empty Docker configuration.
   If a release was interrupted, check the existing digests first. The
@@ -131,7 +145,7 @@ for `feedbackland-react`, repository `feedbackland/feedbackland`, workflow
 and restrict that environment to protected widget tags. Retain 2FA and
 disable long-lived publish tokens. Use GitHub-hosted runners and npm 11.5.1
 or later. Record the settings check privately. After the stable server release,
-confirm its anonymous pull and exact commit's main acceptance before tagging
+check in the signed version's reviewed release record and verify an anonymous pull of the major alias before tagging
 `feedbackland-react@3.0.0`. Only the publish job receives OIDC access.
 It publishes the tested archive with provenance. Verify the registry integrity
 and attestation against the uploaded artifact before promoting the widget.

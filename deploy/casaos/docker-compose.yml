@@ -57,7 +57,7 @@ x-casaos:
   category: Productivity
   developer: Feedbackland
   author: Feedbackland
-  icon: https://raw.githubusercontent.com/feedbackland/feedbackland/v1.0.0-rc.1/app/icon.svg
+  icon: https://raw.githubusercontent.com/feedbackland/feedbackland/server-v1.0.0-rc.1/app/icon.svg
   index: /
   port_map: "38214"
   scheme: http

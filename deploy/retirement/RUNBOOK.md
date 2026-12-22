@@ -34,7 +34,7 @@ and rollback plan. Repeat cumulative acceptance and sign off the exact
 revision. Follow the [publication rules](../../CONTRIBUTING.md). The current
 workflows require a successful main push and protected environments.
 
-1. Publish the signed server tag `v1.0.0`. Store the reviewed release record
+1. Publish the signed server tag `server-v1.0.0`. Store the reviewed release record
    at `deploy/releases/1.0.0.json`. Check the immutable version, moving aliases,
    both native children, SBOM, provenance and an anonymous pull of `:1`.
 2. Publish `feedbackland-react@3.0.0` using the protected workflow. Verify

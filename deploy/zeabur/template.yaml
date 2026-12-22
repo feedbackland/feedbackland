@@ -4,7 +4,7 @@ metadata:
   name: Feedbackland
 spec:
   description: Collect feedback, discuss ideas and track a public roadmap on your own server.
-  icon: https://raw.githubusercontent.com/feedbackland/feedbackland/v1.0.0-rc.1/app/icon.svg
+  icon: https://raw.githubusercontent.com/feedbackland/feedbackland/server-v1.0.0-rc.1/app/icon.svg
   readme: On a private network, copy the one-time setup code from the app logs. Complete setup before sharing the URL.
   variables:
     - key: PUBLIC_DOMAIN

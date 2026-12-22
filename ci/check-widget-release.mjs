@@ -42,5 +42,13 @@ if (import.meta.main) {
     server,
     version: version("feedbackland-react/package.json"),
   });
-  git("merge-base", "--is-ancestor", "refs/tags/v" + server, head);
+  assert.equal(git("rev-parse", process.env.GITHUB_REF + "^{commit}"), head);
+  git("merge-base", "--is-ancestor", "refs/tags/server-v" + server, head);
+  const record = JSON.parse(
+    readFileSync("deploy/releases/" + server + ".json", "utf8"),
+  );
+  assert.equal(
+    git("rev-parse", "refs/tags/server-v" + server + "^{commit}"),
+    record.sourceCommit,
+  );
 }

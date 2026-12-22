@@ -2327,9 +2327,10 @@ package root in Kysely 0.29 *(measured)*). Boot runs inside Next's server
 bundle (below), so the migrations, Kysely and every dependency are bundled
 like any other server code; nothing is read from disk at runtime.
 
-**Until the tag `v1.0.0-rc.1` there is exactly one migration, `0001_init`,
-edited in place**, and development databases are rebuilt when it changes.
-From `v1.0.0-rc.1` on, migrations are append-only: release-candidate
+The implementation preserves the ordered [migration registry](../../../db/migrations/index.ts)
+through the candidate. Keep every applied migration in order, including
+the pre-release entries. Rebuild disposable development databases if needed.
+From `server-v1.0.0-rc.1` on, migrations are append-only: release-candidate
 databases on Render and Railway are real databases that later images must
 upgrade. (An earlier plan numbered files by feature — `0002_images` written
 after `0003_instance` — which Kysely rejects outright: `corrupted migrations:
@@ -2730,7 +2731,7 @@ The order inside phase 1 is fixed: **`docker compose -f compose.dev.yml up -d` (
 ### Upgrades and rollbacks
 
 - Migrations are forward-only; there are no down migrations.
-- From `v1.0.0-rc.1`, every migration is **backward-compatible with the
+- From `server-v1.0.0-rc.1`, every migration is **backward-compatible with the
   the previous release** (additive first; destructive one release later), to permit tested stop/start rollback to the previous artifact against the newer schema. Frontend mixed-release rolling operation is unsupported (§8), even when the schema is compatible.
 - Rolling back across an incompatible change means restoring a backup; the
   release notes say when a release contains one.
@@ -3177,7 +3178,7 @@ already exist; both auth and setup secrets use it (copy setup from the dashboard
   `render.com/deploy?repo=https://github.com/feedbackland/feedbackland/tree/render-v1`,
   treated as a frozen public contract (release candidates are walked from a
   `render-rc` branch identical except for `image.url: …:1.0.0-rc.N`, since `:1`
-  exists only from `v1.0.0`); the docs tell operators they may turn
+  exists only from `server-v1.0.0`); the docs tell operators they may turn
   Auto Sync off. Image-backed services never redeploy on a registry push
   (`autoDeployTrigger` has no effect on them; the line is kept, quoted, for
   clarity), so upgrading is "Deploy latest reference" or the service's
@@ -3215,6 +3216,11 @@ to the rc tag; the published template points at `:1` from phase 9. Cost: the
 Hobby plan, $5/month including $5 of usage. Disable automatic registry-triggered updates in the shipped Railway template. Upgrades are explicit redeploys under the artifact/cutover policy below; platform volume snapshots do not replace the recovery bundle.
 
 #### App stores and control planes (phase 10)
+
+**Implementation note, December 22, 2026.** The formats in the setup column
+below predate the final 32-byte encoding requirement. See the [per-store
+implementation notes](../../../deploy/STORES.md) for updated generators
+and code delivery paths. Keep each store pending until its live check passes.
 
 The compose file is the **source** each store's artefact is generated from,
 not the artefact itself: every store has its own format and rules
@@ -3976,9 +3982,9 @@ then and a `.env` that already sets `OPENROUTER_API_KEY` (the maintainer's does,
 | 4 | **Social sign-in and recovery** | Google, Microsoft, OIDC behind configuration; `popupHandoff`; provider buttons from capabilities; `/reset-password`; SMTP tier; admin reset links; `/recover`; provider tokens nulled; `ci/oidc-mock.ts`, `ci/helmet-host.ts`, `ci/compose.https.yml`, `ci/compose.mailpit.yml` | V5 (social: mock IdP plain and COOP-enforcing, Helmet host page, the HTTPS board, all three engines), V7 (phase-4 items). Real Google and Microsoft are walked per release from phase 7 (they need OAuth clients registered for a public HTTPS board, a Mac and an iPhone), not in this gate. V19 (avatar/OIDC/recovery), V22 (zero-admin recovery). |
 | 5 | **Images** | §4 in full; `scripts/e2e/v4-backup.ts`; Supabase deleted | V7 (phase-5 items), V4 (with an image; search excluded), V2 (*manual*, with images). V20 (full multipart stream, GIF and concurrent quota tests). |
 | 6 | **AI** | §5 in full: `lib/llm/`, moderation outcomes, `ILIKE`, embeddings and dimensions, backfill, rebuild, background insights, the System panel; **Settings → AI** (Connect OpenRouter with its credit step, or paste a key; defaults, the live check, privacy, usage, the daily limit and its anonymous-posting pause, **Keep AI off**) and everything that tells the admin AI is off or failing; `AI_SEARCH_MAX_DISTANCE` measured and fixed; the test harnesses (`mock-llm`, the search corpus) | V11, V12 (with its *manual* real-OpenRouter check), V13, V18, V5 (discovery retry), V16 (runtime egress), V8 (search, `EXPLAIN`, paging past 40), V2 (CI from here), V7 (phase-6 items). Keep #10 open through both parts. **6a**, the AI engine configured through environment variables (every check above except V18, V11's admin-surface assertions and V16's Settings → AI visit), and **6b**, Settings → AI and the admin notices (V18 and those two legs). V20 (vision/logging), V21 (all state/search/job/accounting races), V23 (independent fixtures/active clients). |
-| 7 | **One-click, release machinery, operations** | `render.yaml` and the `render-rc` branch, the Railway template spec, `compose.tls.yml`, `compose.external-db.yml`, the backup profile, `release.yml`, `deploy/kubernetes.yaml`, the dependency cull, `.env.example`, `CONTRIBUTING.md`, `SECURITY.md`, README and SELFHOSTING; make the GHCR package public, then tag **`v1.0.0-rc.1`** | V9 (*manual*, against `rc.1` on both platforms), V10, V3 (upgrade and rollback), V4 (full), V7 (phase-7 item); the resource floor measured and stated. V22 (full bundle, major upgrade, backup validation), V23 (child-digest replicas/upgrades). |
+| 7 | **One-click, release machinery, operations** | `render.yaml` and the `render-rc` branch, the Railway template spec, `compose.tls.yml`, `compose.external-db.yml`, the backup profile, `release.yml`, `deploy/kubernetes.yaml`, the dependency cull, `.env.example`, `CONTRIBUTING.md`, `SECURITY.md`, README and SELFHOSTING; make the GHCR package public, then tag **`server-v1.0.0-rc.1`** | V9 (*manual*, against `rc.1` on both platforms), V10, V3 (upgrade and rollback), V4 (full), V7 (phase-7 item); the resource floor measured and stated. V22 (full bundle, major upgrade, backup validation), V23 (child-digest replicas/upgrades). |
 | 8 | **Widget 3.0.0** | §9 in full; `release-widget.yml` | V15, V5 (against the packed widget) |
-| 9 | **Release and retirement** | tag `v1.0.0`; publish `feedbackland-react@3.0.0`; create the `render-v1` branch and publish the Railway template on `:1`; §0 steps 5–8; `.gitignore` drops `.vercel` | V0 (retirement), V9 (*manual* smoke from the README buttons, with an anonymous pull), V6 (full scope). V23 (dated retirement completion). |
+| 9 | **Release and retirement** | tag `server-v1.0.0`; publish `feedbackland-react@3.0.0`; create the `render-v1` branch and publish the Railway template on `:1`; §0 steps 5–8; `.gitignore` drops `.vercel` | V0 (retirement), V9 (*manual* smoke from the README buttons, with an anonymous pull), V6 (full scope). V23 (dated retirement completion). |
 | 10 | **App-store wrappers** | `scripts/gen-wrappers.ts`, `deploy/<store>/` for Umbrel, CasaOS, Coolify, Dokploy, Easypanel, Zeabur, CapRover | V17 per store (*manual*); CI wrapper-drift check |
 
 **Accepted interim states**, written down so nobody debugs them:
@@ -3999,16 +4005,20 @@ then and a `.env` that already sets `OPENROUTER_API_KEY` (the maintainer's does,
 
 ## Release process
 
+**December 22, 2026 amendment.** The [existing v1.0.0 tag](https://github.com/feedbackland/feedbackland/releases/tag/v1.0.0)
+belongs to the hosted product. Use `server-v` for all new server Git tags.
+The version inside the server and the container tags stay unchanged.
+
 These release guards remain in force. The integration branch has no publication
 authority. See the [pending release decision](../plans/2026-10-18-self-hosted-single-tenant-implementation-plan.md#release-dependency-before-p14)
 before preparing any release tags.
 
-- **Server:** a `vX.Y.Z` tag on `main` builds both architectures on native
+- **Server:** a `server-vX.Y.Z` tag on `main` builds both architectures on native
   runners and publishes `ghcr.io/feedbackland/feedbackland:X.Y.Z`, `:X.Y`,
   `:X` and `:latest`, records child digests/build identities, then performs an anonymous `docker pull` and fails if the
-  image is not public. A `vX.Y.Z-rc.N` tag publishes only `:X.Y.Z-rc.N`. Pushes
+  image is not public. A `server-vX.Y.Z-rc.N` tag publishes only `:X.Y.Z-rc.N`. Pushes
   to `main` publish `:edge` (from phase 7), for manual testing only.
-- **Visibility:** the first publish — the `:edge` push that merges `release.yml` — creates the GHCR package as **private**. Making it public is a one-time, irreversible manual step in phase 7, done then, before `v1.0.0-rc.1` is tagged; an rc being public is harmless. rc tags skip the anonymous-pull check, which runs with an empty `DOCKER_CONFIG`. (The
+- **Visibility:** the first publish — the `:edge` push that merges `release.yml` — creates the GHCR package as **private**. Making it public is a one-time, irreversible manual step in phase 7, done then, before `server-v1.0.0-rc.1` is tagged; an rc being public is harmless. rc tags skip the anonymous-pull check, which runs with an empty `DOCKER_CONFIG`. (The
   `feedbackland` GitHub namespace is a user account, not an organisation;
   GHCR works the same for both.)
 - **Widget:** a `feedbackland-react@X.Y.Z` tag publishes that version with `npm publish --provenance` from `release-widget.yml`, through npm **trusted publishing** (configured for that workflow in phase 8, out of tree; phase −1's 2FA leaves no other publish credential). App and widget tags never collide.

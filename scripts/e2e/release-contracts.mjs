@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { load } from "js-yaml";
+import { checkEnvironment } from "../../ci/release-environment.mjs";
 import { checkWidget } from "../../ci/check-widget-release.mjs";
 import { checkTags, releasePlan } from "../../ci/server-release.mjs";
 
@@ -19,7 +20,7 @@ const push = {
 const tag = (version) => ({
   ...push,
   main: "b".repeat(40),
-  ref: "refs/tags/v" + version,
+  ref: "refs/tags/server-v" + version,
   version,
 });
 const rc = releasePlan(tag("1.0.0-rc.1"));
@@ -37,6 +38,8 @@ for (const invalid of [
   { main: "b".repeat(40) },
   { ref: "refs/heads/feature" },
   { ref: "refs/tags/v1.0.0" },
+  { ...tag("1.0.0"), ref: "refs/tags/v1.0.0" },
+  { ...tag("1.0.0-rc.1"), ref: "refs/tags/v1.0.0-rc.1" },
   { ...tag("1.0.0"), ancestor: false },
   ...["01.0.0", "1.00.0", "1.0.01", "1.0.0-rc.0", "1.0.0+build", "1.0", ""].map(
     tag,
@@ -111,6 +114,56 @@ assert.doesNotMatch(
   JSON.stringify(widget),
   /secrets\.|NPM_TOKEN|NODE_AUTH_TOKEN/,
 );
+assert(
+  widget.jobs.verify.steps.some(
+    (s) => s.run === "bash ci/verify-published.sh stable",
+  ),
+);
+assert(read("ci/check-main-ci.sh").includes("node ci/release-environment.mjs"));
+for (const kind of ["widget", "server"]) {
+  const reviewers = [188347438, 28001064].map((id) => ({
+    type: "User",
+    reviewer: { id },
+  }));
+  const environment = {
+    name: kind + "-release",
+    protection_rules: [{ type: "required_reviewers", reviewers }],
+    deployment_branch_policy: { custom_branch_policies: true },
+  };
+  const allowed =
+    kind === "server"
+      ? [
+          { type: "branch", name: "main" },
+          { type: "tag", name: "server-v*" },
+        ]
+      : [{ type: "tag", name: "feedbackland-react@*" }];
+  const refs = { total_count: allowed.length, branch_policies: allowed };
+  checkEnvironment(kind, environment, refs);
+  assert.throws(() =>
+    checkEnvironment(kind, { ...environment, protection_rules: [] }, refs),
+  );
+  assert.throws(() =>
+    checkEnvironment(
+      kind,
+      { ...environment, deployment_branch_policy: null },
+      refs,
+    ),
+  );
+  assert.throws(() =>
+    checkEnvironment(kind, environment, {
+      ...refs,
+      total_count: allowed.length + 1,
+    }),
+  );
+  assert.throws(() =>
+    checkEnvironment(kind, environment, {
+      ...refs,
+      branch_policies: [{ type: "branch", name: "*" }],
+    }),
+  );
+  reviewers.push({ type: "User", reviewer: { id: 42 } });
+  assert.throws(() => checkEnvironment(kind, environment, refs));
+}
 const readOnly = { contents: "read" };
 for (const workflow of [acceptance, release, widget]) {
   assert.deepEqual(workflow.permissions, readOnly);
@@ -121,7 +174,9 @@ for (const workflow of [acceptance, release, widget]) {
       if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/);
   }
 }
-assert.deepEqual(release.on, { push: { branches: ["main"], tags: ["v*"] } });
+assert.deepEqual(release.on, {
+  push: { branches: ["main"], tags: ["server-v*"] },
+});
 const { guard, build, publish } = release.jobs;
 assert.deepEqual(guard.permissions, { ...readOnly, actions: "read" });
 assert(guard.steps.some((s) => s.run === "bash ci/check-main-ci.sh"));

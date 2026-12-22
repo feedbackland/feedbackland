@@ -29,7 +29,7 @@ export function releasePlan({
   }
   assert.equal(
     ref,
-    "refs/tags/v" + version,
+    "refs/tags/server-v" + version,
     "Tag and package version must agree",
   );
   const [, major, minor, , rc] = parsed;

@@ -71,7 +71,7 @@ const pg =
   "@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d";
 const repo = "https://github.com/feedbackland/feedbackland";
 const icon =
-  "https://raw.githubusercontent.com/feedbackland/feedbackland/v" +
+  "https://raw.githubusercontent.com/feedbackland/feedbackland/server-v" +
   version +
   "/app/icon.svg";
 const title = "Feedbackland";
@@ -246,7 +246,7 @@ generated.dokploy = {
     links: {
       github: repo,
       website: repo,
-      docs: repo + "/blob/v" + version + "/SELFHOSTING.md",
+      docs: repo + "/blob/server-v" + version + "/SELFHOSTING.md",
     },
     tags: ["productivity", "feedback"],
   }),

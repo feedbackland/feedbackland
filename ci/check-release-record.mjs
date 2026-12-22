@@ -26,11 +26,23 @@ export function verifyRecord(version, record, index) {
     for (const digest of [child.childDigest, child.configDigest])
       assert.match(digest, /^sha256:[0-9a-f]{64}$/);
     assert(proofs.length >= 1);
-    for (const proof of proofs)
+    assert(child.predicates.includes("https://spdx.dev/Document"));
+    assert(
+      child.predicates.some((value) =>
+        value.startsWith("https://slsa.dev/provenance/"),
+      ),
+    );
+    for (const proof of proofs) {
+      assert.equal(proof.platform.os, "unknown");
+      assert.equal(
+        proof.annotations["vnd.docker.reference.type"],
+        "attestation-manifest",
+      );
       assert.equal(
         proof.annotations["vnd.docker.reference.digest"],
         image.digest,
       );
+    }
     assert.equal(child.sourceCommit, sourceCommit);
     assert.equal(
       child.architecture,
