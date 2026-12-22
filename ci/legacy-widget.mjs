@@ -101,7 +101,7 @@ async function checkClient(browsers, port, { version, integrity, bytes }) {
   for (const browser of browsers) {
     const engine = browser.browserType().name();
     try {
-      await checkInBrowser(browser, port, js, minor >= 11);
+      await checkInBrowser(browser, port, js, minor);
     } catch (error) {
       failures.push(
         new Error(engine + " failed feedbackland-react@" + version, {
@@ -122,7 +122,8 @@ async function checkClient(browsers, port, { version, integrity, bytes }) {
     throw new AggregateError(failures, "Legacy widget failure");
 }
 
-async function checkInBrowser(browser, port, js, handshake) {
+async function checkInBrowser(browser, port, js, minor) {
+  const handshake = minor >= 11;
   const context = await browser.newContext({
     serviceWorkers: "block",
     // Firefox rejects navigation before route fulfillment in offline mode.
@@ -145,7 +146,7 @@ async function checkInBrowser(browser, port, js, handshake) {
           .text()
           .includes("[feedbackland-react] feedback submission failed:")
       )
-        errors.push(event.text());
+        errors.push(event);
     });
     await page.addInitScript((origin) => {
       addEventListener("message", (event) => {
@@ -255,8 +256,23 @@ async function checkInBrowser(browser, port, js, handshake) {
     assert.deepEqual(posts, [
       [legacySubmission("Synthetic retirement test"), 410],
     ]);
-    if (handshake) assert.equal(errors.length, 1);
-    for (const error of errors) assert.match(error, /HTTP error! status: 410/);
+    // 2.8 introduced the console diagnostic. Firefox renders the second
+    // argument as just "Error". Inspect the original object in its realm.
+    assert.equal(errors.length, minor >= 8 ? 1 : 0);
+    for (const event of errors) {
+      assert.equal(event.type(), "error");
+      const [prefix, cause] = event.args();
+      assert.equal(
+        await prefix.jsonValue(),
+        "[feedbackland-react] feedback submission failed:",
+      );
+      assert.equal(
+        await cause.evaluate((error) =>
+          error instanceof Error ? error.message : null,
+        ),
+        "HTTP error! status: 410",
+      );
+    }
     assert.deepEqual(unexpected, []);
   } finally {
     drawer.resolve();
