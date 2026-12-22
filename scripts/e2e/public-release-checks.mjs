@@ -1,5 +1,5 @@
 // Optional, read-only release rehearsal. No authorization endpoints, user
-// sessions, tokens or feedbackland.com requests. Keep raw HTTP headers private.
+// sessions, tokens or hosted board requests. Keep raw HTTP headers private.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { legacyIntegrity } from "../../ci/check-widget-release.mjs";
