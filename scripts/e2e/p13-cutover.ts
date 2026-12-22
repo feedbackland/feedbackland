@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createServer, request } from "node:http";
-import { chromium, type Page, type Request, type Response } from "playwright";
+import { createServer, request, type IncomingHttpHeaders } from "node:http";
+import {
+  chromium,
+  type Frame,
+  type Page,
+  type Request,
+  type Response,
+} from "playwright";
 import { command, eventually, toolEnvironment } from "./run";
 import { submitSetup, fixturePassword } from "./setup-browser";
 import { recoverForm } from "./social-recovery-browser";
@@ -44,50 +50,86 @@ async function checkCutover() {
   // cannot accidentally place both the original form and its action on A.
   const traces: { form: number[]; rsc: number[]; document: number[] }[] = [];
   let assets = 0;
-  const proxy = createServer((incoming, outgoing) => {
-    if (!ports.length) {
-      outgoing.writeHead(503).end();
-      return;
-    }
-    const route = traces.at(-1)!;
-    const series = incoming.headers["next-action"]
-      ? route.form
-      : incoming.headers.rsc === "1"
-        ? route.rsc
-        : incoming.headers["sec-fetch-dest"] === "document"
-          ? route.document
-          : null;
-    const slot = series
-      ? (series.length + (series === route.form ? 1 : 0)) % 2
-      : assets++ % 2;
-    series?.push(slot);
-    const upstream = request(
-      {
-        // A stopped cohort's sockets must never serve the next cohort, even
-        // if Docker immediately reassigns the same loopback ports.
-        agent: false,
-        host: "127.0.0.1",
-        port: ports[slot],
-        method: incoming.method,
-        path: incoming.url,
-        headers: incoming.headers,
-      },
-      (response) => {
-        outgoing.writeHead(response.statusCode ?? 502, response.headers);
-        response.on("error", () => outgoing.destroy());
-        response.pipe(outgoing);
-      },
-    );
-    upstream.on("error", () => {
-      if (!outgoing.headersSent) outgoing.writeHead(502);
-      outgoing.end();
-    });
-    incoming.on("aborted", () => upstream.destroy());
-    outgoing.on("close", () => {
-      if (!outgoing.writableFinished) upstream.destroy();
-    });
-    incoming.pipe(upstream);
-  });
+  // This proxy outlives every replica. Keep browser sockets on the proxy
+  // through a slow drain. Each upstream gets its own, single-request socket.
+  const endToEnd = (headers: IncomingHttpHeaders) => {
+    const forwarded = { ...headers };
+    for (const name of [
+      ...(headers.connection ?? "").toLowerCase().split(","),
+      "connection",
+      "keep-alive",
+      "proxy-connection",
+      "te",
+      "trailer",
+      "transfer-encoding",
+      "upgrade",
+    ])
+      delete forwarded[name.trim()];
+    return forwarded;
+  };
+  const proxyFailures = new Map<string, number>();
+  const recordFailure = (stage: string, error: NodeJS.ErrnoException) => {
+    const code = /^E[A-Z_]{1,48}$/.test(error.code ?? "")
+      ? error.code
+      : "other";
+    const key = stage + "-" + code;
+    proxyFailures.set(key, (proxyFailures.get(key) ?? 0) + 1);
+  };
+  const proxy = createServer(
+    { keepAliveTimeout: 120_000 },
+    (incoming, outgoing) => {
+      if (!ports.length) {
+        outgoing.writeHead(503, { "Cache-Control": "no-store" }).end();
+        return;
+      }
+      const route = traces.at(-1)!;
+      const series = incoming.headers["next-action"]
+        ? route.form
+        : incoming.headers.rsc === "1"
+          ? route.rsc
+          : incoming.headers["sec-fetch-dest"] === "document"
+            ? route.document
+            : null;
+      const slot = series
+        ? (series.length + (series === route.form ? 1 : 0)) % 2
+        : assets++ % 2;
+      series?.push(slot);
+      const upstream = request(
+        {
+          // A stopped cohort's sockets must never serve the next cohort, even
+          // if Docker immediately reassigns the same loopback ports.
+          agent: false,
+          host: "127.0.0.1",
+          port: ports[slot],
+          method: incoming.method,
+          path: incoming.url,
+          headers: { ...endToEnd(incoming.headers), connection: "close" },
+        },
+        (response) => {
+          outgoing.writeHead(
+            response.statusCode ?? 502,
+            endToEnd(response.headers),
+          );
+          response.on("error", (error) => {
+            if (!outgoing.destroyed) recordFailure("response", error);
+            outgoing.destroy();
+          });
+          response.pipe(outgoing);
+        },
+      );
+      upstream.on("error", (error) => {
+        if (outgoing.destroyed) return;
+        recordFailure("request", error);
+        if (outgoing.headersSent) outgoing.destroy();
+        else outgoing.writeHead(502).end();
+      });
+      incoming.on("aborted", () => upstream.destroy());
+      outgoing.on("close", () => {
+        if (!outgoing.writableFinished) upstream.destroy();
+      });
+      incoming.pipe(upstream);
+    },
+  );
   const browser = await chromium.launch({
     env: toolEnvironment() as Record<string, string>,
   });
@@ -220,17 +262,30 @@ async function checkCutover() {
     };
     const settingsPath = (response: { url(): string }) =>
       response.url() === base + "/api/settings";
-    const ready = async (page: Page, expected: string) => {
+    const poll = async (page: Page, frame: Frame, expected: string) => {
       // The load event can precede hydration. Observe a real provider poll
       // from this document before typing or draining its replicas.
       const [response] = await Promise.all([
-        page.waitForResponse(settingsPath, { timeout: 15000 }),
-        page.evaluate(() =>
+        page.waitForResponse(
+          (response) => settingsPath(response) && response.frame() === frame,
+          { timeout: 15000 },
+        ),
+        frame.evaluate(() =>
           window.dispatchEvent(new Event("feedbackland-settings")),
         ),
       ]);
       assert.equal(response.status(), 200);
       assert.equal((await response.json()).buildIdentity, expected);
+      assert.equal(
+        await frame
+          .getByRole("button", { name: "Reload", exact: true })
+          .count(),
+        0,
+        "Reload kept the old client",
+      );
+    };
+    const ready = async (page: Page, expected: string) => {
+      await poll(page, page.mainFrame(), expected);
       assert.equal(
         await page.locator('form input[name="buildIdentity"]').inputValue(),
         expected,
@@ -253,21 +308,25 @@ async function checkCutover() {
         await page.getByRole("button", { name: "Review recovery" }).click();
       await storageClean(page);
     };
-    const reload = async (page: Page, expected: string) => {
-      const notice = page.getByRole("alert").filter({
-        hasText:
-          "Reload to verify the current version, then re-enter your code and password.",
-      });
-      await notice.waitFor();
-      assert.equal(await page.locator("input[type=password]").count(), 0);
-      await storageClean(page);
-      // Observe the actual top-level navigation, not an unrelated load
-      // event. Keep only status, counts and resource types on failure.
-      const url = page.url();
+    // The drawer and top-level form must navigate the expected frame and
+    // hydrate on the replacement build. Never log URLs, bodies or headers.
+    const reloadDocument = async (
+      page: Page,
+      frame: Frame,
+      url: string,
+      verify: () => Promise<void>,
+    ) => {
       const failed = new Map<string, number>();
       const count = (key: string) =>
         failed.set(key, (failed.get(key) ?? 0) + 1);
-      const failedRequest = (req: Request) => count(req.resourceType());
+      const failedRequest = (req: Request) => {
+        const code = req.failure()?.errorText ?? "";
+        count(
+          req.resourceType() +
+            "-" +
+            (/^net::ERR_[A-Z_]{1,60}$/.test(code) ? code : "unknown"),
+        );
+      };
       const failedResponse = (res: Response) => {
         if (res.status() >= 400)
           count(res.request().resourceType() + "-" + res.status());
@@ -282,28 +341,35 @@ async function checkCutover() {
           page.waitForResponse(
             (res) =>
               res.request().isNavigationRequest() &&
-              res.frame() === page.mainFrame() &&
+              res.frame() === frame &&
               res.request().method() === "GET" &&
               res.url() === url,
           ),
-          page.getByRole("button", { name: "Reload", exact: true }).click(),
+          page.waitForEvent(
+            "framenavigated",
+            (current) => current === frame && current.url() === url,
+          ),
+          frame.getByRole("button", { name: "Reload", exact: true }).click(),
         ]);
         documentStatus = document.status();
-        assert.equal(documentStatus, 200, "Installation reload failed");
-        await page.waitForLoadState("load");
-        assert.equal(page.url(), url, "Reload left the installation route");
-        await page.locator("input[type=password]").first().waitFor();
-        await ready(page, expected);
+        assert.equal(documentStatus, 200, "Reload failed");
+        await frame.waitForLoadState("load");
+        assert.equal(frame.url(), url, "Reload left its route");
+        await verify();
       } catch (error) {
-        const state = await page
+        const state = await frame
           .evaluate(() => ({
             ready: document.readyState,
             forms: document.forms.length,
+            scripts: document.scripts.length,
+            editors: document.querySelectorAll('[role="textbox"]').length,
             passwords: document.querySelectorAll("input[type=password]").length,
             alerts: document.querySelectorAll('[role="alert"]').length,
           }))
           .catch(() => null);
-        console.error("Installation reload diagnostics", {
+        console.error("Reload diagnostics", {
+          surface: frame === page.mainFrame() ? "installation" : "drawer",
+          proxyFailures: Object.fromEntries(proxyFailures),
           documentStatus,
           failed: Object.fromEntries(failed),
           state,
@@ -314,13 +380,27 @@ async function checkCutover() {
         page.off("response", failedResponse);
         page.off("pageerror", scriptError);
       }
+    };
+    const reload = async (page: Page, expected: string) => {
+      const notice = page.getByRole("alert").filter({
+        hasText:
+          "Reload to verify the current version, then re-enter your code and password.",
+      });
+      await notice.waitFor();
+      assert.equal(await page.locator("input[type=password]").count(), 0);
+      await storageClean(page);
+      await reloadDocument(page, page.mainFrame(), page.url(), async () => {
+        await page.locator("input[type=password]").first().waitFor();
+        await ready(page, expected);
+      });
       assert.deepEqual(
         await page
           .locator("input[type=password]")
           .evaluateAll((nodes) =>
-            nodes.map((n) => (n as HTMLInputElement).value),
+            nodes.map((n) => (n as HTMLInputElement).value === ""),
           ),
-        ["", ""],
+        [true, true],
+        "Expected two empty password fields after reload",
       );
       await storageClean(page);
     };
@@ -549,13 +629,12 @@ async function checkCutover() {
     await stale(recover, "Confirm recovery", firstIdentity);
     await drawer.bringToFront();
     await frame.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await Promise.all([
-      drawer.waitForEvent("framenavigated", (f) => f === frame),
-      frame.getByRole("button", { name: "Reload", exact: true }).click(),
-    ]);
-    await frame
-      .getByRole("textbox", { name: "Your feedback", exact: true })
-      .waitFor();
+    await reloadDocument(drawer, frame, src, async () => {
+      await frame
+        .getByRole("textbox", { name: "Your feedback", exact: true })
+        .waitFor();
+      await poll(drawer, frame, firstIdentity);
+    });
     assert.equal(frame.url(), src);
     await recoverForm(recover, base, recovery, email, newPassword);
     await storageClean(recover);

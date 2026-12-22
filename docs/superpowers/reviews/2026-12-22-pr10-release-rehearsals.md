@@ -147,6 +147,41 @@ A local check removed its temporary copies, then loaded the widgets from
 memory. The test rejected an extra script, a symlink, unrecognized paths and
 POST. The original security check remains a failure on its revision.
 
+A [fresh CodeQL result](https://github.com/feedbackland/feedbackland/runs/157811356981)
+at `26f3e2cb` reported no new alerts. GitHub also warned that the PR
+exceeded its full-diff limit. The worktree comparison against the GitHub
+PR files API covered 812 changed paths, including previous names, statuses
+and object IDs. This is a separate check of file coverage.
+
+### Reload observations
+
+On the same revision the [branch](https://github.com/feedbackland/feedbackland/actions/runs/51105007685/job/157811807246)
+timed out waiting for the editor inside the reloaded drawer. The [merge](https://github.com/feedbackland/feedbackland/actions/runs/51105029847/job/157814117505)
+received a 200 document but lost a script and never showed the setup form.
+These runs failed. The original logs do not establish the underlying
+network error.
+
+The local comparison alternated two pairs of standalone replicas
+(`42e2efbe` and `26f3e2cb`) on a shared disposable PostgreSQL 18.6 database.
+The first diagnostic script compared a frame with its page during setup.
+After fixing that comparison, 60 setup and 60 drawer reloads passed with
+the original proxy. Each group switched five browser sessions together,
+with simulated interruptions from 50 ms to 7.2 seconds. This did not
+reproduce the GitHub timeouts.
+
+The [revised test](../../../scripts/e2e/p13-cutover.ts) separates connection
+lifetimes on the two sides of the proxy. The installation and drawer now
+both require a successful GET, the correct frame and URL, the actual input
+or editor, and a settings poll from that frame with the expected identity.
+The timeouts and single reload are unchanged. In a separate test, 50
+streaming requests used fresh upstream connections and retained both
+Set-Cookie values. Deliberately truncating a script after a 200 document
+failed each surface. Diagnostics reported a connection reset and content
+length mismatch without logging the synthetic URL marker. The revised
+proxy and reload checks passed another 60 setup and 60 drawer reloads
+under the same schedule. These local runs exercised independent Node
+processes. Only CI performs the actual replacement of both containers.
+
 ## Store review
 
 The native platforms still require the [seven installation records](../../../deploy/STORES.md)
