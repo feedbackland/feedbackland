@@ -48,16 +48,22 @@ GitHub Actions uses a pinned Playwright runner that matches the lockfile, includ
 
 ## Review closure ledger
 
-“Automated” means the listed phase-6 gate owns the corresponding assertions. The candidate run controls their observed status. Rows with additional obligations record those separately. Gate names below match the JSON evidence, with “AI integration” and “onboarding” referring to the two grouped gates listed above.
+The [47 required groups](../../../ci/phase-six-contract.mjs) include the
+scheduled restore and populated-membership tests added since the original
+45-group run. “AI integration” refers to the group starting with
+`V8/V11/V12/V13/V20/V21`. “Onboarding” refers to `V18/V21/V23`.
+Check both current reports and the [screenshot and inventory checks](2026-12-22-pr10-release-rehearsals.md#acceptance-report-integrity).
+These results cover the automated column. Live obligations still require
+their own records.
 
 | Item | Phase-6 automated evidence                                                                                                                   | Additional evidence                                                                         |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | F01  | `auth/setup-credentials-authorization-matrix`, AI integration rechecks role before the final content write and checks Ask AI authorization   |                                                                                             |
 | F02  | `surface/drawer-navigation-isolation-clipboard`, `auth/browser-chromium`, `auth/browser-firefox`, `auth/browser-webkit`                      |                                                                                             |
-| F03  | `tls/policies-chain-hostname-expiry`, `boot/failure-pooler-concurrency`                                                                      | P13 target smoke against an external TLS database                                           |
+| F03  | `tls/policies-chain-hostname-expiry`, `boot/failure-pooler-concurrency`                                                                      | [P13 external TLS smoke](2026-12-22-p13-operations.md#manual-connection) |
 | F04  | `images/container-framing-deadlines`, `images/production-streams-rss-and-slot-recovery`                                                      |                                                                                             |
 | F05  | AI integration production vision admission, cancellation, and cgroup memory bound                                                            |                                                                                             |
-| F06  |                                                                                                                                              | P13 new-volume PostgreSQL major upgrade, restore and rollback                               |
+| F06  | `V4/V22 scheduled backups and PostgreSQL 17 to 18 restore`                                                                                   | Verify the old volume after rollback and the first scheduled restore on the new major. |
 | F07  | AI integration includes transport, content, report, Ask AI stream and stored-state scans, onboarding includes metadata and connection output |                                                                                             |
 | F08  | AI integration durable-search maintenance with no verified index, onboarding automatic credit after the browser closes                       |                                                                                             |
 | F09  | AI integration search replicas retain running peer across index rebuild                                                                      |                                                                                             |
@@ -70,8 +76,8 @@ GitHub Actions uses a pinned Playwright runner that matches the lockfile, includ
 | F16  | `V23 independent fixtures and maximum model request shapes`, AI integration and onboarding budgets, retries and usage                        | Dated paid metrics and price snapshot                                                       |
 | F17  | AI integration same-suffix credential change, onboarding revision, stale checks and replacement receipts                                     |                                                                                             |
 | F18  | `client/settings-drafts-and-revisions`, onboarding mounted tabs, drawer and UTC transition                                                   |                                                                                             |
-| F19  | `backup/restore-same_schema`, `backup/restore-relocated`                                                                                     | P13 full restore bundle with preserved and rotated secrets, P15 clean target                |
-| F20  |                                                                                                                                              | P13 scheduled backup failure, rename, dump integrity and retention                          |
+| F19  | `backup/restore-same_schema`, `backup/restore-relocated`, `V4/V22 scheduled backups and PostgreSQL 17 to 18 restore`                         | [P13 secret preservation and rotation](2026-12-22-p13-operations.md#encrypted-recovery), P15 clean target |
+| F20  | `V4/V22 scheduled backups and PostgreSQL 17 to 18 restore`                                                                                   | Inspect dump, archive read, rename, outage, copy, checksum and retention outcomes. |
 | F21  | `image/identity/filesystem`, `surface/drawer-navigation-isolation-clipboard`, onboarding two replicas                                        | P13 native image child manifests, stopped/restarted open forms, P15 observed target cutover |
 | F22  | AI integration shared tokenizer, bounded multilingual text and backfill                                                                      |                                                                                             |
 | F23  | `schema/pg15-pg18-dimensions-ddl-types`, AI integration rejection before model dispatch                                                      |                                                                                             |
@@ -88,7 +94,7 @@ GitHub Actions uses a pinned Playwright runner that matches the lockfile, includ
 | A05  | `images/public-cache-exif-and-authorization`, `images/container-framing-deadlines`                                                           |                                                                                             |
 | A06  | `V2/V11/V16 keyless primary flow and observed egress`                                                                                        |                                                                                             |
 | A07  | `V23 independent fixtures and maximum model request shapes`                                                                                  | Review the held-out labels and record the paid selection and validation run                 |
-| A08  | `backup/restore-same_schema`, `backup/restore-relocated`                                                                                     | P13 encrypted off-host drill, retention, RPO and RTO, P15 target records                    |
+| A08  | `backup/restore-same_schema`, `backup/restore-relocated`, `V4/V22 scheduled backups and PostgreSQL 17 to 18 restore`                         | [P13 off-host backup and timing](2026-12-22-p13-operations.md#encrypted-recovery), P15 platform records |
 | A09  | `compose/runtime-invariants`, `direct-image/port-hostname`                                                                                   | P13 actual platform PORT behavior                                                           |
 | A10  | Onboarding state/path/admin/mode binding                                                                                                     | Dated real OpenRouter Connect and key paste                                                 |
 | A11  | `schema/pg15-pg18-dimensions-ddl-types`                                                                                                      | P13 release-date upstream PG support-policy check                                           |

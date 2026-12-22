@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { randomUUID } from "node:crypto";
@@ -18,6 +18,13 @@ import { phaseFour } from "./e2e/v4-social";
 import { phaseTwo } from "./e2e/v2-surfaces";
 import { removal } from "./e2e/v14-tenancy";
 import { command } from "./e2e/run";
+import { inspectImage } from "../lib/images/container-limits";
+import {
+  completePhaseSix,
+  operatorEvidence,
+  screenshotDigest,
+  screenshots,
+} from "../ci/phase-six-contract.mjs";
 
 async function main() {
   const { values } = parseArgs({
@@ -65,6 +72,20 @@ async function main() {
     error?: string;
   }[] = [];
   const save = async (status: "running" | "passed" | "failed") => {
+    let captures: Record<string, string> | undefined;
+    if (values.phase === "6" && status === "passed") {
+      completePhaseSix(rows, image, process.env.SOURCE_COMMIT || null);
+      captures = {};
+      for (const name of screenshots) {
+        const path = resolve(directory, name);
+        if (!(await lstat(path)).isFile())
+          throw new Error("Missing browser screenshot " + name);
+        const bytes = await readFile(path);
+        if (inspectImage(bytes).contentType !== "image/png")
+          throw new Error("Expected PNG screenshot " + name);
+        captures[name] = screenshotDigest(bytes);
+      }
+    }
     await writeFile(
       resolve(directory, "summary.json"),
       JSON.stringify(
@@ -75,11 +96,8 @@ async function main() {
           status,
           checks: rows,
           ...(values.phase === "6" && {
-            operatorEvidence: [
-              "P00 pre-flight and merge authority",
-              "V12/V23 authenticated OpenRouter measurements",
-              "V18 dated interactive Connect and paste",
-            ],
+            operatorEvidence,
+            screenshots: captures,
           }),
           futurePhases:
             values.phase === "6"

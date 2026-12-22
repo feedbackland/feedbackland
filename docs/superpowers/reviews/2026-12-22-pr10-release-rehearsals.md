@@ -26,6 +26,35 @@ can be inferred from catalogue metadata, a signed-out page or approved labels.
 The [account checks](2026-11-17-p12-integration-evidence.md#live-connect-and-operator-record),
 measurement, independent result review and measured-image checks remain due.
 
+### Acceptance report integrity
+
+I replayed both [branch](https://github.com/feedbackland/feedbackland/actions/runs/51148375662)
+and [proposed merge](https://github.com/feedbackland/feedbackland/actions/runs/51148396454)
+archives from `f66cf063` in disposable directories. Both original summaries
+contained all 47 successful groups and 14 PNGs. The previous upload check
+issued a packed-widget receipt for 11 of 12 altered copies per archive.
+The seven widget groups alone could still pass when the backup, egress or
+AI group was missing. A summary still marked running produced no receipt.
+
+The [runner](../../../scripts/verify.ts) and [upload check](../../../ci/phase-six-evidence.mjs)
+now independently enforce the [full inventory](../../../ci/phase-six-contract.mjs).
+Each group must appear once with a passing status and evidence. The image,
+commit and operator obligations must agree. The runner checks each PNG
+container and records its SHA-256. CI compares the actual bytes again
+before emitting the widget receipt. A failed or interrupted run may
+still provide diagnostics without a receipt.
+
+For the replay only, I calculated the missing screenshot hashes from the
+original archived files. Both complete reports passed and all 24 altered
+copies were refused. The changes included a repeated group, a failed backup,
+empty evidence, a different image or checkout, missing operator obligations,
+a deleted screenshot and a flipped PNG byte. The image validator separately
+accepted 84 actual screenshots from three revisions and rejected one
+damaged copy of each. [Regression tests](../../../scripts/e2e/runner-failures.ts)
+also remove, duplicate, fail and strip the evidence from every required group.
+The inventory checks completeness. Human review of the results and the
+separate live operations remains necessary.
+
 ## Registry and lifecycle
 
 At `92517d8a` the [branch](https://github.com/feedbackland/feedbackland/actions/runs/51084941803)

@@ -9,6 +9,12 @@ import {
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { v5Receipt } from "./check-widget-release.mjs";
+import {
+  completePhaseSix,
+  operatorEvidence,
+  screenshotDigest,
+  screenshots,
+} from "./phase-six-contract.mjs";
 
 const browserArtifact =
   /^(?:(?:auth-|drawer-|failure-|social-)[a-z0-9.-]+\.(?:png|txt)|attachment-(?:lan|walkthrough)\.png)$/;
@@ -44,14 +50,14 @@ export function packedV5(summary) {
   return widgetIntegrity;
 }
 
-export async function checkedRunFiles(root) {
+export async function checkedRunFiles(root, sourceCommit) {
   const entries = await readdir(root, { withFileTypes: true }).catch(
     (error) => {
       if (error.code === "ENOENT") return [];
       throw error;
     },
   );
-  if (!entries.length) return [];
+  if (!entries.length) return { files: [] };
   assert(
     (await lstat(root)).isDirectory() && entries.length === 1,
     "Expected a fresh, single-run evidence directory",
@@ -67,15 +73,25 @@ export async function checkedRunFiles(root) {
     files.every((file) => file.isFile()),
     "Unexpected file in acceptance evidence",
   );
-  const summary = JSON.parse(await readFile(join(dir, "summary.json"), "utf8"));
+  const summaryBytes = await readFile(join(dir, "summary.json"));
+  const summary = JSON.parse(summaryBytes.toString("utf8"));
   assert(
     summary.runId === entry.name &&
       summary.phase === "6" &&
+      ["passed", "failed", "running"].includes(summary.status) &&
       Array.isArray(summary.checks),
     "Summary belongs to another run",
   );
+  let integrity;
   if (summary.status === "passed") {
-    packedV5(summary);
+    assert(sourceCommit, "Missing CI source commit");
+    completePhaseSix(summary.checks, summary.image, sourceCommit);
+    assert(
+      JSON.stringify(summary.operatorEvidence) ===
+        JSON.stringify(operatorEvidence),
+      "Missing phase 6 operator obligations",
+    );
+    integrity = packedV5(summary);
     const surface = summary.checks.find(
       (row) => row.check === "surface/drawer-navigation-isolation-clipboard",
     );
@@ -100,6 +116,16 @@ export async function checkedRunFiles(root) {
         );
       }
     }
+    assert(
+      summary.screenshots &&
+        Object.keys(summary.screenshots).length === screenshots.length &&
+        screenshots.every(
+          (name) =>
+            Object.hasOwn(summary.screenshots, name) &&
+            files.some((file) => file.name === name),
+        ),
+      "Incomplete phase 6 screenshots",
+    );
   }
   const upload = [];
   for (const file of files) {
@@ -108,11 +134,20 @@ export async function checkedRunFiles(root) {
     assert(
       file.name === "summary.json" ||
         file.name === "surfaces.json" ||
-        browserArtifact.test(file.name),
+        (integrity
+          ? screenshots.includes(file.name)
+          : browserArtifact.test(file.name)),
       "Unexpected file in acceptance evidence",
     );
     const path = join(dir, file.name);
-    const bytes = await readFile(path);
+    const bytes =
+      file.name === "summary.json" ? summaryBytes : await readFile(path);
+    if (integrity && file.name.endsWith(".png")) {
+      assert(
+        summary.screenshots[file.name] === screenshotDigest(bytes),
+        "Screenshot does not match the run summary",
+      );
+    }
     assert(
       !/PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|sk-or-v1-/.test(
         bytes.toString("latin1"),
@@ -138,33 +173,31 @@ export async function checkedRunFiles(root) {
     }
     upload.push(path);
   }
-  return upload.sort();
+  return { files: upload.sort(), integrity };
 }
 
 async function publish() {
-  const files = await checkedRunFiles(process.env.EVIDENCE_ROOT);
-  const file = files.find((path) => path.endsWith("/summary.json"));
-  if (file) {
-    const summary = JSON.parse(await readFile(file, "utf8"));
-    if (summary.status === "passed") {
-      const integrity = packedV5(summary);
-      assert.equal(
-        integrity,
-        process.env.WIDGET_INTEGRITY,
-        "V5 and clean React installs used different archives",
-      );
-      const attempt = process.env.GITHUB_RUN_ATTEMPT;
-      assert.match(attempt, /^[1-9]\d*$/);
-      const receipt = join(
-        process.env.RUNNER_TEMP,
-        "widget-v5-" + attempt + ".txt",
-      );
-      await writeFile(receipt, v5Receipt(integrity), { flag: "wx" });
-      console.log(
-        "Verified packed V5 on Chromium, Firefox and WebKit",
-        integrity,
-      );
-    }
+  const { files, integrity } = await checkedRunFiles(
+    process.env.EVIDENCE_ROOT,
+    process.env.SOURCE_COMMIT,
+  );
+  if (integrity) {
+    assert.equal(
+      integrity,
+      process.env.WIDGET_INTEGRITY,
+      "V5 and clean React installs used different archives",
+    );
+    const attempt = process.env.GITHUB_RUN_ATTEMPT;
+    assert.match(attempt, /^[1-9]\d*$/);
+    const receipt = join(
+      process.env.RUNNER_TEMP,
+      "widget-v5-" + attempt + ".txt",
+    );
+    await writeFile(receipt, v5Receipt(integrity), { flag: "wx" });
+    console.log(
+      "Verified packed V5 on Chromium, Firefox and WebKit",
+      integrity,
+    );
   }
   if (files.length)
     await appendFile(
