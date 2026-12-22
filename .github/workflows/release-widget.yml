@@ -13,6 +13,8 @@ jobs:
     if: github.repository == 'feedbackland/feedbackland'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    outputs:
+      integrity: ${{ steps.consumer.outputs.integrity }}
     permissions:
       contents: read
       actions: read
@@ -39,7 +41,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run build -w feedbackland-react
       - run: npx playwright install --with-deps chromium
-      - run: node --import tsx ci/widget-consumer.mjs --release
+      - id: consumer
+        run: node --import tsx ci/widget-consumer.mjs --release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verified-widget
@@ -79,5 +82,6 @@ jobs:
       - run: node ci/release-source.mjs widget publish
         env:
           GH_TOKEN: ${{ github.token }}
+          WIDGET_INTEGRITY: ${{ needs.verify.outputs.integrity }}
       - run: npm publish ./verified-widget.tgz --access public --provenance --ignore-scripts
         working-directory: ${{ runner.temp }}/packed

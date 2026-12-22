@@ -2,9 +2,10 @@
 // outside the repository so workspace hoisting cannot hide broken peer ranges.
 import assert from "node:assert/strict";
 import {
-  copyFile,
+  appendFile,
   mkdtemp,
   mkdir,
+  readFile,
   readdir,
   rm,
   writeFile,
@@ -14,6 +15,7 @@ import { join } from "node:path";
 import { build } from "vite";
 import { chromium } from "playwright";
 import { command } from "../scripts/e2e/run.ts";
+import { checkArchive } from "./check-widget-release.mjs";
 import { packedWidgetEntry } from "../scripts/e2e/packed-widget.ts";
 import { resolveBoardUrls } from "../feedbackland-react/src/lib/resolve-board-urls.ts";
 
@@ -41,6 +43,45 @@ try {
   const pkg = join(root, "packed-widget");
   const archives = (await readdir(pkg)).filter((n) => n.endsWith(".tgz"));
   assert.equal(archives.length, 1);
+  const archive = join(pkg, archives[0]);
+  // Rehearse the same tarball invocation as the protected job. No network,
+  // scripts, OIDC token or user npm settings are needed for this check.
+  const dryRun = JSON.parse(
+    await command(
+      "npm",
+      [
+        "publish",
+        "./" + archives[0],
+        "--dry-run",
+        "--offline",
+        "--access=public",
+        "--provenance",
+        "--ignore-scripts",
+        "--json",
+        "--loglevel=error",
+      ],
+      {
+        cwd: pkg,
+        env: {
+          HOME: root,
+          NPM_CONFIG_CACHE: join(root, "cache"),
+          NPM_CONFIG_USERCONFIG: join(root, "empty.npmrc"),
+        },
+      },
+    ),
+  );
+  const { version } = JSON.parse(
+    await readFile("feedbackland-react/package.json", "utf8"),
+  );
+  const record = dryRun["feedbackland-react"] ?? dryRun;
+  assert.equal(record.id, "feedbackland-react@" + version);
+  assert.equal(record.filename, archives[0]);
+  checkArchive(await readFile(archive), record.integrity);
+  console.log(
+    "PASS offline npm publish rehearsal",
+    record.id,
+    record.integrity,
+  );
   browser = await chromium.launch();
   for (const version of ["17.0.2", "18.3.1", "19.2.8"]) {
     const dir = join(root, version);
@@ -57,7 +98,7 @@ try {
         "--no-fund",
         "--ignore-scripts",
         "--legacy-peer-deps=false",
-        join(pkg, archives[0]),
+        archive,
         "react@" + version,
         "react-dom@" + version,
         "@types/react@" +
@@ -266,8 +307,16 @@ try {
     await page.close();
     console.log("PASS packed HTTPS widget on React " + version);
   }
-  if (process.argv[2] === "--release")
-    await copyFile(join(pkg, archives[0]), "verified-widget.tgz");
+  const tested = await readFile(archive);
+  checkArchive(tested, record.integrity);
+  if (process.argv[2] === "--release") {
+    await writeFile("verified-widget.tgz", tested, { flag: "wx" });
+    if (process.env.GITHUB_OUTPUT)
+      await appendFile(
+        process.env.GITHUB_OUTPUT,
+        "integrity=" + record.integrity + "\n",
+      );
+  }
 } finally {
   await browser?.close();
   await rm(root, { force: true, recursive: true });

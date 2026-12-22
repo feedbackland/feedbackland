@@ -153,16 +153,44 @@ backup if changes are incompatible. The empty probe is additive only.
 
 Run `npm run build -w feedbackland-react`, `npx playwright install chromium`
 and `node --import tsx ci/widget-consumer.mjs` to test the packed package in
-clean apps. The cumulative gate embeds that package against the actual board.
+clean apps. The test checks the package repository, rehearses the publish
+command offline with scripts disabled and prints the archive's SHA-512
+integrity. The cumulative gate embeds the packed widget against the actual
+board. Repeat both checks on the final candidate.
 
-Before tagging, configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
-for `feedbackland-react`, repository `feedbackland/feedbackland`, workflow
-`release-widget.yml`, environment `widget-release`. Require owner review
-and restrict that environment to protected widget tags. Retain 2FA and
-disable long-lived publish tokens. Use GitHub-hosted runners and npm 11.5.1
-or later. Record the settings check privately. After the stable server release,
-check in the signed version's reviewed release record and verify an anonymous pull of the major alias before tagging
-`feedbackland-react@3.0.0`. Only the publish job receives OIDC access.
-It publishes the tested archive with provenance. Verify the registry integrity
-and attestation against the uploaded artifact before promoting the widget.
-The older versions stay available through the retirement window.
+After the stable server release, check in its reviewed release record and
+verify an anonymous pull of the major alias. Follow the [approval procedure](deploy/releases/README.md)
+before tagging `feedbackland-react@3.0.0`. Keep the GitHub-hosted publish job
+on npm 11.5.1 or later. Require owner review and restrict the environment to
+protected widget tags. Only this job receives OIDC access.
+
+Immediately before the approved tag, the package owner checks the
+[npm Settings page](https://www.npmjs.com/package/feedbackland-react/access).
+Require two-factor authentication and disallow bypass tokens. Check that the
+only trusted publisher is GitHub Actions for `feedbackland/feedbackland`,
+`release-widget.yml` and `widget-release`. Expect `npm publish` and its staged
+permission, with no dist-tag management. The sidebar can still show the older
+2.x repository. Compare the **Trusted Publisher** fields with the new package.
+
+For a repeatable read-only check, use a signed-in owner session locally
+with [npm trust](https://docs.npmjs.com/cli/v11/commands/npm-trust/).
+Keep the raw result private.
+
+```sh
+npm trust list feedbackland-react --json --registry=https://registry.npmjs.org | node ci/widget-publisher.mjs
+```
+
+The CLI omits status, expiry and publishing access. Confirm those on the
+page and record the time privately. A new publisher [expires after two days](https://docs.npmjs.com/trusted-publishers/#trusted-publisher-configuration-expiry)
+without a successful trusted publish. If it expires, delete only the expired
+entry and recreate it with these fields when the release is ready. Recheck
+the saved configuration. Do not stage a version or publish early to keep a
+configuration alive.
+
+The publish job verifies the downloaded archive against the SHA-512 from the
+consumer job before publishing with provenance. Afterward, confirm validation
+in Settings and compare `npm view feedbackland-react@3.0.0 dist.integrity dist.attestations --json`
+with that job and its workflow identity. Verify signatures and provenance
+with `npm audit signatures` in a clean consumer installed from the public
+registry. Repeat the packed-host smoke. Keep earlier versions available
+through the retirement window.

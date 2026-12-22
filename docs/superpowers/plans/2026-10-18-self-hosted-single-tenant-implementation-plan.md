@@ -780,8 +780,10 @@ app snippets/docs and trusted-publication workflow.
 - [x] Configure and verify the protected `widget-release` environment.
 - [x] Require packed drawer navigation and recovery evidence for Chromium,
       Firefox and WebKit in the [cumulative check](../../../ci/phase-six-evidence.mjs).
-- [ ] Configure and verify the npm trusted publisher. Verify packed V5 on
-      the final candidate.
+- [x] Configure the npm trusted publisher and review the saved identity,
+      permissions and 2FA policy. [December 22 settings check](../reviews/2026-12-22-release-readiness.md#npm-publisher-and-package)
+- [ ] Verify packed V5 on the final candidate. [Recheck the publisher](../../../CONTRIBUTING.md#react-widget)
+      immediately before the approved release and recreate it if expired.
 
 **Exit:** V15 and packed-widget V5, real browser/device release checks due by
 P17. **Revert boundary:** do not deprecate 2.x before retirement is ready.
@@ -799,7 +801,8 @@ retirement record and final release notes.
       and operational scripts. Exercise [installation checks](../../../deploy/TARGETS.md#public-links)
       before and after a simulated stable release.
 - [ ] Execute stable app/widget publication and public target creation in the
-      design's order; run anonymous pull and README-button smokes on actual tags.
+      design's order. Verify npm publisher validation, integrity and provenance
+      and run anonymous pull and README-button smokes on actual tags.
 - [ ] Complete parking/readiness/API-410/CORS behavior, npm deprecation, private
       export retention and credential/project retirement at the recorded dates.
 - [ ] Record continuing domain/parking/payment/backup-owner responsibility.

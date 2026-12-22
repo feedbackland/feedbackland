@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { load } from "js-yaml";
 import { checkEnvironment } from "../../ci/release-environment.mjs";
 import { branch } from "../../ci/release-rules.mjs";
-import { checkWidget } from "../../ci/check-widget-release.mjs";
+import { checkArchive, checkWidget } from "../../ci/check-widget-release.mjs";
+import { checkPublisher } from "../../ci/widget-publisher.mjs";
 import { checkTags, releasePlan } from "../../ci/server-release.mjs";
 
 const sha = "a".repeat(40);
@@ -67,6 +68,44 @@ assert.deepEqual(branches, [branch]);
 for (const name of branches)
   assert.throws(() => releasePlan({ ...push, ref: "refs/heads/" + name }));
 const widget = load(read(".github/workflows/release-widget.yml"));
+const trust = {
+  id: "fixture",
+  type: "github",
+  file: "release-widget.yml",
+  repository: push.repo,
+  environment: widget.jobs.publish.environment,
+  permissions: ["createStagedPackage", "createPackage"],
+};
+const listed = JSON.stringify(trust);
+checkPublisher(listed);
+checkPublisher(JSON.stringify([trust]));
+for (const input of [
+  "",
+  "[]",
+  "null",
+  listed + "\n" + listed,
+  JSON.stringify([trust, trust]),
+])
+  assert.throws(() => checkPublisher(input));
+for (const invalid of [
+  { type: "gitlab" },
+  { id: undefined },
+  { file: "release.yml" },
+  { repository: "feedbackland/feedbackland-react" },
+  { environment: "" },
+  { environment: "server-release" },
+  { permissions: undefined },
+  { permissions: ["createStagedPackage"] },
+  { permissions: [...trust.permissions, "updateDistTags"] },
+  { permissions: [...trust.permissions, "createPackage"] },
+  { extra: true },
+])
+  assert.throws(() => checkPublisher(JSON.stringify({ ...trust, ...invalid })));
+const known =
+  "sha512-3a81oZNherrMQXNJriBBMRLm+k6JqX6iCp7u5ktV05ohkpkqJ0/BqDa6PCOj/uu9RU1EI2Q86A4qmslPpUyknw==";
+checkArchive(Buffer.from("abc"), known);
+assert.throws(() => checkArchive(Buffer.from("abc"), undefined));
+assert.throws(() => checkArchive(Buffer.from("abd"), known));
 const widgetTag = {
   repo: push.repo,
   event: "push",
@@ -105,6 +144,27 @@ assert(
   ),
 );
 assert.equal(widget.jobs.publish.needs, "verify");
+assert.equal(widget.jobs.publish["runs-on"], "ubuntu-24.04");
+assert.deepEqual(widget.jobs.verify.outputs, {
+  integrity: "${{ steps.consumer.outputs.integrity }}",
+});
+assert.deepEqual(
+  widget.jobs.verify.steps.find((s) => s.id === "consumer"),
+  {
+    id: "consumer",
+    run: "node --import tsx ci/widget-consumer.mjs --release",
+  },
+);
+assert.equal(
+  widget.jobs.publish.steps.at(-2).env.WIDGET_INTEGRITY,
+  "${{ needs.verify.outputs.integrity }}",
+);
+assert.deepEqual(widget.jobs.publish.steps.at(-3).with, {
+  name: "verified-widget",
+  path: "${{ runner.temp }}/packed",
+});
+assert.equal(widget.jobs.verify.steps.at(-1).with.path, "verified-widget.tgz");
+assert.equal(widget.jobs.verify.steps.at(-1).with.name, "verified-widget");
 assert.equal(widget.jobs.publish.environment, "widget-release");
 assert.deepEqual(widget.jobs.publish.permissions, {
   ...guardPermissions,

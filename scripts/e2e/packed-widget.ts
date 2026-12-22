@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { command } from "./run";
@@ -33,6 +34,13 @@ export async function packedWidgetEntry(directory: string) {
   assert.equal(pack.name, "feedbackland-react");
   assert.match(pack.version, /^3\.\d+\.\d+$/);
   assert.equal(pack.filename, "feedbackland-react-" + pack.version + ".tgz");
+  assert.equal(
+    pack.integrity,
+    "sha512-" +
+      createHash("sha512")
+        .update(await readFile(join(root, pack.filename)))
+        .digest("base64"),
+  );
   const names = new Set(pack.files.map((file: { path: string }) => file.path));
   for (const required of [
     "package.json",
@@ -54,6 +62,15 @@ export async function packedWidgetEntry(directory: string) {
   await command("tar", ["-xzf", pack.filename], { cwd: root });
   const read = (file: string) => readFile(join(root, "package", file), "utf8");
   const pkg = JSON.parse(await read("package.json"));
+  assert.equal(pkg.name, pack.name);
+  assert.equal(pkg.version, pack.version);
+  assert.equal(pkg.private, false);
+  assert.equal(pkg.publishConfig, undefined);
+  assert.deepEqual(pkg.repository, {
+    type: "git",
+    url: "git+https://github.com/feedbackland/feedbackland.git",
+    directory: "feedbackland-react",
+  });
   assert.equal(pkg.exports["."].types, "./dist/index.d.ts");
   assert.equal(pkg.exports["."].import, "./dist/feedbackland-react.js");
   const types = await read("dist/FeedbackButton.d.ts");

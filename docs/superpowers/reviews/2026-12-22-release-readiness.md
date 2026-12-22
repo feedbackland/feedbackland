@@ -124,8 +124,36 @@ The owner confirmed enabling private vulnerability reporting, Dependabot
 alerts and Dependabot security updates on December 22. GitHub's
 [private reporting endpoint](https://api.github.com/repos/feedbackland/feedbackland/private-vulnerability-reporting)
 returned `enabled: true`. The two Dependabot reads returned HTTP 403 for
-the integration, so their evidence is the owner's confirmation. The npm
-trusted publisher still needs a private settings check.
+the integration, so their evidence is the owner's confirmation. See the
+[npm settings review](#npm-publisher-and-package) for the later owner check.
+
+### npm publisher and package
+
+On December 22 the package owner saved the settings and supplied a private
+view of the saved `feedbackland-react` configuration. It showed one GitHub
+Actions publisher for `feedbackland/feedbackland`, `release-widget.yml` and
+`widget-release`, with publish and staged publish permissions, no dist-tag
+permission and the restrictive 2FA option selected. Bypass tokens were
+disallowed. This is a review of owner-provided evidence. No npm credential
+or private screenshot belongs in the PR.
+
+npm displayed **Pending validation** with a deadline of **December 24, 2026
+at 12:37 UTC**. The first successful trusted publish validates the entry.
+If the [two-day window](https://docs.npmjs.com/trusted-publishers/#trusted-publisher-configuration-expiry)
+passes first, follow the [recreation and verification procedure](../../../CONTRIBUTING.md#react-widget)
+at release time. Neither the saved configuration nor an offline rehearsal
+proves that the registry accepted an OIDC exchange.
+
+The public latest version was still `2.12.1`, with the historical repository
+`feedbackland/feedbackland-react`. The 3.0.0 archive declared the correct
+monorepo and package directory. The local Node 24.22.3 and npm 11.19.1
+rehearsal produced 121,301 bytes and integrity
+`sha512-EF9kdMhrjR0FMyvGyrk3DAPO5MvNHgVHSg20cLucWCnMmUoZS/dfgYdZFspGwbY0dyfcjpXVOIisMLW8Iw3tbQ==`.
+All three React consumers passed. A changed byte failed verification.
+The [widget workflow](../../../.github/workflows/release-widget.yml) carries
+the tested digest across jobs. Each release must use its own digest.
+The read-only release preflight stopped at the stable server prerequisite.
+Nothing was staged, tagged or published.
 
 ### Audit follow-up
 

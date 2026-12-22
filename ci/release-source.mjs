@@ -11,7 +11,7 @@ import {
   verifyVisibility,
 } from "./pr10-release.mjs";
 import { checkTags, releasePlan } from "./server-release.mjs";
-import { checkWidget } from "./check-widget-release.mjs";
+import { checkArchive, checkWidget } from "./check-widget-release.mjs";
 
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
@@ -165,8 +165,13 @@ if (import.meta.main && process.argv[2] === "preflight") {
   const [kind, stage, ...extra] = process.argv.slice(2);
   assert(!extra.length);
   const context = releaseContext(kind, stage, process.env);
-  if (context.previous && stage === "publish" && kind === "widget")
+  if (stage === "publish" && kind === "widget") {
+    checkArchive(
+      readFileSync(process.env.RUNNER_TEMP + "/packed/verified-widget.tgz"),
+      process.env.WIDGET_INTEGRITY,
+    );
     verifyPrevious(context.previous);
+  }
   let plan = await authorize(context);
   if (plan?.approval)
     console.error("Verified release approval", JSON.stringify(plan.approval));

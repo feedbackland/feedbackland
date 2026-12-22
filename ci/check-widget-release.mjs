@@ -1,4 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+
+export function checkArchive(bytes, expected) {
+  const actual =
+    "sha512-" + createHash("sha512").update(bytes).digest("base64");
+  assert.equal(actual, expected, "Widget archive integrity mismatch");
+}
 
 export function checkWidget({
   repo,
@@ -15,15 +22,15 @@ export function checkWidget({
   assert.match(sha, /^[a-f0-9]{40}$/);
   assert.equal(head, sha);
   assert(source === "main" || source === "pr10", "Unverified release source");
-  if (source === "pr10") {
-    assert.equal(server, "1.0.0");
-    assert.equal(version, "3.0.0");
-  }
   assert.match(
     server,
     /^1\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/,
     "Release the stable server first",
   );
+  if (source === "pr10") {
+    assert.equal(server, "1.0.0");
+    assert.equal(version, "3.0.0");
+  }
   assert.match(version, /^3\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
   assert.equal(ref, "refs/tags/feedbackland-react@" + version);
 }
