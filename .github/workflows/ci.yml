@@ -189,6 +189,8 @@ jobs:
         timeout-minutes: 18
         run: |
           set -euo pipefail
+          # The controller also launches the recovery contracts from source.
+          npm run identity
           npm run build -w feedbackland-react
           docker build --builder default -f ci/phase-six-runner.Dockerfile --tag feedbackland:phase-six-runner .
           work="$(mktemp -d "$RUNNER_TEMP/operator.XXXXXXXX")"

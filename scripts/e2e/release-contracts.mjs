@@ -341,6 +341,10 @@ assert.doesNotMatch(
   JSON.stringify(drills),
   /secrets\.|github\.token|id-token|--env-file|DATABASE_URL/,
 );
+assert.match(
+  drills[0].run,
+  /^npm run identity\s+npm run build -w feedbackland-react\s/m,
+);
 assert.match(drills[0].run, /ci\/p13-operator\.ts --temporary-neon\s*$/);
 assert.deepEqual(native.strategy.matrix, build.strategy.matrix);
 for (const job of [build, native])

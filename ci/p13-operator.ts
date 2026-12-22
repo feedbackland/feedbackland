@@ -168,6 +168,7 @@ async function drill(database: string, image: string) {
       "p07-" + Date.now() + "-" + randomBytes(4).toString("hex"),
       dir,
       async (name, action) => {
+        const previous = stage;
         stage = name;
         const evidence = await action();
         if (name === "social/mail-reset-links") {
@@ -180,6 +181,8 @@ async function drill(database: string, image: string) {
         }
         checks.push(name);
         console.log("Verified " + name);
+        // A successful finally handler must not hide a prior failed step.
+        if (name === "social/cleanup") stage = previous;
       },
       true,
       copy,
@@ -214,6 +217,11 @@ async function main() {
   assert(process.argv.length === 3 && process.argv[2] === "--temporary-neon");
   assert(process.env.GITHUB_ACTIONS === "true" && !process.env.DATABASE_URL);
   const native = JSON.parse(await readFile("amd64.json", "utf8"));
+  const controller = JSON.parse(
+    await readFile("lib/build-identity.json", "utf8"),
+  );
+  assert.equal(controller.sourceCommit, native.sourceCommit);
+  assert.equal(controller.sourceTreeHash, native.sourceTreeHash);
   const image = await docker(
     "image",
     "inspect",
@@ -241,9 +249,12 @@ void main().catch((error: unknown) => {
   // Retain a diagnostic location without URLs, command output or credentials.
   const source =
     error instanceof Error
-      ? error.stack?.match(
-          /(?:p13-[a-z-]+|v4-social|setup-browser)\.ts:\d+:\d+/,
-        )?.[0]
+      ? error.stack
+          ?.match(
+            /(?:p13-[a-z-]+|v4-social|setup-browser|p05-contracts|social-recovery-browser)\.ts:\d+:\d+/g,
+          )
+          ?.slice(0, 5)
+          .join(" ")
       : undefined;
   console.error("P13 drill failed during", stage, source || "");
   process.exitCode = 1;
