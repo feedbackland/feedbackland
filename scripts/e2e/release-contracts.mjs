@@ -333,7 +333,7 @@ assert.equal(
     "matrix.arch == 'amd64'",
     "github.repository == 'feedbackland/feedbackland'",
     "github.ref_protected",
-    "github.ref == 'refs/heads/single-tenant-self-hosting'",
+    "github.ref == 'refs/heads/" + branch + "'",
     "contains(github.event.head_commit.message, '[p13-drill]')",
   ].join(" && "),
 );
