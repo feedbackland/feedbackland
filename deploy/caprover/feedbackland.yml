@@ -32,11 +32,11 @@ caproverOneClickApp:
     - id: $$cap_db_password
       label: Database password
       defaultValue: $$cap_gen_random_hex(64)
-      validRegex: ^[a-fA-F0-9]{64}$
+      validRegex: /^[a-fA-F0-9]{64}$/
     - id: $$cap_setup_code
       label: One-time board setup code
       defaultValue: $$cap_gen_random_hex(64)
-      validRegex: ^[a-fA-F0-9]{64}$
+      validRegex: /^[a-fA-F0-9]{64}$/
   instructions:
     start: Save the generated setup code privately before deploying.
     end: Enable HTTPS for the board before setup. Clear SETUP_CODE after claiming the board.

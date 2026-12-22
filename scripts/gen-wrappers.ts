@@ -390,6 +390,8 @@ generated.zeabur = {
 const capName = "$$cap_appname";
 const capPassword = "$$cap_db_password";
 const capSetup = "$$cap_setup_code";
+// CapRover parses a serialized /pattern/flags string in the One-Click form.
+const capHexPattern = "/^[a-fA-F0-9]{64}$/";
 generated.caprover = {
   "feedbackland.yml": doc({
     captainVersion: 5,
@@ -421,13 +423,13 @@ generated.caprover = {
           id: capPassword,
           label: "Database password",
           defaultValue: "$$cap_gen_random_hex(64)",
-          validRegex: "^[a-fA-F0-9]{64}$",
+          validRegex: capHexPattern,
         },
         {
           id: capSetup,
           label: "One-time board setup code",
           defaultValue: "$$cap_gen_random_hex(64)",
-          validRegex: "^[a-fA-F0-9]{64}$",
+          validRegex: capHexPattern,
         },
       ],
       instructions: {

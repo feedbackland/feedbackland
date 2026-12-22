@@ -202,11 +202,26 @@ assert.match(
   /srv-captain--\$\$cap_appname-db:5432/,
 );
 assert.equal(web.environment.SETUP_CODE, "$$cap_setup_code");
-assert(
-  cap.caproverOneClickApp.variables.every(
-    (v) => v.defaultValue === "$$cap_gen_random_hex(64)",
-  ),
-);
+assert.equal(cap.captainVersion, 5);
+assert.equal(postgres.environment.POSTGRES_PASSWORD, "$$cap_db_password");
+const capVariables = cap.caproverOneClickApp.variables;
+assert.deepEqual(capVariables.map((v) => v.id).sort(), [
+  "$$cap_db_password",
+  "$$cap_setup_code",
+]);
+for (const variable of capVariables) {
+  assert.equal(variable.defaultValue, "$$cap_gen_random_hex(64)");
+  // Match the dashboard's serialized regex format. A bare source string
+  // looks correct to new RegExp() but the One-Click form rejects it.
+  const parts = /^\/(.*)\/([a-z]*)$/.exec(variable.validRegex);
+  assert(parts, "CapRover needs slash-delimited validation");
+  const pattern = new RegExp(parts[1], parts[2]);
+  const hex = randomBytes(32).toString("hex");
+  for (const valid of [hex, hex.toUpperCase(), hex.slice(0, 56) + "0a9AbFcE"])
+    assert(pattern.test(valid));
+  for (const invalid of ["", hex.slice(1), hex + "0", "z".repeat(64), setup])
+    assert(!pattern.test(invalid));
+}
 assert.equal(appImages.size, 1);
 assert.equal(dbImages.size, 1);
 console.log(
