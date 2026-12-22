@@ -175,9 +175,14 @@ generated.umbrel = {
   }),
 };
 
+// The CasaOS catalogue validates Compose without operator secrets. A missing
+// or empty password must leave both the DB password and DATABASE_URL empty.
+// PostgreSQL refuses fresh initialization and Feedbackland refuses boot.
 const casa = compose(
-  "${POSTGRES_PASSWORD:?Set a private URL-safe database password}",
-  {},
+  "${POSTGRES_PASSWORD:-}",
+  {
+    DATABASE_URL: "${POSTGRES_PASSWORD:+" + url("${POSTGRES_PASSWORD:-}") + "}",
+  },
   "/DATA/AppData/feedbackland/postgres",
 );
 generated.casaos = {
@@ -188,7 +193,8 @@ generated.casaos = {
       app: { ...casa.services.app, ports: ["38214:" + port] },
     },
     "x-casaos": {
-      id: "feedbackland",
+      id: "com.feedbackland.board",
+      version,
       main: "app",
       architectures: ["amd64", "arm64"],
       category: "Productivity",

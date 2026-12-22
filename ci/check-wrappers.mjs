@@ -23,7 +23,7 @@ function images(app, db) {
   if (version.includes("-rc.")) assert(app.endsWith("@PENDING_SIGNED_INDEX"));
   assert.match(db, /^pgvector\/pgvector:pg18@sha256:[0-9a-f]{64}$/);
 }
-function config(input) {
+function config(input, variables = {}) {
   return JSON.parse(
     execFileSync(
       "docker",
@@ -54,6 +54,7 @@ function config(input) {
           SERVICE_URL_APP: origin,
           SERVICE_PASSWORD_POSTGRES: privatePassword,
           SERVICE_REALBASE64_32_SETUP: setup,
+          ...variables,
         },
         encoding: "utf8",
       },
@@ -79,8 +80,16 @@ assert.deepEqual(umbrel.services.app_proxy.environment, {
 delete umbrel.services.app_proxy;
 const casa = doc("casaos/docker-compose.yml");
 assert.equal(casa.name, "feedbackland");
+assert.equal(casa["x-casaos"].id, "com.feedbackland.board");
+assert.equal(casa["x-casaos"].version, version);
 assert.equal(casa["x-casaos"].main, "app");
 assert.equal(casa["x-casaos"].port_map, "38214");
+for (const missing of [undefined, ""]) {
+  const { db, app } = config(casa, { POSTGRES_PASSWORD: missing }).services;
+  assert.equal(db.environment.POSTGRES_PASSWORD, "");
+  assert(!Object.hasOwn(db.environment, "POSTGRES_HOST_AUTH_METHOD"));
+  assert.equal(app.environment.DATABASE_URL, "");
+}
 for (const [store, template] of Object.entries({
   umbrel,
   casa,
