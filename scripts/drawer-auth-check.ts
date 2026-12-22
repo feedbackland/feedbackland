@@ -15,6 +15,8 @@ import { parseArgs } from "node:util";
 import { createServer, type Server } from "node:http";
 import {
   chromium,
+  firefox,
+  webkit,
   type Browser,
   type BrowserContext,
   type Page,
@@ -212,6 +214,7 @@ async function navigation(
   mode: "reload" | "mismatch" | "502",
   artifacts: string,
 ) {
+  const engine = browser.browserType().name();
   const context = await browser.newContext();
   await observe(context);
   const page = await context.newPage();
@@ -219,14 +222,23 @@ async function navigation(
   let injected = 0,
     documents = 0;
   page.on("request", (request) => {
-    if (request.isNavigationRequest() && request.url().startsWith(base))
+    const url = new URL(request.url());
+    if (
+      request.isNavigationRequest() &&
+      url.origin === base &&
+      url.pathname === "/" + post
+    )
       documents++;
   });
   if (mode !== "reload")
     await context.route("**/*", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      if (url.pathname === `/${post}` && request.headers().rsc === "1") {
+      if (
+        url.origin === base &&
+        url.pathname === `/${post}` &&
+        request.headers().rsc === "1"
+      ) {
         injected++;
         if (mode === "502")
           await route.fulfill({ status: 502, body: "fixture restart" });
@@ -244,7 +256,6 @@ async function navigation(
     });
   try {
     const frame = await drawer(page, host, base);
-    const before = documents;
     const target = frame
       .locator(`a[href^="/${post}?"]`)
       .getByRole("heading", { name: "P03 navigation post.", exact: true });
@@ -264,6 +275,7 @@ async function navigation(
       ),
     );
     if (mode === "reload") {
+      const before = documents;
       await Promise.all([
         frame.waitForNavigation({ waitUntil: "load" }),
         frame.evaluate(() => window.location.reload()),
@@ -275,10 +287,21 @@ async function navigation(
           level: 1,
         })
         .waitFor();
+      assert(
+        documents > before,
+        "Reload did not request a fresh post document",
+      );
     } else {
       assert(injected > 0, "RSC fault was not exercised");
-      assert(documents > before, "RSC fault did not trigger document recovery");
+      assert(documents > 0, "RSC fault did not trigger document recovery");
     }
+    const recovered = new URL(frame.url());
+    assert.equal(recovered.origin, base);
+    assert.equal(recovered.pathname, "/" + post);
+    assert.equal(recovered.searchParams.get("embed"), "drawer");
+    assert(
+      ["dark", "light"].includes(recovered.searchParams.get("mode") ?? ""),
+    );
     assert.equal(
       await frame.getByRole("button", { name: "Toggle theme" }).count(),
       0,
@@ -296,7 +319,9 @@ async function navigation(
     const status = frame.getByText("planned fixed inset-0", { exact: true });
     await status.waitFor();
     assert.equal(await status.getAttribute("class"), null);
-    await page.screenshot({ path: resolve(artifacts, `drawer-${mode}.png`) });
+    await page.screenshot({
+      path: resolve(artifacts, `drawer-${engine}-${mode}.png`),
+    });
     if (mode === "reload") {
       await frame.getByRole("button", { name: "Go back", exact: true }).click();
       await frame.waitForURL((url) => url.pathname === "/");
@@ -308,10 +333,12 @@ async function navigation(
       await frame.waitForURL((url) => url.pathname === "/");
       assert.equal(new URL(frame.url()).searchParams.get("embed"), "drawer");
     }
-    return { mode, injected, recoveredDocuments: documents };
+    return { engine, mode, injected, recoveredDocuments: documents };
   } catch (error) {
-    await captureFailure(page, `navigation-${mode}`);
-    throw error;
+    await captureFailure(page, `navigation-${engine}-${mode}`);
+    throw new Error(`Drawer navigation failed in ${engine} (${mode})`, {
+      cause: error,
+    });
   } finally {
     await context.close();
   }
@@ -909,13 +936,10 @@ async function main() {
     assert(address && typeof address !== "string");
     const sameSite = `http://localhost:${address.port}`,
       crossSite = `http://127.0.0.1:${address.port}`;
+    const env = toolEnvironment() as Record<string, string>;
     browser = await chromium.launch({
       args: ["--host-resolver-rules=MAP p03-http.test 127.0.0.1"],
-      env: Object.fromEntries(
-        Object.entries(toolEnvironment()).filter(
-          (pair): pair is [string, string] => typeof pair[1] === "string",
-        ),
-      ),
+      env,
     });
     const navigationRows = [];
     assert.match(
@@ -923,17 +947,27 @@ async function main() {
       /name="robots" content="noindex,\s*nofollow"/,
       "Missing proxy hints must not advertise an indexable drawer",
     );
-    for (const mode of ["reload", "mismatch", "502"] as const)
-      navigationRows.push(
-        await navigation(
-          browser,
-          crossSite,
-          base,
-          post,
-          mode,
-          values.artifacts,
-        ),
-      );
+    // Exercise the same packed widget and post on every engine. Keep the
+    // Chromium-only host resolver fixture for the clipboard checks below.
+    for (const launcher of [chromium, firefox, webkit]) {
+      const current: Browser =
+        launcher === chromium ? browser : await launcher.launch({ env });
+      try {
+        for (const mode of ["reload", "mismatch", "502"] as const)
+          navigationRows.push(
+            await navigation(
+              current,
+              crossSite,
+              base,
+              post,
+              mode,
+              diagnosticDirectory,
+            ),
+          );
+      } finally {
+        if (current !== browser) await current.close();
+      }
+    }
     const isolationRows = [];
     for (const [target, absent] of [
       [base, false],
@@ -949,7 +983,7 @@ async function main() {
         change: "generated proxy registration removed",
         productionBase: image,
       },
-      engine: "chromium",
+      isolationAndClipboardEngine: "chromium",
       fixtureHost: "prebuilt static browser bundle",
       headers: "passed",
       metadata:

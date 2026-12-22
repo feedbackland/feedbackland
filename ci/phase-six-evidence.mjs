@@ -38,6 +38,32 @@ export async function checkedRunFiles(root) {
       Array.isArray(summary.checks),
     "Summary belongs to another run",
   );
+  if (summary.status === "passed") {
+    const surface = summary.checks.find(
+      (row) => row.check === "surface/drawer-navigation-isolation-clipboard",
+    );
+    assert(
+      surface?.status === "passed" &&
+        files.some((file) => file.name === "surfaces.json"),
+      "Missing successful drawer evidence",
+    );
+    const rows = surface.evidence.navigation;
+    assert.equal(rows.length, 9);
+    for (const engine of ["chromium", "firefox", "webkit"]) {
+      for (const mode of ["reload", "mismatch", "502"]) {
+        const row = rows.find((r) => r.engine === engine && r.mode === mode);
+        assert(
+          row &&
+            Number.isSafeInteger(row.recoveredDocuments) &&
+            row.recoveredDocuments > 0 &&
+            Number.isSafeInteger(row.injected) &&
+            (mode === "reload" ? row.injected === 0 : row.injected > 0) &&
+            files.some((file) => file.name === `drawer-${engine}-${mode}.png`),
+          `Missing drawer recovery proof for ${engine} ${mode}`,
+        );
+      }
+    }
+  }
   const upload = [];
   for (const file of files) {
     // Raw browser frames and request diagnostics can contain transient identifiers.

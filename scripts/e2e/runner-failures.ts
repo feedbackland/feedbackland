@@ -36,7 +36,15 @@ async function main() {
       '{"headings":["private"]}',
     );
     const image = "sha256:" + "1".repeat(64);
-    const surfaces = { image, engine: "chromium", headers: "passed" };
+    const navigation = ["chromium", "firefox", "webkit"].flatMap((engine) =>
+      ["reload", "mismatch", "502"].map((mode) => ({
+        engine,
+        mode,
+        injected: mode === "reload" ? 0 : 1,
+        recoveredDocuments: 1,
+      })),
+    );
+    const surfaces = { image, headers: "passed", navigation };
     const summary = {
       runId: id,
       phase: "6",
@@ -53,9 +61,7 @@ async function main() {
     const names = [
       "summary.json",
       "surfaces.json",
-      "drawer-502.png",
-      "drawer-mismatch.png",
-      "drawer-reload.png",
+      ...navigation.map(({ engine, mode }) => `drawer-${engine}-${mode}.png`),
       "auth-chromium.png",
       "auth-firefox.png",
       "auth-webkit.png",
@@ -68,13 +74,27 @@ async function main() {
     for (const name of names.slice(2))
       await writeFile(join(dir, name), "fixture image");
     assert.deepEqual(await checkedRunFiles(root), expected);
+    const screenshot = join(dir, "drawer-webkit-502.png");
+    await rm(screenshot);
+    await assert.rejects(checkedRunFiles(root), /proof for webkit 502/);
+    await writeFile(screenshot, "fixture image");
+    for (const change of [
+      { injected: 0 },
+      { recoveredDocuments: 0 },
+      { engine: "firefox" },
+    ]) {
+      const bad = structuredClone(summary);
+      Object.assign(bad.checks[0].evidence.navigation.at(-1)!, change);
+      await writeFile(join(dir, "summary.json"), JSON.stringify(bad));
+      await assert.rejects(checkedRunFiles(root), /proof for webkit 502/);
+    }
     await writeFile(
       join(dir, "summary.json"),
       JSON.stringify({ ...summary, status: "failed" }),
     );
     for (const name of [
       "social-errors-webkit.json",
-      "failure-navigation-reload.json",
+      "failure-navigation-firefox-reload.json",
     ]) {
       await writeFile(join(dir, name), '{"frames":["private fixture detail"]}');
     }
