@@ -54,6 +54,7 @@ export async function recoverBundle(
   image: string,
   version: string,
   secret: string,
+  integrations: Record<string, string> = {},
 ) {
   const snapshot = join(cwd, "snapshot");
   const inventory = join(cwd, "inventory");
@@ -77,8 +78,8 @@ export async function recoverBundle(
     appImage: image,
     authSecretSource: "injected",
     domainAndIntegrations:
-      "Isolated fixture on loopback. Outbound providers off.",
-    environment: { BETTER_AUTH_SECRET: secret },
+      "Isolated fixture. Only local identity and mail providers allowed.",
+    environment: { ...integrations, BETTER_AUTH_SECRET: secret },
   };
   const pack = () =>
     command("bash", [
@@ -117,10 +118,14 @@ export async function recoverBundle(
     await readFile(join(restore, "inventory.json"), "utf8"),
   );
   assert(saved.appImage === image && saved.appVersion === version);
-  assert(saved.environment.BETTER_AUTH_SECRET === secret);
+  // Do not embed the inventory or password in an assertion diff.
+  assert(
+    JSON.stringify(saved.environment) === JSON.stringify(config.environment),
+  );
   assert.equal(await readFile(join(restore, "source.json"), "utf8"), source);
   return {
     dump: join(restore, "feedbackland.dump"),
     auth: saved.environment.BETTER_AUTH_SECRET as string,
+    environment: saved.environment as Record<string, string>,
   };
 }

@@ -16,6 +16,7 @@ import {
   type Page,
 } from "playwright";
 import { command, eventually, toolEnvironment } from "./run";
+import { recoverBundle } from "./p13-recovery";
 import { submitSetup, fixturePassword } from "./setup-browser";
 import { frameOn, signIn } from "./v3-auth";
 import { createAuthWidgetHost } from "./widget-host";
@@ -647,6 +648,7 @@ export async function phaseFour(
   runId: string,
   artifacts: string,
   check: Check,
+  restoreCredentials = false,
 ) {
   assert.equal(
     process.platform,
@@ -696,7 +698,7 @@ export async function phaseFour(
       (value) => value.includes("accepting connections"),
     );
     const dbInfo = JSON.parse(await docker("inspect", database))[0];
-    const dbUrl = `postgres://postgres:fixture-only@127.0.0.1:${dbInfo.NetworkSettings.Ports["5432/tcp"][0].HostPort}/postgres`;
+    let dbUrl = `postgres://postgres:fixture-only@127.0.0.1:${dbInfo.NetworkSettings.Ports["5432/tcp"][0].HostPort}/postgres`;
     pool = new Pool({ connectionString: dbUrl });
     await pool.query("create database contracts");
     await check("social/recovery-reset-handoff-contracts", async () => {
@@ -800,6 +802,23 @@ export async function phaseFour(
     );
     const setupCode = randomBytes(32).toString("hex"),
       recoveryCode = randomBytes(32).toString("hex");
+    let restored = false;
+    let integrations: Record<string, string> = {
+      APP_URL: board,
+      OIDC_ISSUER: mock.issuer,
+      OIDC_CLIENT_ID: "fixture-client",
+      OIDC_CLIENT_SECRET: "fixture-secret",
+      OIDC_NAME: "Fixture SSO",
+      GOOGLE_CLIENT_ID: "fixture-google",
+      GOOGLE_CLIENT_SECRET: "fixture-secret",
+      MICROSOFT_CLIENT_ID: "fixture-microsoft",
+      MICROSOFT_CLIENT_SECRET: "fixture-secret",
+      SMTP_URL: `smtp://localhost:${smtp}`,
+      SMTP_FROM: "Fixture <fixture@fixture.invalid>",
+      ...(restoreCredentials
+        ? { BETTER_AUTH_SECRET: randomBytes(32).toString("hex") }
+        : {}),
+    };
     const startReplica = async (
       suffix: string,
       listen: number,
@@ -832,30 +851,11 @@ export async function phaseFour(
         `DATABASE_URL=${dbUrl}`,
         "-e",
         "DATABASE_POOL_MAX=2",
-        ...(configured ? ["-e", `APP_URL=${board}`] : []),
-        "-e",
-        `SETUP_CODE=${setupCode}`,
+        ...Object.entries(integrations)
+          .filter(([name]) => configured || name !== "APP_URL")
+          .flatMap(([name, value]) => ["-e", name + "=" + value]),
+        ...(restored ? [] : ["-e", `SETUP_CODE=${setupCode}`]),
         ...(recovery ? ["-e", `RECOVERY_CODE=${recoveryCode}`] : []),
-        "-e",
-        `OIDC_ISSUER=${mock.issuer}`,
-        "-e",
-        "OIDC_CLIENT_ID=fixture-client",
-        "-e",
-        "OIDC_CLIENT_SECRET=fixture-secret",
-        "-e",
-        "OIDC_NAME=Fixture SSO",
-        "-e",
-        "GOOGLE_CLIENT_ID=fixture-google",
-        "-e",
-        "GOOGLE_CLIENT_SECRET=fixture-secret",
-        "-e",
-        "MICROSOFT_CLIENT_ID=fixture-microsoft",
-        "-e",
-        "MICROSOFT_CLIENT_SECRET=fixture-secret",
-        "-e",
-        `SMTP_URL=smtp://localhost:${smtp}`,
-        "-e",
-        "SMTP_FROM=Fixture <fixture@fixture.invalid>",
         image,
       );
       await eventually(
@@ -1125,6 +1125,145 @@ export async function phaseFour(
         automaticRetryWithoutEpochChange: true,
       };
     });
+    // Restore before the mail and three-engine OIDC checks. Both replicas
+    // must use the restored DB and inventory for every subsequent assertion.
+    if (restoreCredentials)
+      await check("social/encrypted-integration-restore", async () => {
+        const identity = JSON.parse(
+          await docker(
+            "exec",
+            project + "-a",
+            "cat",
+            "/app/build-identity.json",
+          ),
+        );
+        for (const suffix of ["a", "b"]) {
+          const name = project + "-" + suffix;
+          await docker("stop", name);
+          await docker("rm", name);
+          containers.splice(containers.indexOf(name), 1);
+        }
+        await pool!.end();
+        pool = undefined;
+        await docker(
+          "cp",
+          "scripts/backup-board.sh",
+          database + ":/tmp/backup-board.sh",
+        );
+        await docker(
+          "exec",
+          database,
+          "sh",
+          "-ec",
+          "umask 077; printf '%s\n' '[board]' 'host=/var/run/postgresql' 'dbname=postgres' 'user=postgres' > /tmp/pg-services",
+        );
+        const archive = await docker(
+          "exec",
+          "-e",
+          "PGSERVICEFILE=/tmp/pg-services",
+          database,
+          "sh",
+          "/tmp/backup-board.sh",
+          "service",
+          "board",
+          "Fixture board",
+          "/tmp",
+        );
+        assert.match(archive, /^\/tmp\/board-[a-zA-Z0-9-]+$/);
+        const dump = join(directory, "source.dump");
+        await docker(
+          "cp",
+          database + ":" + archive + "/feedbackland.dump",
+          dump,
+        );
+        const read = (name: string) =>
+          docker("exec", database, "cat", archive + "/" + name);
+        const bundle = await recoverBundle(
+          directory,
+          dump,
+          (await read("sha256.txt")).split(" ")[0],
+          await read("source.json"),
+          await read("contents.txt"),
+          image,
+          identity.version,
+          integrations.BETTER_AUTH_SECRET,
+          integrations,
+        );
+        await docker("cp", bundle.dump, database + ":/tmp/recovered.dump");
+        await docker(
+          "exec",
+          database,
+          "createdb",
+          "-U",
+          "postgres",
+          "social_restored",
+        );
+        await docker(
+          "exec",
+          database,
+          "pg_restore",
+          "-U",
+          "postgres",
+          "-d",
+          "social_restored",
+          "--no-owner",
+          "--no-privileges",
+          "--no-comments",
+          "--single-transaction",
+          "--exit-on-error",
+          "/tmp/recovered.dump",
+        );
+        dbUrl = dbUrl.replace(/\/postgres$/, "/social_restored");
+        pool = new Pool({ connectionString: dbUrl });
+        assert.equal(
+          (await pool.query("select current_database() as name")).rows[0].name,
+          "social_restored",
+        );
+        integrations = bundle.environment;
+        restored = true;
+        for (const [suffix, listen] of [
+          ["a", a],
+          ["b", b],
+        ] as const) {
+          await startReplica(suffix, listen);
+          const headers = { "x-fixture-replica": suffix.toUpperCase() };
+          const session = await adminContext.request.get(
+            board + "/api/auth/get-session",
+            { headers },
+          );
+          assert.equal(session.status(), 200);
+          assert.equal(
+            (await session.json()).user.email,
+            "admin@fixture.invalid",
+          );
+          await eventually(
+            async () => {
+              const response = await adminContext.request.get(
+                board + "/api/settings",
+                { headers },
+              );
+              assert.equal(
+                response.headers()["x-fixture-replica"],
+                suffix.toUpperCase(),
+              );
+              const { capabilities } = await response.json();
+              return (
+                capabilities.smtp &&
+                capabilities.socialProviders.includes("oidc")
+              );
+            },
+            Boolean,
+            15000,
+          );
+        }
+        return {
+          newDatabase: true,
+          preservedSession: true,
+          replicas: 2,
+          inventory: "age",
+          oidcAndSmtpReady: true,
+        };
+      });
     await check("social/mail-reset-links", () =>
       mailContracts(
         browser!,

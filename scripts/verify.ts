@@ -127,7 +127,8 @@ async function main() {
     if (values.phase !== "0") await phaseOne(image, runId, check);
     if (phase >= 2) await phaseTwo(image, directory, check);
     if (phase >= 3) await phaseThree(image, runId, directory, check);
-    if (phase >= 4) await phaseFour(image, runId, directory, check);
+    if (phase >= 4)
+      await phaseFour(image, runId, directory, check, values.phase === "6");
     if (phase >= 5) await phaseFive(image, runId, directory, check);
     if (values.phase === "6") {
       await check(
