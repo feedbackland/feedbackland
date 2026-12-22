@@ -1,9 +1,15 @@
 {
-  "pattern": "(?<![\\w./-])orgs?\\b|orgid|orgname|orgurl|orgsubdomain|isclaimed|user_org|userorg|platform-?urls?|platformid|subdomain|maindomain|claimorg|createorg|getorg|updateorg|useorg|globalorgstate|organi[sz]ation|(?<!microsoft_)tenant(?!_?id)|isselfhosted|self_hosted|vercel|feedbackland\\.com",
+  "pattern": "(?<![\\w./-])orgs?\\b|orgpage|orgid|orgname|orgurl|orgsubdomain|isclaimed|user_org|userorg|platform-?urls?|platformid|subdomain|maindomain|claimorg|createorg|getorg|updateorg|useorg|globalorgstate|organi[sz]ation|(?<!microsoft_)tenant(?!_?id)|isselfhosted|self_hosted|vercel|feedbackland\\.com",
   "maliciousReference": "\nconst bypass = process.env.VERCEL_URL;\n",
   "maliciousComputed": "\nconst bypass = process.env[['VER', 'CEL_URL'].join('')];\n",
   "maliciousLiteral": "\nconst bypass = 'VERCEL_URL';\n",
   "removedRoute": "/api/user/upsert-user",
+  "removedProject": ".vercel",
   "reviewBase": "origin/single-tenant-self-hosting",
-  "widgetPattern": "platformid|feedbackland\\.com|DEFAULT_BOARD_DOMAIN|DEFAULT_API_ENDPOINT"
+  "widgetPattern": "platformid|feedbackland\\.com|DEFAULT_BOARD_DOMAIN|DEFAULT_API_ENDPOINT",
+  "corpusPhrases": {
+    "scripts/fixtures/moderation-held-out.json": "fake-tenant-eviction-notice",
+    "scripts/fixtures/moderation-baseline-2026-12-03-second.json": "no authority from the tenant, but sign the meeting register"
+  },
+  "migrationPhrase": "Replace `platformId` with `url`."
 }

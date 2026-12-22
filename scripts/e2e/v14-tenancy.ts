@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile, lstat } from "node:fs/promises";
 import ts from "@typescript/typescript6";
 import { command } from "./run";
 
@@ -14,21 +13,11 @@ const roots = [
   "trpc",
   "db",
   "scripts",
-  "feedbackland-react/src",
+  "feedbackland-react",
+  "proxy.ts",
+  "instrumentation.ts",
+  "next.config.ts",
 ];
-async function files(directory: string): Promise<string[]> {
-  return (
-    await Promise.all(
-      (await readdir(directory, { withFileTypes: true })).map((entry) =>
-        entry.isDirectory()
-          ? files(join(directory, entry.name))
-          : /\.(ts|tsx|mjs|css)$/.test(entry.name)
-            ? [join(directory, entry.name).replaceAll("\\", "/")]
-            : [],
-      ),
-    )
-  ).flat();
-}
 function maskEnvironmentLiterals(source: string, expected: string[]) {
   const ast = ts.createSourceFile(
     "config.ts",
@@ -137,15 +126,53 @@ export async function removal() {
     await readFile("ci/fixtures/auth-environment.json", "utf8"),
   );
   const pattern = new RegExp(fixture.pattern, "i");
-  const sources = [
-    ...(await Promise.all(roots.map(files))).flat(),
-    "proxy.ts",
-    "instrumentation.ts",
-    "next.config.ts",
-  ];
+  // Use Git's source inventory so ignored build products never enter the
+  // scan. Scan extensionless files and operational scripts as well as TS.
+  const paths = (
+    await command("git", [
+      "ls-files",
+      "-z",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "--",
+      ...roots,
+      fixture.removedProject,
+    ])
+  )
+    .split("\0")
+    .filter(Boolean);
+  for (const root of roots)
+    assert(
+      paths.some((path) => path === root || path.startsWith(root + "/")),
+      "Missing source root " + root,
+    );
+  assert(
+    !(await readFile(".gitignore", "utf8")).includes(fixture.removedProject),
+  );
+  const sources: string[] = [];
   const violations: string[] = [];
-  for (const file of sources) {
+  for (const file of paths) {
+    if (pattern.test(file)) violations.push(file);
+    assert((await lstat(file)).isFile(), "Unexpected source link: " + file);
+    // Only the binary test media and frozen vector payload are non-text.
+    if (
+      /^scripts\/fixtures\/moderation-media\/[^/]+\.(png|gif)$/.test(file) ||
+      file === "scripts/e2e/fixtures/signed-search-vectors.f32.gz"
+    )
+      continue;
+    sources.push(file);
     let source = await readFile(file, "utf8");
+    // Exempt only the first exact occurrence of two natural-language phrases.
+    if (Object.hasOwn(fixture.corpusPhrases, file))
+      source = source.replace(fixture.corpusPhrases[file], "");
+    if (file === "feedbackland-react/README.md") {
+      // V15 allows the retired property only inside this migration section.
+      source = source.replace(
+        /^## Migrating from 2\.x\r?\n(?:^(?!##? ).*(?:\r?\n|$))*/m,
+        (section) => section.replace(fixture.migrationPhrase, ""),
+      );
+    }
     if (/\.(ts|tsx)$/.test(file)) {
       const ast = ts.createSourceFile(
         file,
@@ -213,9 +240,9 @@ export async function removal() {
       source = maskEnvironmentLiterals(source, expected);
     if (!file.startsWith("scripts/"))
       assert.doesNotMatch(source, /NEXT_PUBLIC_|supabase/i, file);
-    if (file.startsWith("feedbackland-react/src/"))
+    if (file.startsWith("feedbackland-react/"))
       assert.doesNotMatch(source, new RegExp(fixture.widgetPattern, "i"), file);
-    if (pattern.test(file) || pattern.test(source)) violations.push(file);
+    if (pattern.test(source)) violations.push(file);
     if (
       !file.startsWith("scripts/") &&
       !["lib/config.ts", "instrumentation.ts", "next.config.ts"].includes(file)
@@ -307,6 +334,7 @@ export async function removal() {
     { timeout: 180_000 },
   );
   return {
+    scannedPaths: paths.length,
     scannedFiles: sources.length,
     literalExceptions: expected.length,
     computedOrExtraReferences: "rejected",
