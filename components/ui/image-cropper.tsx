@@ -1,6 +1,11 @@
 "use client";
 
-import React, { useRef, useState, type SyntheticEvent } from "react";
+import React, {
+  useCallback,
+  useRef,
+  useState,
+  type SyntheticEvent,
+} from "react";
 import ReactCrop, {
   centerCrop,
   makeAspectCrop,
@@ -87,19 +92,34 @@ function getCroppedImg(
 
 export function ImageCropper({
   open,
-  imageSrc,
+  file,
   onClose,
   onCrop,
   committing,
 }: {
   committing: boolean;
   open: boolean;
-  imageSrc: string | null;
+  file: File;
   onClose: () => void;
   onCrop: (croppedImage: Blob) => Promise<void>;
 }) {
   const aspect = 1;
   const imgRef = useRef<HTMLImageElement | null>(null);
+  // Only preview the locally selected raster file. Tie the object URL to
+  // the image node so closing or replacing the preview releases it.
+  const preview = useCallback(
+    (image: HTMLImageElement | null) => {
+      if (!image) return;
+      const url = URL.createObjectURL(file);
+      imgRef.current = image;
+      image.src = url;
+      return () => {
+        imgRef.current = null;
+        URL.revokeObjectURL(url);
+      };
+    },
+    [file],
+  );
   const [crop, setCrop] = useState<Crop>();
   const [completedCrop, setCompletedCrop] = useState<PixelCrop>();
   const [error, setError] = useState("");
@@ -155,10 +175,9 @@ export function ImageCropper({
             {/* ReactCrop needs the original local blob and intrinsic pixel size. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              ref={imgRef}
+              ref={preview}
               className="block h-auto max-h-96 max-w-full rounded-none"
               alt="Image Cropper"
-              src={imageSrc || undefined}
               onLoad={onImageLoad}
               onError={() => {
                 setCompletedCrop(undefined);

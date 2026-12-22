@@ -16,7 +16,7 @@ export function Logo() {
     { capabilities } = useSettings(),
     update = useUpdateSettings();
   const [draft, setDraft] = useState<{
-    url: string;
+    file: File;
     revision: string;
     controller: AbortController;
   } | null>(null);
@@ -27,10 +27,7 @@ export function Logo() {
     [savingSettings, setSavingSettings] = useState(false);
   useEffect(
     () => () => {
-      if (draft) {
-        draft.controller.abort();
-        URL.revokeObjectURL(draft.url);
-      }
+      draft?.controller.abort();
     },
     [draft],
   );
@@ -100,7 +97,7 @@ export function Logo() {
               if (current === selection.current) {
                 setError("");
                 setDraft({
-                  url: URL.createObjectURL(file),
+                  file,
                   revision,
                   controller: new AbortController(),
                 });
@@ -140,7 +137,7 @@ export function Logo() {
       {draft && (
         <ImageCropper
           open
-          imageSrc={draft.url}
+          file={draft.file}
           committing={savingSettings}
           onClose={() => {
             if (committing.current) return;
