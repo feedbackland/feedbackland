@@ -214,6 +214,25 @@ Separate audits of both committed workspaces with the same npm options found
 push message separately reported 85 alerts on the default branch. The
 repository owner controls remediation there. This PR remains open.
 
+A repeat npm audit on December 22 at 20:46 UTC reported 48 affected packages
+on the same main revision and four on `551f5892`. All four PR findings
+traced to `domutils`. The [upstream advisory](https://github.com/advisories/GHSA-42h4-gpjh-8xhf)
+lists 4.1.0 as the first fixed release and no fix for 3.x. The lockfile now
+selects 4.1.2 throughout. The [override](../../../package.json) applies only
+to `htmlparser2@10.1.0`, which still requests 3.x through the text converter
+and sanitizer types. Remove it when both consumers use a patched dependency
+without it. The widget package has no new dependency.
+
+An independent clean installation on Node 24 with npm 11.19.1 resolved
+one copy of `domutils`. The full npm audit, including development and optional
+dependencies, found zero affected packages. Local comparisons used 32 HTML
+patterns with 15 text samples. Sanitized HTML, image references, plain text,
+CSS selection and React server markup matched before and after the update
+in all 480 cases. [The cumulative regression](../../../scripts/e2e/surface-content.ts)
+checks formatted text, links, lists, international characters, images and
+reading back the stored HTML. The audit counts describe the advisory data
+available at the time of each check.
+
 [CodeQL flagged six locations](https://github.com/feedbackland/feedbackland/runs/157598980872)
 on `256100b6`. The [recheck](https://github.com/feedbackland/feedbackland/runs/157605096895)
 on `071090c7` reported no new alerts. The analysis job warned that the

@@ -224,8 +224,9 @@ the [installation guide sequence](deploy/retirement/RUNBOOK.md#stable-release)
 before tagging the first stable server and widget.
 
 On the protected #10 branch, include `[public-checks]` in a push commit
-message to rehearse verification with a pinned public dependency and the
-signed 2.12.1 widget. The same step records only public sign-in page status
+message to run the same lockfile audit as both release workflows before
+building the widget. The registry check then verifies a pinned public
+dependency and the signed 2.12.1 widget. It records public sign-in page status
 and opener policies. Recheck unavailable pages and redirects manually.
 These probes neither authenticate users nor validate a new publisher.
 

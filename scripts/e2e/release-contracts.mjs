@@ -383,14 +383,21 @@ assert.deepEqual(
 assert.equal(probe.steps[0].with["persist-credentials"], false);
 assert.equal(probe.steps[1].with["package-manager-cache"], false);
 assert.deepEqual(probe.steps[2].env, { GH_TOKEN: "${{ github.token }}" });
-for (const job of [guard, widget.jobs.verify]) {
-  const audit = job.steps.find(
-    (s) =>
-      s.run ===
-      "npm audit --package-lock-only --include=dev --include=optional --workspaces --include-workspace-root --audit-level=low --ignore-scripts",
+for (const job of [guard, widget.jobs.verify, acceptance.jobs.widget]) {
+  const command =
+    "npm audit --package-lock-only --include=dev --include=optional --workspaces --include-workspace-root --audit-level=low --ignore-scripts";
+  const audits = job.steps.filter((step) => step.run === command);
+  assert.equal(
+    audits.length,
+    1,
+    "Rehearsal and publication must use the same release audit",
   );
-  assert(audit, "Both release paths must audit the locked workspaces");
-  assert(!audit.if && !audit["continue-on-error"] && !audit.env);
+  const [audit] = audits;
+  assert(!audit["continue-on-error"] && !audit.env);
+  if (job === acceptance.jobs.widget) {
+    assert.equal(audit.if, publicCheck.if);
+    assert(consumers.indexOf(audit) < consumerIndex);
+  } else assert(!audit.if);
 }
 assert.deepEqual(guard.permissions, { ...guardPermissions, packages: "read" });
 assert.deepEqual(build.permissions, { ...guardPermissions, packages: "write" });

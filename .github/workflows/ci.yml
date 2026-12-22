@@ -107,6 +107,12 @@ jobs:
         with:
           node-version: "24"
       - run: npm ci --no-audit --no-fund
+      - name: Audit the locked workspaces with the release policy
+        if: >-
+          github.event_name == 'push' && github.repository == 'feedbackland/feedbackland' &&
+          github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
+          contains(github.event.head_commit.message, '[public-checks]')
+        run: npm audit --package-lock-only --include=dev --include=optional --workspaces --include-workspace-root --audit-level=low --ignore-scripts
       - run: npm run build -w feedbackland-react
       - run: docker build --target browsers -f ci/phase-six-runner.Dockerfile --tag feedbackland:widget-browsers .
       - id: consumer
