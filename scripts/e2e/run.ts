@@ -1,20 +1,42 @@
-import { spawn } from "node:child_process";
+import { spawn, type SpawnOptions } from "node:child_process";
 
-// Never treat a path supplied by a fixture, repository or environment as
-// an executable. Reuse this runner's Node binary and pass arguments directly.
-const programs = [
-  process.execPath,
-  "age",
-  "age-keygen",
-  "bash",
-  "docker",
-  "git",
-  "npm",
-  "openssl",
-  "sha256sum",
-  "tar",
-  "taskkill",
-];
+// Keep executable names fixed. The two shell scripts take positional
+// arguments only and cannot be replaced with a command string or options.
+function start(program: string, args: string[], options: SpawnOptions) {
+  switch (program) {
+    case process.execPath:
+      return spawn(process.execPath, args, options);
+    case "age":
+      return spawn("age", args, options);
+    case "age-keygen":
+      return spawn("age-keygen", args, options);
+    case "docker":
+      return spawn("docker", args, options);
+    case "git":
+      return spawn("git", args, options);
+    case "npm":
+      return spawn("npm", args, options);
+    case "openssl":
+      return spawn("openssl", args, options);
+    case "sha256sum":
+      return spawn("sha256sum", args, options);
+    case "tar":
+      return spawn("tar", args, options);
+    case "taskkill":
+      return spawn("taskkill", args, options);
+    case "bash": {
+      const [script, ...parameters] = args;
+      if (
+        script === "scripts/ops/copy-recovery.sh" ||
+        script === "scripts/ops/pack-recovery.sh"
+      )
+        return spawn("bash", ["--", script, ...parameters], options);
+      throw new Error("Unrecognized recovery script");
+    }
+    default:
+      throw new Error("Unrecognized test executable");
+  }
+}
 
 /** Child tools receive OS/tool configuration, never inherited app credentials. */
 export function toolEnvironment(
@@ -43,8 +65,6 @@ export async function command(
     input?: string;
   } = {},
 ): Promise<string> {
-  const executable = programs.find((name) => name === program);
-  if (!executable) throw new Error("Unrecognized test executable");
   const timeout = options.timeout ?? 120_000;
   const limit = options.maxOutputBytes ?? 8 * 1024 * 1024;
   if (
@@ -57,7 +77,7 @@ export async function command(
       "Command timeout and output limit must be positive integers",
     );
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, {
+    const child = start(program, args, {
       shell: false,
       cwd: options.cwd,
       env: toolEnvironment(options.env),

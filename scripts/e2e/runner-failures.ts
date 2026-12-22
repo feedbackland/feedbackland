@@ -117,6 +117,10 @@ async function main() {
   }
   for (const program of [join(tmpdir(), "git"), "git --version", "", "./node"])
     await assert.rejects(command(program, []), /Unrecognized test executable/);
+  await assert.rejects(
+    command("bash", ["-c", "exit 0"]),
+    /Unrecognized recovery script/,
+  );
   const literal = "path with spaces & punctuation";
   assert.equal(
     await command(process.execPath, [
