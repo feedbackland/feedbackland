@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Test only. The registry, disposable key, empty signing service configuration
 # and loopback HTTP are confined to this job. Never called by a release.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "Registry rehearsal stopped on line $LINENO for $ARCH" >&2' ERR
 [[ $ARCH == amd64 || $ARCH == arm64 ]]
 umask 077
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/registry-check.XXXXXXXX")
@@ -14,7 +15,8 @@ cleanup() {
 }
 trap cleanup EXIT
 container=$(docker run --rm --detach --publish 127.0.0.1::5000 registry:3@sha256:5632e29d4a6e320ed59c1a137df0eb5180f5902d27f737f7ff0e337b5c4efa04)
-host=$(docker port "$container" 5000/tcp)
+host=$(docker inspect --format '{{json .NetworkSettings.Ports}}' "$container" | jq -er '
+  .["5000/tcp"] | select(length == 1) | .[0] | .HostIp + ":" + .HostPort')
 [[ $host =~ ^127\.0\.0\.1:[0-9]+$ ]]
 curl --noproxy '*' --retry 8 --retry-all-errors --retry-delay 1 --max-time 5 --fail --silent --show-error "http://$host/v2/" > /dev/null
 image="$host/feedbackland/test"
@@ -23,15 +25,20 @@ export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 mkdir "$DOCKER_CONFIG"
 digest=$(jq -er .indexDigest "$ARCH.json")
 [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+echo "Copying $ARCH index by digest to the loopback registry"
 oras cp --to-plain-http --from-oci-layout "$RUNNER_TEMP/staged@$digest" "$image" >/dev/null
-test "$(oras resolve --plain-http "$image@$digest")" = "$digest"
+observed=$(oras resolve --plain-http "$image@$digest")
+echo "Resolved $observed, expected $digest"
+test "$observed" = "$digest"
 # Distribution 3 stores the tags directory lazily. An existing digest
 # with no tags returns NAME_UNKNOWN until the first tag is written.
 status=$(curl --silent --show-error --output "$scratch/tags" \
   --write-out '%{http_code}' "http://$host/v2/feedbackland/test/tags/list")
 case $status in
-  200) jq -e '.name=="feedbackland/test" and (.tags==[] or .tags==null)' "$scratch/tags" >/dev/null ;;
-  404) jq -e '[.errors[].code]==["NAME_UNKNOWN"]' "$scratch/tags" >/dev/null ;;
+  200) jq -ce '{name, tags}' "$scratch/tags"
+       jq -e '.name=="feedbackland/test" and (.tags==[] or .tags==null)' "$scratch/tags" >/dev/null ;;
+  404) jq -ce '[.errors[].code]' "$scratch/tags"
+       jq -e '[.errors[].code]==["NAME_UNKNOWN"]' "$scratch/tags" >/dev/null ;;
   *) echo "Unexpected registry status $status" >&2; exit 1 ;;
 esac
 
