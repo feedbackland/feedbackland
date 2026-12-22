@@ -17,6 +17,15 @@ spec:
       spec:
         source:
           image: pgvector/pgvector:pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+        ports:
+          - id: database
+            port: 5432
+            type: TCP
+        portForwarding:
+          enabled: false
+        healthCheck:
+          type: TCP
+          port: database
         volumes:
           - id: data
             dir: /var/lib/postgresql
@@ -31,6 +40,8 @@ spec:
             readonly: true
     - name: Feedbackland
       template: PREBUILT
+      dependencies:
+        - PostgreSQL
       domainKey: PUBLIC_DOMAIN
       spec:
         source:
@@ -39,6 +50,11 @@ spec:
           - id: web
             port: 3000
             type: HTTP
+        healthCheck:
+          type: HTTP
+          port: web
+          http:
+            path: /api/health
         env:
           PORT:
             default: "3000"

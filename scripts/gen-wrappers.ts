@@ -369,6 +369,10 @@ generated.zeabur = {
           template: "PREBUILT",
           spec: {
             source: { image: pg },
+            // Zeabur forwards declared TCP ports publicly by default.
+            ports: [{ id: "database", port: 5432, type: "TCP" }],
+            portForwarding: { enabled: false },
+            healthCheck: { type: "TCP", port: "database" },
             volumes: [{ id: "data", dir: data }],
             env: {
               POSTGRES_DB: { default: database },
@@ -384,10 +388,16 @@ generated.zeabur = {
         {
           name: title,
           template: "PREBUILT",
+          dependencies: ["PostgreSQL"],
           domainKey: "PUBLIC_DOMAIN",
           spec: {
             source: { image },
             ports: [{ id: "web", port, type: "HTTP" }],
+            healthCheck: {
+              type: "HTTP",
+              port: "web",
+              http: { path: "/api/health" },
+            },
             env: envMap({
               ...runtime,
               DATABASE_URL: "${BOARD_DATABASE_URL}",

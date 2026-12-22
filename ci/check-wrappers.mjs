@@ -210,12 +210,28 @@ assert.throws(() => generate({ ...input, databaseServiceName: "bad\nname" }));
 const zeabur = doc("zeabur/template.yaml");
 const [db, app] = zeabur.spec.services;
 images(app.spec.source.image, db.spec.source.image);
+assert.deepEqual(app.dependencies, [db.name]);
 assert.equal(app.domainKey, zeabur.spec.variables[0].key);
-assert.equal(app.spec.ports[0].port, 3000);
-assert(!db.spec.ports);
+assert.deepEqual(app.spec.ports, [{ id: "web", port: 3000, type: "HTTP" }]);
+assert.deepEqual(app.spec.healthCheck, {
+  type: "HTTP",
+  port: "web",
+  http: { path: "/api/health" },
+});
+assert.equal(app.spec.env.APP_URL.default, "https://${PUBLIC_DOMAIN}");
+assert(!db.domainKey);
+assert.deepEqual(db.spec.ports, [{ id: "database", port: 5432, type: "TCP" }]);
+assert.deepEqual(db.spec.portForwarding, { enabled: false });
+assert.deepEqual(db.spec.healthCheck, { type: "TCP", port: "database" });
 assert.equal(db.spec.volumes[0].dir, "/var/lib/postgresql");
 assert.equal(app.spec.env.DATABASE_URL.default, "${BOARD_DATABASE_URL}");
-assert(db.spec.env.BOARD_DATABASE_URL.expose);
+assert.deepEqual(db.spec.env.POSTGRES_PASSWORD, { default: "${PASSWORD}" });
+assert.deepEqual(db.spec.env.BOARD_DATABASE_URL, {
+  default:
+    "postgres://postgres:${POSTGRES_PASSWORD}@${CONTAINER_HOSTNAME}:5432/feedbackland",
+  expose: true,
+  readonly: true,
+});
 
 const cap = doc("caprover/feedbackland.yml");
 const web = cap.services["$$cap_appname"];
