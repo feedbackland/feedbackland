@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
@@ -20,6 +20,21 @@ const docker = (...args: string[]) =>
   command("docker", args, { timeout: 180000 });
 
 async function ingress(dir: string, hostDir: string) {
+  // Read the two files from the build artifact before accepting any requests.
+  // The HTTP handler can only select one of these buffers.
+  const entries = await readdir(hostDir, { withFileTypes: true });
+  assert(entries.some((e) => e.isFile() && e.name === "index.html"));
+  assert(entries.some((e) => e.isDirectory() && e.name === "assets"));
+  const assets = await readdir(join(hostDir, "assets"), {
+    withFileTypes: true,
+  });
+  assert.equal(assets.length, 1);
+  const [script] = assets;
+  assert(script.isFile() && /^index-[\w-]+\.js$/.test(script.name));
+  const scriptPath = "/assets/" + script.name;
+  const html = await readFile(join(hostDir, "index.html"));
+  assert(html.includes('src="' + scriptPath + '"'));
+  const js = await readFile(join(hostDir, "assets", script.name));
   const key = join(dir, "test.key"),
     cert = join(dir, "test.crt");
   await command("openssl", [
@@ -45,18 +60,16 @@ async function ingress(dir: string, hostDir: string) {
     (req, res) => {
       const host = req.headers.host?.split(":")[0];
       if (host === "host.independent.test") {
-        const file = req.url === "/" ? "index.html" : req.url?.slice(1);
-        if (!file || !/^(index\.html|assets\/[\w.-]+\.js)$/.test(file))
+        if (req.method !== "GET") return res.writeHead(405).end();
+        const isScript = req.url === scriptPath;
+        if (!isScript && req.url !== "/" && req.url !== "/index.html")
           return res.writeHead(404).end();
         res.setHeader(
           "Content-Type",
-          file.endsWith(".js") ? "text/javascript" : "text/html",
+          isScript ? "text/javascript" : "text/html",
         );
         res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-        void readFile(join(hostDir, file)).then(
-          (data) => res.end(data),
-          () => res.writeHead(404).end(),
-        );
+        res.end(isScript ? js : html);
         return;
       }
       if (
@@ -153,6 +166,14 @@ async function emailSignIn(page: Page, origin: string) {
 
 async function submit(page: Page, base: string, host: string) {
   await page.goto(host);
+  assert.deepEqual(
+    await page.evaluate(async () => [
+      (await fetch("/assets/unknown.js")).status,
+      (await fetch("/index.html?unrecognized")).status,
+      (await fetch("/", { method: "POST" })).status,
+    ]),
+    [404, 404, 405],
+  );
   await page.getByLabel("Board origin").fill(base);
   await page.getByRole("button", { name: "Load widgets" }).click();
   let requests = 0;
