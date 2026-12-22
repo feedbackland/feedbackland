@@ -158,3 +158,42 @@ CSS selection to [css-what 8.1.0](https://github.com/advisories/GHSA-4x64-245j-5
 The two affected [semver ranges](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)
 now resolve to 6.3.2 and 7.8.6. A fresh full npm audit returned zero findings.
 Recheck the latest branch and proposed merge on PR #10 after every change.
+
+### Security and browser rechecks
+
+The [new main commit](https://github.com/feedbackland/feedbackland/commit/99e3d0eeca1b72f2770a209e7fb4000b0ff0dd05)
+added a Dependabot template with an empty ecosystem. PR #10 incorporates that
+base and [configures the shared npm lockfile](../../../.github/dependabot.yml).
+GitHub [accepted the configuration](https://github.com/feedbackland/feedbackland/runs/157598155720).
+Separate audits of both committed workspaces with the same npm options found
+43 affected packages on that main revision and zero on `0c031e34`. The GitHub
+push message separately reported 85 alerts on the default branch. The
+repository owner controls remediation there. This PR remains open.
+
+[CodeQL flagged six locations](https://github.com/feedbackland/feedbackland/runs/157598980872)
+on `256100b6`. The [recheck](https://github.com/feedbackland/feedbackland/runs/157605096895)
+on `071090c7` reported no new alerts. The analysis job warned that the
+large PR prevented retrieval of the complete diff. All seven automated
+review threads were resolved. These checks cover different questions from
+independent release review.
+
+- Native records require exact SPDX and SLSA v1 predicate identifiers.
+  Both previous distribution archives passed. Substring and suffix matches
+  fail the new tests.
+- Recovery accepts the pinned SDK's salted verifier format. The existing
+  fingerprint, encrypted AI settings and provider key identifiers remain
+  compatible. A local SDK check verified a fresh password and confirmed
+  that writing it twice produces different recovery fingerprints.
+- The fixture relay accepts one canonical numeric port. The runner invokes
+  fixed executables and restricts shell scripts to the two recovery tools.
+  A local encrypted round trip also checked interrupted copy and checksum
+  failures with a space in the directory name.
+- The logo editor draws decoded pixels to a canvas and crops from the original
+  bitmap. A local production build passed upload, cancellation, invalid-file
+  and save checks. The [earlier attachment failure](https://github.com/feedbackland/feedbackland/actions/runs/51043750767/job/157598178143)
+  reproduced locally with HTTP 201 and a 10,001-character draft left intact.
+  A browser trace showed Delete arriving before the editor observed the
+  selection. The test now uses the editor's select-all shortcut and verifies
+  the empty draft, pending upload and final submit state in sequence.
+  The revised sequence passed 75 fresh Chromium contexts on a disposable
+  PostgreSQL 18 board with an actual image upload each time.

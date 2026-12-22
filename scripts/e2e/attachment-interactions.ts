@@ -67,11 +67,20 @@ export async function attachmentInteractions(page: Page, base: string) {
   await expectSubmitEnabled(true);
   await box.fill("a".repeat(10001));
   await expectSubmitEnabled(false);
-  await page.getByRole("alert").filter({ hasText: "10,000" }).waitFor();
-  await box.fill("");
+  const tooLong = page.getByRole("alert").filter({ hasText: "10,000" });
+  await tooLong.waitFor();
+  // fill("") can send Delete while the DOM selection still disagrees with
+  // ProseMirror's cursor. Use the editor's select-all shortcut and observe
+  // the empty draft before testing an image-only submission.
+  await box.press("ControlOrMeta+a");
+  await box.press("Backspace");
+  await tooLong.waitFor({ state: "hidden" });
+  assert.equal((await box.innerText()).trim(), "");
+  await expectSubmitEnabled(false);
   let held = await hold();
   await picker.setInputFiles(gif);
   await held.sent();
+  await pending.waitFor();
   assert.equal(
     await picker.evaluate((el: HTMLInputElement) => el.files?.length),
     0,
@@ -79,6 +88,7 @@ export async function attachmentInteractions(page: Page, base: string) {
   await expectSubmitEnabled(false);
   await held.release();
   await attached.waitFor();
+  await pending.waitFor({ state: "hidden" });
   await expectSubmitEnabled(true);
   const path = await attached.getAttribute("src");
   await box.press("ControlOrMeta+z");
