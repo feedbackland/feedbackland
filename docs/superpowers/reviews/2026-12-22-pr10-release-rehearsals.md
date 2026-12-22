@@ -200,6 +200,33 @@ The Microsoft entry page returned 200 with no opener policy header. These
 were signed-out HEAD requests. Real provider redirects, COOP behavior and
 device sessions still need review.
 
+### Migration from supported 2.x clients
+
+On `26f3e2cb` an independent Linux Chromium 158.0.8127.0 rehearsal used
+the actual npm archives of 2.11.0, 2.12.0 and 2.12.1. All three accepted
+the explicit local board root and a synthetic platform ID. The drawer
+signaled readiness and preserved the visitor session across reload.
+The popover sent one request with the legacy ID and a unique description.
+The browser could read the HTTP 201 acknowledgement and returned ID.
+PostgreSQL contained one matching row per ID and description. No browser
+request left the independent HTTPS host and board running on loopback.
+
+While making this repeatable, Chromium blocked a Playwright-synthesized
+parent document from opening the local board. The [migration check](../../../scripts/e2e/widget-migration.ts)
+uses the real loopback TLS listener for both origins and leaves browser
+network protections enabled. Only the opt-in protected push downloads
+these three archives in the native test. The complete historical inventory
+and each archive's integrity must match before the browser runs the client.
+This tests server-first migration with an explicit URL. It does not carry
+over hosted accounts or data.
+
+The repeatable check passed locally with logout and a second login added
+for all three versions. The initial local probe had waited for a response
+body from the browser automation client after the database write. Reading
+the acknowledgement inside the browser verified the returned ID. The
+repeatable check asserts HTTP status, CORS, the success message, exact
+request body and a single database row for each unique submission.
+
 ## Hosted retirement rehearsal
 
 At `b6d80fdf` the [inventory](../../../ci/retirement-inventory.mjs) covered

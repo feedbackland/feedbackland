@@ -11,7 +11,7 @@ const id = "11111111-2222-4333-8444-555555555555";
 const board = "https://" + id + ".feedbackland.com";
 const endpoint = "https://api.feedbackland.com/api/feedback/create";
 
-async function consumer(input, integrity, minor) {
+async function consumer(input, integrity, minor, root = undefined) {
   checkArchive(input, integrity);
   // 2.0 took children, 2.1–2.5 a React element, later clients a label.
   const trigger =
@@ -44,7 +44,8 @@ async function consumer(input, integrity, minor) {
             import {createRoot} from "react-dom/client";
             import {FeedbackButton} from "legacy-module";
             createRoot(document.querySelector("main")).render(React.createElement(FeedbackButton, {
-              ${trigger}, platformId: "${id}", widget: location.pathname.slice(1)
+              ${trigger}, platformId: "${id}", widget: location.pathname.slice(1),
+              ${root ? "url: " + JSON.stringify(root) : ""}
             }));
           `;
         },
@@ -55,6 +56,23 @@ async function consumer(input, integrity, minor) {
   assert.equal(output.length, 1);
   assert.equal(output[0].type, "chunk");
   return output[0].code;
+}
+
+// Only 2.11+ can use the self-hosted drawer with its explicit root origin.
+// Check the complete pre-3 inventory before fetching any of those archives.
+export async function* migrationClients(origin) {
+  assert.match(origin, /^https:\/\/board\.example\.test:\d+$/);
+  for (const { version, integrity, bytes } of legacyArchives(undefined, {
+    rootUrlOnly: true,
+  })) {
+    const js = await consumer(
+      bytes,
+      integrity,
+      Number(version.split(".")[1]),
+      origin,
+    );
+    yield { version, js, id };
+  }
 }
 
 export async function legacyWidget(browser, port, archive) {

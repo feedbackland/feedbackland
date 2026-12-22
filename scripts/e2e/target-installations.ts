@@ -13,6 +13,7 @@ import { targetEnvironments } from "../../ci/target-environments.mjs";
 import { validateCode } from "../../lib/config";
 import { command, eventually, toolEnvironment } from "./run";
 import { submitSetup, fixturePassword } from "./setup-browser";
+import { verifyWidgetMigration } from "./widget-migration";
 
 type Env = Record<string, string>;
 type Target = { name: string; app: Env; db: Env; alias: string };
@@ -55,12 +56,31 @@ async function ingress(dir: string, hostDir: string) {
     cert,
   ]);
   const upstream = { port: 0, header: "x-forwarded-for", address: "192.0.2.1" };
+  const migration: { js?: string } = {};
   const server = createServer(
     { key: await readFile(key), cert: await readFile(cert) },
     (req, res) => {
       const host = req.headers.host?.split(":")[0];
       if (host === "host.independent.test") {
         if (req.method !== "GET") return res.writeHead(405).end();
+        // Use the real TLS listener for both origins. Browser network-zone
+        // checks apply to the embedding document as well as the board.
+        if (
+          migration.js &&
+          ["/drawer", "/popover", "/legacy.js"].includes(req.url ?? "")
+        ) {
+          const script = req.url === "/legacy.js";
+          res.writeHead(200, {
+            "Content-Type": script ? "text/javascript" : "text/html",
+            "Cross-Origin-Opener-Policy": "same-origin",
+            "Cache-Control": "no-store",
+          });
+          return res.end(
+            script
+              ? migration.js
+              : '<main></main><script type="module" src="/legacy.js"></script>',
+          );
+        }
         const isScript = req.url === scriptPath;
         if (!isScript && req.url !== "/" && req.url !== "/index.html")
           return res.writeHead(404).end();
@@ -117,6 +137,7 @@ async function ingress(dir: string, hostDir: string) {
   const base = "https://board.example.test:" + bound.port;
   return {
     server,
+    migration,
     upstream,
     base,
     custom: "https://custom.example.test:" + bound.port,
@@ -432,6 +453,10 @@ async function installation(
         "2",
       );
     }
+    if (name === "dokploy" && process.env.TEST_WIDGET_MIGRATION === "true") {
+      stage = "2.x widget migration";
+      await verifyWidgetMigration(browser, base, host, sql, edge.migration);
+    }
     console.log(
       "TARGET_REHEARSAL=" +
         JSON.stringify({
@@ -496,6 +521,11 @@ async function main() {
         ],
       });
       try {
+        if (process.env.TEST_WIDGET_MIGRATION === "true")
+          assert.equal(
+            targets.filter((t: Target) => t.name === "dokploy").length,
+            1,
+          );
         for (const target of targets)
           await installation(
             target,

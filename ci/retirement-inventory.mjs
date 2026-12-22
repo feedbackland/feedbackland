@@ -86,11 +86,15 @@ function download(url, limit) {
   );
 }
 
-export function* legacyArchives(releasedIntegrity) {
+export function* legacyArchives(
+  releasedIntegrity,
+  { rootUrlOnly = false } = {},
+) {
   const pack = JSON.parse(download(registry, 8 * 1024 * 1024));
   const clients = inventory(pack, releasedIntegrity);
   // Construct the exact registry URL. Never follow a location from the metadata.
   for (const row of clients) {
+    if (rootUrlOnly && Number(row.version.split(".")[1]) < 11) continue;
     yield {
       ...row,
       bytes: download(

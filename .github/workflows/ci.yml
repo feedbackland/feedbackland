@@ -224,6 +224,11 @@ jobs:
       - name: Rehearse nine target configurations against the local image and packed widget host
         if: matrix.arch == 'amd64'
         timeout-minutes: 10
+        env:
+          TEST_WIDGET_MIGRATION: >-
+            ${{ github.event_name == 'push' && github.repository == 'feedbackland/feedbackland' &&
+            github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
+            contains(github.event.head_commit.message, '[public-checks]') }}
         run: node --conditions=react-server --import tsx scripts/e2e/target-installations.ts "$RUNNER_TEMP/target-widget-host"
       - name: Rehearse lifecycle or verify the pinned published rc.1 when recorded
         if: matrix.arch == 'amd64'

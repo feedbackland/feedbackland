@@ -197,6 +197,14 @@ signed 2.12.1 widget. The same step records only public sign-in page status
 and opener policies. Recheck unavailable pages and redirects manually.
 These probes neither authenticate users nor validate a new publisher.
 
+The same opt-in tests all pinned 2.x clients against local retirement and
+2.11.0, 2.12.0 and 2.12.1 against the self-hosted server. The latter uses
+an explicit root URL and a synthetic platform ID. On a disposable installation
+it checks drawer readiness, email signup, session persistence on reload,
+logout and login. It verifies one cross-origin popover submission per version
+in both the UI and PostgreSQL.
+The browser can only use the local widget host and test board.
+
 The guard checks GitHub's SHA-256 of the raw V5 receipt for the latest
 attempt. On #10 the branch and proposed merge must agree. Rerun **all** jobs
 if the receipts expire. The release consumer and protected job compare the
