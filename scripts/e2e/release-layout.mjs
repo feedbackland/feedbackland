@@ -30,13 +30,14 @@ function store(mediaType, data) {
   writeFileSync(path(digest), raw);
   return { mediaType, digest, size: raw.length };
 }
-function manifest(config, layers, platform) {
+function manifest(config, layers, platform, subject) {
   return {
     ...store(manifestType, {
       schemaVersion: 2,
       mediaType: manifestType,
       config,
       layers,
+      subject,
     }),
     platform,
   };
@@ -83,7 +84,7 @@ function child(arch) {
     config: { User: "node", WorkingDir: "/app", Cmd: ["node", "server.js"] },
   });
   const image = manifest(config, [layer], { architecture: arch, os: "linux" });
-  function proof(change = () => {}) {
+  function proof(change = () => {}, subject = image.digest) {
     const layers = [provenance, spdx].map((predicateType) => {
       const statement = {
         _type: "https://in-toto.io/Statement/v1",
@@ -114,6 +115,7 @@ function child(arch) {
         store("application/vnd.oci.image.config.v1+json", {}),
         layers,
         { architecture: "unknown", os: "unknown" },
+        { digest: subject, mediaType: image.mediaType, size: image.size },
       ),
       annotations: {
         "vnd.docker.reference.digest": image.digest,
@@ -138,6 +140,8 @@ function child(arch) {
     const changed = proof(change);
     assert.throws(() => inspect(changed));
   }
+  const unrelated = proof(undefined, "sha256:" + hex("unrelated child"));
+  assert.throws(() => inspect(unrelated));
   return inspect(proof());
 }
 

@@ -136,6 +136,11 @@ export function inspectChild(dir, version, commit, arch, manifests) {
   const predicates = [];
   for (const entry of proofs) {
     const attestation = manifest(entry);
+    if (attestation.subject !== undefined) {
+      assert.equal(attestation.subject.digest, image.digest);
+      assert.equal(attestation.subject.mediaType, image.mediaType);
+      assert.equal(attestation.subject.size, image.size);
+    }
     blob(dir, attestation.config);
     assert(attestation.layers.length > 0);
     for (const layer of attestation.layers) {

@@ -30,15 +30,26 @@ oras cp --to-plain-http --from-oci-layout "$RUNNER_TEMP/staged@$digest" "$image"
 observed=$(oras resolve --plain-http "$image@$digest")
 echo "Resolved $observed, expected $digest"
 test "$observed" = "$digest"
-# Distribution 3 stores the tags directory lazily. An existing digest
-# with no tags returns NAME_UNKNOWN until the first tag is written.
+# An OCI 1.1 subject can create a referrers index automatically. Require its
+# exact name and contents. A registry without tags may return NAME_UNKNOWN.
+child=$(jq -er .childDigest "$ARCH.json")
+[[ $child =~ ^sha256:[0-9a-f]{64}$ ]]
+referrers="sha256-${child#sha256:}"
 status=$(curl --silent --show-error --output "$scratch/tags" \
   --write-out '%{http_code}' "http://$host/v2/feedbackland/test/tags/list")
 case $status in
-  200) jq -ce '{name, tags}' "$scratch/tags"
-       jq -e '.name=="feedbackland/test" and (.tags==[] or .tags==null)' "$scratch/tags" >/dev/null ;;
-  404) jq -ce '[.errors[].code]' "$scratch/tags"
-       jq -e '[.errors[].code]==["NAME_UNKNOWN"]' "$scratch/tags" >/dev/null ;;
+  200)
+    jq -e --arg ref "$referrers" '.name=="feedbackland/test" and
+      (.tags==[] or .tags==null or .tags==[$ref])' "$scratch/tags" >/dev/null
+    if jq -e '.tags | length > 0' "$scratch/tags" >/dev/null; then
+      oras manifest fetch --plain-http "$image:$referrers" -o "$scratch/references"
+      jq -e --slurpfile record "$ARCH.json" '
+        .mediaType=="application/vnd.oci.image.index.v1+json" and
+        ([.manifests[].digest] | sort) == ([$record[0].manifests[1:][].digest] | sort)
+      ' "$scratch/references" >/dev/null
+      echo "Verified the OCI referrers index for $child"
+    fi ;;
+  404) jq -e '[.errors[].code]==["NAME_UNKNOWN"]' "$scratch/tags" >/dev/null ;;
   *) echo "Unexpected registry status $status" >&2; exit 1 ;;
 esac
 
@@ -51,7 +62,7 @@ verify() {
     --allow-http-registry "$image@$1" > "$scratch/verified.json"
 }
 verify "$digest"
-if verify "$(jq -er .childDigest "$ARCH.json")" 2>"$scratch/unsigned.log"; then
+if verify "$child" 2>"$scratch/unsigned.log"; then
   echo 'A signature on the index must not validate the unsigned child' >&2
   exit 1
 fi
