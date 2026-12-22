@@ -710,8 +710,10 @@ Kubernetes, README/SELFHOSTING/env reference, CONTRIBUTING/SECURITY.
 - [ ] Finish V4/V22 with controlled OAuth and SMTP checks on restored data
       and a measured encrypted recovery drill from a separately administered
       host. Record recovery-point age and elapsed recovery time.
-- [ ] Complete the guarded release workflow, recheck supported PostgreSQL
-      versions and generated platform codes, then follow the separate
+- [x] Add the [guarded server workflow](../../../.github/workflows/release.yml)
+      and tests for version, ancestry, isolated native builds and tag rules.
+- [ ] Recheck supported PostgreSQL versions and generated platform codes,
+      configure and verify the release environment, then follow the separate
       [owner decision](#release-dependency-before-p14) before any publication.
       Record the first private edge and separate visibility change before rc tagging.
 

@@ -271,6 +271,8 @@ export async function staticFoundations() {
     "scripts/e2e/deployment-contracts.mjs",
     "scripts/render-kubernetes.mjs",
     "ci/native-image.mjs",
+    "ci/server-release.mjs",
+    "scripts/e2e/release-contracts.mjs",
     "scripts/e2e/p05-contracts.ts",
     "scripts/e2e/oidc-contracts.ts",
     "scripts/e2e/popup-callback-contracts.ts",

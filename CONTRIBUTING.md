@@ -73,3 +73,29 @@ It says nothing about tag or registry availability.
    the separate owner decision on public package visibility. An RC gets only
    its exact tag. Never replace a published version. Validate anonymous pulls
    and the real installation targets before announcing support.
+
+## Publishing the server
+
+The [release workflow](.github/workflows/release.yml) only handles pushes
+to `main` or server version tags in this repository. Before the first such
+push, configure the [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+named `server-release` with release-owner reviewers. The YAML references
+that environment but cannot install its approval rules. Keep integration
+work on PR #10 until the release dependency is resolved.
+
+The guard requires a passing `ci.yml` push run on the same commit on
+`main`. The two native builds use the PR's verification script and upload
+their OCI manifests by digest. Before tagging, the publisher assembles the
+index and uses keyless cosign to sign it and verify the workflow identity.
+Review the `server-release-<commit>` artifact for the index, child digests,
+build identities, signature result and tags. Record the evidence before
+the artifact expires. Never upload secrets or full database dumps.
+
+- A current `main` push gets `:edge` only. Confirm the new package is
+  private. Changing visibility is a separate irreversible owner action.
+- A matching `vX.Y.Z-rc.N` tag gets the exact RC tag only.
+- A matching `vX.Y.Z` tag gets the exact version, plus minor, major and
+  `latest` aliases where that release is the newest stable version. The
+  job verifies an anonymous pull with an empty Docker configuration.
+  If a release was interrupted, check the existing digests first. The
+  workflow refuses to replace an exact version.
