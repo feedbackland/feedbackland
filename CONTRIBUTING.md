@@ -104,7 +104,9 @@ Both release workflows run a fresh [npm audit](https://docs.npmjs.com/cli/v11/co
 on the server and widget lockfile before any publication job. Resolve reported
 advisories and rerun acceptance on the updated lockfile. An unavailable
 registry also stops the release. Separately verify that Dependabot security
-updates are enabled in repository settings.
+updates are enabled in repository settings. The [Dependabot configuration](.github/dependabot.yml)
+covers the shared npm lockfile. Its [zero limit for version updates](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#open-pull-requests-limit)
+leaves security updates under their separate limit.
 
 The [guard](ci/release-source.mjs) normally requires `main` ancestry and a
 passing `ci.yml` push run on that commit on `main`. The only exception
