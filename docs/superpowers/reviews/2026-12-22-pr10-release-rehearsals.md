@@ -415,6 +415,29 @@ The test did not modify the compared archives. These old receipts do
 not represent the revised package. Repeat the comparison on the final
 candidate.
 
+### Installation links before merge
+
+The [widget README on the hosted branch](https://github.com/feedbackland/feedbackland/blob/99e3d0eeca1b72f2770a209e7fb4000b0ff0dd05/feedbackland-react/README.md)
+still asks for a hosted ID. A v3 visitor following the former npm homepage
+would get those instructions while #10 remained open. The
+[package check](../../../ci/check-widget-release.mjs) and
+[registry readback](../../../ci/verify-widget-registry.mjs) now require
+the version's own README, the repository directory and the issue tracker.
+The CapRover help link follows the server version. The parking page keeps
+its repository link and adds the first widget release's installation guide.
+That guide includes the signed server record's installation instructions.
+The specified npm deprecation message stays unchanged.
+
+Four disposable Git checkouts reproduced the default branch and tested
+the candidate branch, simulated server tag and simulated widget tag.
+The stable checkout resolved the Compose image to
+`ghcr.io/feedbackland/feedbackland:1`. The widget tag linked to the guide
+that checks out the same server revision. npm read the simulated 3.0.0
+metadata from a local registry with one anonymous GET. All 25 historical
+2.x drawers exposed both parking links over local HTTPS. No remote tag or
+public release was used. The [release walkthrough](../../../deploy/retirement/RUNBOOK.md#stable-release)
+still requires checking the actual links after publication.
+
 ### Migration from supported 2.x clients
 
 On `26f3e2cb` an independent Linux Chromium 158.0.8127.0 rehearsal used

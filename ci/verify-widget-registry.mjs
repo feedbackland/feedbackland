@@ -4,7 +4,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkArchive, v5Receipt } from "./check-widget-release.mjs";
+import {
+  checkArchive,
+  checkWidgetLinks,
+  v5Receipt,
+} from "./check-widget-release.mjs";
 import { repositoryId } from "./release-acceptance.mjs";
 
 const registry = "https://registry.npmjs.org/";
@@ -152,7 +156,19 @@ export function readRegistry(source, { signatureOnly = false } = {}) {
     );
   try {
     writeFileSync(join(cwd, "package.json"), '{"private":true}');
-    const dist = npm("view", spec, "dist");
+    const metadata = npm(
+      "view",
+      spec,
+      "name",
+      "version",
+      "homepage",
+      "bugs",
+      "repository",
+      "dist",
+    );
+    if (name === "feedbackland-react" && !signatureOnly)
+      checkWidgetLinks(metadata, version);
+    const { dist } = metadata;
     const filename = name + "-" + version + ".tgz";
     assert.equal(dist.tarball, registry + name + "/-/" + filename);
     assert.equal(dist.integrity, integrity);

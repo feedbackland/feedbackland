@@ -4,6 +4,28 @@ import { createHash } from "node:crypto";
 export const legacyIntegrity =
   "sha512-2szOtWnGigMQr3bjeDA+hGKU5JADQL5LF0Nux210cjKUmrbwMvR7Qn3J80On6pstGI9UekXCpaFwx+MGRa6wTw==";
 
+// During the pre-merge release the default branch still explains the hosted
+// widget. Keep every version's public instructions with the corresponding tag.
+export function checkWidgetLinks(pkg, version) {
+  const repo = "https://github.com/feedbackland/feedbackland";
+  assert.match(version, /^3\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+  assert.equal(pkg.name, "feedbackland-react");
+  assert.equal(pkg.version, version);
+  assert.equal(
+    pkg.homepage,
+    repo +
+      "/blob/feedbackland-react@" +
+      version +
+      "/feedbackland-react/README.md",
+  );
+  assert.equal(pkg.bugs?.url, repo + "/issues");
+  assert.deepEqual(pkg.repository, {
+    type: "git",
+    url: "git+" + repo + ".git",
+    directory: "feedbackland-react",
+  });
+}
+
 // Upload just this one line as an uncompressed Actions artifact. Its GitHub
 // SHA-256 can be checked without unpacking or executing anything from a PR.
 export function v5Receipt(integrity) {

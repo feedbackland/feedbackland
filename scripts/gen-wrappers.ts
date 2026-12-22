@@ -71,6 +71,7 @@ const pg =
   db.image +
   "@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d";
 const repo = "https://github.com/feedbackland/feedbackland";
+const guide = repo + "/blob/server-v" + version + "/SELFHOSTING.md";
 const icon =
   "https://raw.githubusercontent.com/feedbackland/feedbackland/server-v" +
   version +
@@ -258,7 +259,7 @@ generated.dokploy = {
     links: {
       github: repo,
       website: repo,
-      docs: repo + "/blob/server-v" + version + "/SELFHOSTING.md",
+      docs: guide,
     },
     tags: ["productivity", "feedback"],
   }),
@@ -291,7 +292,7 @@ generated.easypanel = {
       { label: "Source", url: repo },
       {
         label: "Self-hosting guide",
-        url: repo + "/blob/server-v" + version + "/SELFHOSTING.md",
+        url: guide,
       },
     ],
     schema: {
@@ -440,7 +441,7 @@ generated.caprover = {
     caproverOneClickApp: {
       displayName: title,
       description,
-      documentation: repo,
+      documentation: guide,
       variables: [
         {
           id: capPassword,

@@ -27,7 +27,7 @@ services:
 caproverOneClickApp:
   displayName: Feedbackland
   description: Collect feedback, discuss ideas and track a public roadmap on your own server.
-  documentation: https://github.com/feedbackland/feedbackland
+  documentation: https://github.com/feedbackland/feedbackland/blob/server-v1.0.0-rc.1/SELFHOSTING.md
   variables:
     - id: $$cap_db_password
       label: Database password

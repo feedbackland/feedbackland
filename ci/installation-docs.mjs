@@ -2,6 +2,7 @@
 // after the owner has recorded both deployment targets. No network access.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { branch } from "./release-rules.mjs";
 import { verifyRecord } from "./check-release-record.mjs";
 
 const render =
@@ -29,13 +30,33 @@ export function checkInstallationDocs({
       manifests: record.children.flatMap((child) => child.manifests),
     });
   }
+  const firstStable = version === "1.0.0";
+  if (firstStable)
+    assert.match(
+      guide,
+      /^## Run it with Docker$/m,
+      "Preserve the parking link",
+    );
   for (const doc of [readme, guide]) {
     const install = doc.match(/```bash\n([\s\S]*?)\n```/)?.[1];
     assert(install, "Document the first installation command");
-    assert.match(
-      install,
-      /git clone (?:--branch [\w.-]+ )?https:\/\/github\.com\/feedbackland\/feedbackland\.git\ncd feedbackland\n/,
+    const clone = install.match(
+      /^git clone (?:--branch ([\w.-]+) )?https:\/\/github\.com\/feedbackland\/feedbackland\.git\ncd feedbackland\n/,
     );
+    assert(clone, "Start with the Feedbackland checkout");
+    // The default branch still contains the hosted service until #10 merges.
+    // The tag itself needs self-contained source instructions. The next
+    // revision records the signed image, before the first widget tag.
+    if (/^1\.0\.0-rc\./.test(version)) assert.equal(clone[1], branch);
+    if (firstStable) {
+      assert.equal(clone[1], "server-v1.0.0");
+      if (stable)
+        assert.match(
+          install.slice(clone[0].length),
+          /^docker compose pull && docker compose up -d(?: --wait)?$/,
+          "Document the published image before tagging widget 3.0.0",
+        );
+    }
     const tag = install.match(/^docker build --tag ([\w:-]+) \.$/m)?.[1];
     if (tag) {
       assert(
@@ -61,7 +82,7 @@ export function checkInstallationDocs({
   const links = readme.match(buttons) ?? [];
   if (!published && entries.length === 0 && links.length === 0) {
     assert.doesNotMatch(guide, buttons, "Unrecorded deployment link");
-    return "source";
+    return firstStable && stable ? "image" : "source";
   }
   assert(stable, "Deployment buttons require a recorded stable server");
   assert.equal(entries.length, 1, "Record exactly one public Railway template");

@@ -104,10 +104,19 @@ async function checkParking(browser, port) {
   await page.waitForFunction(() => document.title === "feedbackland:ready");
   const frame = page.frameLocator("iframe");
   await frame.getByRole("heading", { name: /service has ended/ }).waitFor();
-  assert.equal(
-    await frame.getByRole("link").getAttribute("href"),
-    "https://github.com/feedbackland/feedbackland",
-  );
+  const repo = "https://github.com/feedbackland/feedbackland";
+  for (const [name, url] of [
+    ["Get Feedbackland on GitHub", repo],
+    [
+      "install Feedbackland on your own server",
+      repo + "/blob/feedbackland-react@3.0.0/SELFHOSTING.md#run-it-with-docker",
+    ],
+  ]) {
+    const link = frame.getByRole("link", { name, exact: true });
+    assert.equal(await link.getAttribute("href"), url);
+    assert.equal(await link.getAttribute("target"), "_blank");
+    assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
+  }
   // Use fresh browser contexts and real sockets. A fulfilled route alone can
   // report 410 without proving that the browser permitted the preflight.
   const calls = [];

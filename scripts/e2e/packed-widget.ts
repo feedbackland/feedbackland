@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { checkWidgetLinks } from "../../ci/check-widget-release.mjs";
 import { command } from "./run";
 
 // Build first. Each browser host unpacks exactly the bytes npm would distribute
@@ -63,15 +64,9 @@ export async function packedWidgetEntry(directory: string) {
   await command("tar", ["-xzf", pack.filename], { cwd: root });
   const read = (file: string) => readFile(join(root, "package", file), "utf8");
   const pkg = JSON.parse(await read("package.json"));
-  assert.equal(pkg.name, pack.name);
-  assert.equal(pkg.version, pack.version);
+  checkWidgetLinks(pkg, pack.version);
   assert.equal(pkg.private, false);
   assert.equal(pkg.publishConfig, undefined);
-  assert.deepEqual(pkg.repository, {
-    type: "git",
-    url: "git+https://github.com/feedbackland/feedbackland.git",
-    directory: "feedbackland-react",
-  });
   assert.equal(pkg.exports["."].types, "./dist/index.d.ts");
   assert.equal(pkg.exports["."].node, "./dist/feedbackland-react.cjs");
   assert.equal(pkg.exports["."].import, "./dist/feedbackland-react.js");
@@ -79,7 +74,9 @@ export async function packedWidgetEntry(directory: string) {
   assert.match(types, /url: string;/);
   assert.doesNotMatch(types, /url\?:/);
   assert.doesNotMatch(types, forbidden);
-  const docs = (await read("README.md")).split("## Migrating from 2.x");
+  const readme = await read("README.md");
+  assert.equal(readme, await readFile("feedbackland-react/README.md", "utf8"));
+  const docs = readme.split("## Migrating from 2.x");
   assert.equal(docs.length, 2);
   assert.doesNotMatch(docs[0], forbidden);
   for (const file of [

@@ -1,6 +1,7 @@
 // Offline statement tests. npm and cosign verify the actual signatures during
 // the optional public rehearsal and after an authorized publication.
 import assert from "node:assert/strict";
+import { checkWidgetLinks } from "../../ci/check-widget-release.mjs";
 import {
   widgetSource,
   checkProvenance,
@@ -34,6 +35,35 @@ for (const field of Object.keys(env).filter(
   );
 const registry = "https://registry.npmjs.org";
 const repository = "https://github.com/feedbackland/feedbackland";
+const links = {
+  name,
+  version,
+  homepage: repository + "/blob/" + spec + "/feedbackland-react/README.md",
+  bugs: { url: repository + "/issues" },
+  repository: {
+    type: "git",
+    url: "git+" + repository + ".git",
+    directory: name,
+  },
+};
+checkWidgetLinks(links, version);
+for (const patch of [
+  { homepage: repository + "/tree/main/feedbackland-react#readme" },
+  { homepage: links.homepage.replace("3.0.0", "3.0.1") },
+  { homepage: links.homepage.replace("/blob/", ".example.test/blob/") },
+  { homepage: links.homepage.replace("README.md", "package.json") },
+  { bugs: { url: repository + "-react/issues" } },
+  { repository: { ...links.repository, directory: "." } },
+  {
+    repository: {
+      ...links.repository,
+      url: "git+" + repository + "-react.git",
+    },
+  },
+  { name: "unrelated" },
+  { version: "3.0.1" },
+])
+  assert.throws(() => checkWidgetLinks({ ...links, ...patch }, version));
 const path = ".github/workflows/release-widget.yml";
 const ref = env.GITHUB_REF;
 const sha512 = "07".repeat(64);

@@ -204,6 +204,13 @@ entry and recreate it with these fields when the release is ready. Recheck
 the saved configuration. Do not stage a version or publish early to keep a
 configuration alive.
 
+Set the npm homepage to the widget README on the matching
+`feedbackland-react@X.Y.Z` tag at each version bump. While #10 is open,
+`main` still explains the hosted client. The package check and the public
+registry check verify the homepage, issue tracker and repository. Follow
+the [installation guide sequence](deploy/retirement/RUNBOOK.md#stable-release)
+before tagging the first stable server and widget.
+
 On the protected #10 branch, include `[public-checks]` in a push commit
 message to rehearse verification with a pinned public dependency and the
 signed 2.12.1 widget. The same step records only public sign-in page status

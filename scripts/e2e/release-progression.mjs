@@ -18,6 +18,7 @@ import {
   settingsEndpoint,
   targetBuild,
 } from "../../ci/observe-cutover.mjs";
+import { branch } from "../../ci/release-rules.mjs";
 import { checkMeasurementSource } from "../../ci/measurement-source.mjs";
 import {
   checkInstallationDocs,
@@ -192,8 +193,12 @@ function buttonContracts(record) {
     "https://render.com/deploy?repo=https://github.com/feedbackland/feedbackland/tree/render-v1";
   const template = "https://railway.com/new/template/FixtureOnly";
   const source =
-    "```bash\ngit clone https://github.com/feedbackland/feedbackland.git\ncd feedbackland\ndocker build --tag feedbackland:dev .\nFEEDBACKLAND_IMAGE=feedbackland:dev docker compose -p feedbackland-demo up\n```";
-  const pull = source.replace(
+    "```bash\ngit clone --branch " +
+    branch +
+    " https://github.com/feedbackland/feedbackland.git\ncd feedbackland\ndocker build --tag feedbackland:dev .\nFEEDBACKLAND_IMAGE=feedbackland:dev docker compose -p feedbackland-demo up\n```";
+  const heading = "## Run it with Docker\n";
+  const tagged = source.replace(branch, "server-v1.0.0");
+  const pull = tagged.replace(
     /docker build[\s\S]*? up\n/,
     "docker compose pull && docker compose up -d\n",
   );
@@ -208,7 +213,7 @@ function buttonContracts(record) {
     ")";
   const release = {
     readme,
-    guide: source,
+    guide: heading + pull,
     version: stable,
     record,
     targets: "Public Railway template: " + template,
@@ -221,9 +226,16 @@ function buttonContracts(record) {
     targets: "Pending both walks",
   };
   assert.equal(checkInstallationDocs(pending), "source");
+  const preTag = {
+    ...pending,
+    version: stable,
+    readme: tagged,
+    guide: heading + tagged,
+  };
+  assert.equal(checkInstallationDocs(preTag), "source");
   assert.equal(
-    checkInstallationDocs({ ...pending, version: stable }),
-    "source",
+    checkInstallationDocs({ ...release, readme: pull, targets: "" }),
+    "image",
   );
   assert.equal(
     checkInstallationDocs({ ...release, published: true }),
@@ -243,6 +255,28 @@ function buttonContracts(record) {
     assert.throws(() => checkInstallationDocs({ ...release, record: mutated }));
   }
   for (const bad of [
+    {
+      ...pending,
+      readme: source.replace("--branch " + branch + " ", ""),
+    },
+    { ...pending, guide: source.replace(branch, "main") },
+    { ...preTag, readme: source },
+    { ...preTag, guide: heading + pull },
+    { ...release, guide: pull },
+    { ...release, guide: heading + tagged },
+    { ...release, readme: readme.replace("--branch server-v1.0.0 ", "") },
+    { ...release, readme: readme.replace("server-v1.0.0", "main") },
+    { ...release, guide: heading + pull.replace("server-v1.0.0", "v1.0.0") },
+    {
+      ...release,
+      guide: heading + pull.replace("server-v1.0.0", "server-v1.0.1"),
+    },
+    {
+      ...release,
+      guide:
+        heading +
+        pull.replace("cd feedbackland", "cd feedbackland\ngit switch main"),
+    },
     { ...pending, published: true },
     { ...pending, guide: pull },
     { ...pending, readme: source + "\n" + frozen },

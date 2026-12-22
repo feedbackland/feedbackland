@@ -84,11 +84,26 @@ revision. Follow the [publication rules](../../CONTRIBUTING.md) and the
 [guarded exception](../releases/README.md) while #10 is open. The exception
 preserves the P00 notice and export requirements for stable publication.
 
+While #10 is open, the repository's default branch still describes the
+hosted service. Prepare both installation guides for the stable server tag.
+In their first `git clone` command, change the branch argument to
+`--branch server-v1.0.0`. Keep the source build on the tag commit and
+explain that the command works once the tag exists. Preserve the
+[Docker section](../../SELFHOSTING.md#run-it-with-docker).
+
 1. Publish the signed server tag `server-v1.0.0`. Store the reviewed release record
    at `deploy/releases/1.0.0.json`. Check the immutable version, moving aliases,
    both native children, SBOM, provenance and an anonymous pull of `:1`.
+   In the record commit, keep the same tagged checkout, then `cd feedbackland`
+   and `docker compose pull && docker compose up -d --wait` in both guides.
+   Update PowerShell, project names, overrides and deployment status too.
+   Rehearse the exact commands with a new directory and empty database.
 2. Publish `feedbackland-react@3.0.0` using the protected workflow. Verify
    the public package, integrity and provenance. Repeat the packed-host smoke.
+   Check the npm homepage against the tagged widget README and open the
+   parking installation link in a signed-out browser. The widget tag captures
+   the updated guide after the signed server record. Both links must show
+   the self-hosted instructions without relying on `main`.
 3. Freeze and protect `render-v1` with the reviewed root Blueprint. Publish
    the reviewed Railway template on `:1` with automatic updates disabled.
    Record the [public links](../TARGETS.md#public-links). Add the cost and
@@ -110,7 +125,8 @@ preserves the P00 notice and export requirements for stable publication.
    framing and CORS. Remove old routes, rewrites, cookies, service credentials,
    stale deployment aliases and caches. Confirm valid certificates, a real
    2.x drawer ready message, a readable HTTP 410 from its popover and HTTP
-   204 preflight. Check the deep links and repository link in a browser.
+   204 preflight. Check the deep links, tagged installation guide and
+   repository link in a browser.
 6. Verify private export retention and backup custody before deletion.
    Revoke hosted service keys and delete the retired Firebase project,
    Supabase images bucket and database project only after separate owner
