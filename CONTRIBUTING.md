@@ -173,6 +173,11 @@ To repeat the full browser check used on pushes and pull requests, run
 `npx playwright install --with-deps chromium firefox webkit` and then
 `node --import tsx ci/widget-consumer.mjs --all-browsers`. The engines
 share the same archive, installed dependencies and server-rendered HTML.
+CI uses the [pinned Playwright image](ci/phase-six-runner.Dockerfile)
+for both packed widget and retirement tests. The browser job has a read-only
+checkout. Keep the image and lockfile versions aligned. Check keyboard
+opening, focus inside the board, Escape, return to the trigger and draft
+preservation on a real device before release.
 The release job repeats the Chromium check on the verified package.
 
 To reproduce a [receipt](docs/superpowers/reviews/2026-12-22-pr10-release-rehearsals.md#packed-widget-in-server-rendered-apps),

@@ -444,6 +444,15 @@ checks it after reopening at phone width. It also checks that keyboard
 opening followed by Escape restores focus to the trigger. Page errors
 still fail the job.
 
+On [a later Firefox run](https://github.com/feedbackland/feedbackland/actions/runs/51145603291/job/157952371332)
+the field was empty after keyboard input. A slowed local Chromium test
+showed that the panel could move 59 pixels during the click, though
+Chromium retained the input. The consumer now awaits the actual host
+transition and checks focus on the field as well as on the frame.
+The [widget runner](../../../ci/widget-browsers.sh) shares the pinned
+browser image with the cumulative suite. An [earlier run](https://github.com/feedbackland/feedbackland/actions/runs/51141755524/job/157939028482)
+had exhausted the job time limit downloading system dependencies.
+
 Earlier local packs also exposed two reproducibility differences. At
 `addac052`, a restrictive file creation mask changed tar headers without
 changing any file contents. Linking dependencies from another checkout

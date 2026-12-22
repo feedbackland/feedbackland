@@ -397,6 +397,15 @@ async function exerciseBrowser(
   );
   const frame = page.frameLocator("iframe");
   await frame.getByText("Board loaded").waitFor();
+  // The field's coordinates are stable inside its own document even while
+  // the dialog is still moving in the host. Finish that slide before clicking.
+  await page
+    .getByRole("dialog", { name: "Share your feedback" })
+    .evaluate(async (dialog) => {
+      await Promise.all(
+        dialog.getAnimations().map((animation) => animation.finished),
+      );
+    });
   assert.equal(frames.length, 1);
   assert.deepEqual([...frames[0].searchParams.keys()].sort(), [
     "embed",
@@ -470,8 +479,12 @@ async function exerciseBrowser(
   step = "board interaction";
   const input = frame.getByRole("textbox", { name: "Board input" });
   await input.click();
-  await page.keyboard.type("Draft");
   await checkFocus(page.locator("iframe"));
+  assert(
+    await input.evaluate((field) => document.activeElement === field),
+    "The board input did not receive focus after clicking",
+  );
+  await page.keyboard.type("Draft");
   assert.equal(await input.inputValue(), "Draft");
   assert.deepEqual(errors, []);
   // A visible button can be clipped by its parent. Require an actual

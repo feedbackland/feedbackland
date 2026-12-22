@@ -4,11 +4,13 @@ FROM node:24-trixie-slim@sha256:7f486cabe892bff8fef04c0f7da8dba84a560be3e4e2740b
 FROM node_toolchain AS recovery_tools
 ADD --checksum=sha256:63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz /tmp/age.tar.gz
 RUN tar -C /tmp -xf /tmp/age.tar.gz age/age age/age-keygen && chmod 755 /tmp/age/age /tmp/age/age-keygen
-FROM mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
-COPY --from=docker_cli /usr/local/bin/docker /usr/local/bin/docker
-COPY --from=recovery_tools /tmp/age/age /tmp/age/age-keygen /usr/local/bin/
-COPY --from=docker_cli /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
+FROM mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f AS browsers
 COPY --from=node_toolchain /usr/local/bin/node /opt/verification-node/bin/node
 COPY --from=node_toolchain /usr/local/lib/node_modules/npm /opt/verification-node/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/verification-node/bin/npm
 ENV PATH=/opt/verification-node/bin:$PATH
+
+FROM browsers AS verification
+COPY --from=docker_cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=recovery_tools /tmp/age/age /tmp/age/age-keygen /usr/local/bin/
+COPY --from=docker_cli /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins

@@ -175,16 +175,29 @@ assert(!publicCheck.env);
 const retirement = acceptance.jobs.widget.steps.find((step) =>
   step.run?.includes("ci/retirement-check.mjs --all-2x"),
 );
-assert.equal(retirement.run, "node ci/retirement-check.mjs --all-2x");
+assert.equal(
+  retirement.run,
+  "bash ci/widget-browsers.sh ci/retirement-check.mjs --all-2x",
+);
 const consumers = acceptance.jobs.widget.steps;
 const consumerIndex = consumers.findIndex((step) => step.id === "consumer");
 assert(consumerIndex > 0);
 assert.deepEqual(consumers[consumerIndex - 1], {
-  run: "npx playwright install --with-deps chromium firefox webkit",
+  run: "docker build --target browsers -f ci/phase-six-runner.Dockerfile --tag feedbackland:widget-browsers .",
 });
+const browserRunner = read("ci/phase-six-runner.Dockerfile");
+const browserPin = browserRunner.match(
+  /^FROM mcr\.microsoft\.com\/playwright:v([\d.]+)-noble@sha256:[a-f0-9]{64} AS browsers$/m,
+);
+assert.equal(
+  browserPin?.[1],
+  JSON.parse(read("package-lock.json")).packages["node_modules/playwright"]
+    .version,
+);
+assert.match(browserRunner, /^FROM browsers AS verification$/m);
 assert.deepEqual(consumers[consumerIndex], {
   id: "consumer",
-  run: "node --import tsx ci/widget-consumer.mjs --all-browsers",
+  run: "bash ci/widget-browsers.sh --import tsx ci/widget-consumer.mjs --all-browsers",
 });
 assert.equal(retirement.if, publicCheck.if);
 assert(!retirement.env);
