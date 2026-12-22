@@ -25,8 +25,15 @@ digest=$(jq -er .indexDigest "$ARCH.json")
 [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
 oras cp --to-plain-http --from-oci-layout "$RUNNER_TEMP/staged@$digest" "$image" >/dev/null
 test "$(oras resolve --plain-http "$image@$digest")" = "$digest"
-tags=$(oras repo tags --plain-http "$image")
-test -z "$tags"
+# Distribution 3 stores the tags directory lazily. An existing digest
+# with no tags returns NAME_UNKNOWN until the first tag is written.
+status=$(curl --silent --show-error --output "$scratch/tags" \
+  --write-out '%{http_code}' "http://$host/v2/feedbackland/test/tags/list")
+case $status in
+  200) jq -e '.name=="feedbackland/test" and (.tags==[] or .tags==null)' "$scratch/tags" >/dev/null ;;
+  404) jq -e '[.errors[].code]==["NAME_UNKNOWN"]' "$scratch/tags" >/dev/null ;;
+  *) echo "Unexpected registry status $status" >&2; exit 1 ;;
+esac
 
 export COSIGN_PASSWORD=
 cosign generate-key-pair --output-key-prefix "$scratch/signer"
@@ -43,6 +50,9 @@ if verify "$(jq -er .childDigest "$ARCH.json")" 2>"$scratch/unsigned.log"; then
 fi
 oras tag --plain-http "$image@$digest" rehearsal
 test "$(oras resolve --plain-http "$image:rehearsal")" = "$digest"
+tags=$(oras repo tags --plain-http "$image")
+grep -Fxq rehearsal <<<"$tags"
+if grep -Fxq latest <<<"$tags"; then exit 1; fi
 oras cp --from-plain-http --to-oci-layout "$image@$digest" "$scratch/pulled" >/dev/null
 node ci/release-layout.mjs native "$scratch/pulled" "$(jq -er .version package.json)" "$ARCH.json"
 echo "Verified temporary registry readback for $ARCH ($digest). No public signature."
