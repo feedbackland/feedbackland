@@ -69,6 +69,8 @@ domain and client-IP behavior, cost, recovery and update observations remain ope
 - The [signup overlay](../../../deploy/retirement/freeze/) targets only the
   hosted revision. A local Chromium test of the [parking service](../../../deploy/retirement/parking/)
   observed the legacy ready message and readable HTTP 410 after preflight.
+  The [published 2.x client](../../../deploy/retirement/RECORD.md#at-retirement)
+  also passed local drawer and popover tests with browser networking disabled.
   The live site, real OAuth devices, SMTP, release buttons, deprecation,
   exports, deletion and revocations still require dated operator evidence.
 - All [seven store packages](../../../deploy/STORES.md) passed generation and
@@ -154,6 +156,20 @@ The [widget workflow](../../../.github/workflows/release-widget.yml) carries
 the tested digest across jobs. Each release must use its own digest.
 The read-only release preflight stopped at the stable server prerequisite.
 Nothing was staged, tagged or published.
+
+Both [branch](https://github.com/feedbackland/feedbackland/actions/runs/51061990858/job/157660396359)
+and [merge](https://github.com/feedbackland/feedbackland/actions/runs/51062004471/job/157660442391)
+consumer jobs on the `13d70313` PR revision reported
+`sha512-VGgw1aBHPQoT7UBfRRHJuZvbKjtU9ZFyOhSHIqurGj8FlEHgrfVH8T3sp+OyO006ruurZfLooaMeJj204lWqrQ==`.
+The local checkout created files with mode 0600. Repacking the same six
+files in a disposable directory with mode 0644 reproduced the CI digest
+and yielded 121,303 bytes. Each file's contents matched the original.
+
+The published 2.12.1 tarball independently matched the registry SHA-512.
+Its registry signature verified with the current key from the [npm keys endpoint](https://registry.npmjs.org/-/npm/v1/keys).
+The local `npm audit signatures` command could not retrieve the Sigstore
+timestamp (HTTP 403). The direct signature check covers only this legacy
+package. Check the real 3.0.0 provenance on a connected release host.
 
 ### Audit follow-up
 

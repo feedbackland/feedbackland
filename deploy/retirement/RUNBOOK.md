@@ -3,7 +3,23 @@
 Approval, customer records and release credentials stay outside git. Record
 owner, backup owner, UTC timestamps, outcomes and non-sensitive evidence
 references in [RECORD.md](RECORD.md). The hosted operator has deferred
-signup closure. No file in this directory runs on a branch push.
+signup closure. Branch checks run the parking origin on loopback and
+exercise the pinned 2.12.1 browser module offline. They cannot deploy it.
+
+To repeat the [legacy widget check](../../ci/legacy-widget.mjs) locally,
+install Chromium through Playwright and run the following in a clean checkout
+after `npm ci`. The test checks the registry archive against a fixed SHA-512
+before loading the browser module. No customer site or hosted API is needed.
+
+```sh
+(
+  set -eu
+  archive=$(mktemp)
+  trap 'rm -f "$archive"' EXIT
+  curl -fsS --max-time 60 https://registry.npmjs.org/feedbackland-react/-/feedbackland-react-2.12.1.tgz -o "$archive"
+  node ci/retirement-check.mjs "$archive"
+)
+```
 
 ## Before notice
 
@@ -65,6 +81,8 @@ preserves the P00 notice and export requirements for stable publication.
    Verify revocation without logging secrets. Remove the obsolete hosted CLI
    ignore entry only once its local state has been removed privately.
 
-Keep the domain, wildcard TLS, DNS, parking, npm email and payment methods
-under continuous ownership. The annual October 1 check includes actual
-legacy API and widget tests, backup access and succession confirmation.
+Use the [continuing ownership record](RECORD.md#continuing-ownership) at
+cutover and each October 1. Confirm domain renewal, wildcard TLS, DNS,
+parking and billing, the independent npm contact, backup access and
+succession. Repeat the legacy API, CORS and widget tests in step 5 and
+record the actual results. Keep credentials and billing details private.

@@ -100,7 +100,13 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node --import tsx ci/widget-consumer.mjs
       - run: node ci/hosted-freeze.mjs
-      - run: node ci/retirement-check.mjs
+      - name: Check local parking with the pinned public 2.x client
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 --max-time 60 \
+            https://registry.npmjs.org/feedbackland-react/-/feedbackland-react-2.12.1.tgz \
+            -o "$RUNNER_TEMP/legacy-widget.tgz"
+          node ci/retirement-check.mjs "$RUNNER_TEMP/legacy-widget.tgz"
       - run: node --import tsx ci/build-target-host.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

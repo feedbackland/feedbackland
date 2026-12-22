@@ -16,8 +16,39 @@ The release owner designated `@feedbackland` as primary and `@DavidCnoops` as ba
 
 The private Vercel verification receipt has SHA-256 `b7fcf6a413b468489cb476ee9ed807a4eae0713958c66755f44d7f5bda70b2c8`. It records the serving deployment check, public HTTP responses, a previous preview as a positive control, and two subsequent integration pushes with zero Vercel deployments at the recorded observation times.
 
+## Continuing ownership
+
+The [owner designation](https://github.com/feedbackland/feedbackland/commit/c2d89b4ed6a83b8a7ba1e4cb2309c79c50b88906)
+and [December 1 commitment](https://github.com/feedbackland/feedbackland/commit/db34b5e903539774b6c69b292721c4ddd81ba396)
+cover the period after shutdown. The December 22 review matched both GitHub
+accounts to the IDs in the [release policy](../../ci/release-environment.mjs).
+
+| Responsibility | Accountable owner | Backup and successor | Review |
+| --- | --- | --- | --- |
+| Keep `feedbackland.com` registered, Namecheap auto-renew on, payment current and backup contact reachable | `@feedbackland` | `@DavidCnoops` | At cutover and every October 1 from 2027 |
+| Maintain DNS, wildcard TLS, the parking service and its billing. Test the old drawer, API and CORS responses | `@feedbackland` | `@DavidCnoops` | At cutover and every October 1 from 2027 |
+
+Keep coverage continuous between reviews. Check failed renewals and expiring
+certificates as they arise. Before an owner leaves, confirm that the successor
+can access the registrar, DNS and parking controls, transfer billing and
+record the new primary and backup here. At each review record UTC time,
+reviewer, outcomes, next due date and a private receipt reference. Keep
+payment details and recovery contacts out of Git.
+
+This records the assignment. The cutover check and first annual check are
+still due. Neither a renewal nor the switch to parking is recorded here.
+
 ## At retirement
 
 P17 records the actual UTC parking switch, the legacy widget and API responses, 2.x package deprecation, completion of exports and hosted credential revocations. The owners retain responsibility for the domain, parking and billing after shutdown. Keep customer records, personal contact details and credentials private. [Retirement sequence](../../docs/superpowers/specs/2026-09-13-self-hosted-single-tenant-design.md#0--retiring-the-hosted-product)
 
 The [release and retirement runbook](RUNBOOK.md) covers the isolated signup overlay and the parking origin. The local browser fixture verified the readiness message, preflight and HTTP 410 on December 22, 2026. Production signup, notice, export, parking and revocation evidence remains outstanding.
+
+On the same date, the [published 2.12.1 client test](../../ci/legacy-widget.mjs)
+passed three local Chromium runs against the parking origin. Each run
+observed the loading screen before releasing the frame, a ready message
+from that frame, the retirement text and removal of the loading screen.
+The original popover sent one synthetic post, read HTTP 410 and displayed
+its failure message. The browser stayed offline. A changed archive failed
+the [integrity check](../../docs/superpowers/reviews/2026-12-22-release-readiness.md#npm-publisher-and-package)
+before loading the client. Repeat with real DNS and TLS at cutover.

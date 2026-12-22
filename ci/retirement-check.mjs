@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
 import { chromium } from "playwright";
+import { legacyWidget } from "./legacy-widget.mjs";
 import { parking } from "../deploy/retirement/parking/server.mjs";
 
 const server = createServer((req, res) => {
@@ -90,6 +91,7 @@ try {
   console.log(
     "PASS local legacy drawer readiness and readable cross-origin HTTP 410",
   );
+  if (process.argv[2]) await legacyWidget(browser, port, process.argv[2]);
 } finally {
   await browser?.close();
   server.closeAllConnections();

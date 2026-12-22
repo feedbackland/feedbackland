@@ -796,7 +796,8 @@ release owner. **Files:** stable versions, frozen render-v1/template contracts,
 retirement record and final release notes.
 
 - [x] Prepare the isolated [hosted signup overlay](../../../deploy/retirement/freeze/),
-      retirement origin and local browser test for readiness and HTTP 410.
+      retirement origin and [local 2.12.1 test](../../../deploy/retirement/RECORD.md#at-retirement)
+      for drawer readiness and readable HTTP 410.
 - [x] Remove the legacy project ignore and extend V6 to the full widget
       and operational scripts. Exercise [installation checks](../../../deploy/TARGETS.md#public-links)
       before and after a simulated stable release.
@@ -805,8 +806,9 @@ retirement record and final release notes.
       and run anonymous pull and README-button smokes on actual tags.
 - [ ] Complete parking/readiness/API-410/CORS behavior, npm deprecation, private
       export retention and credential/project retirement at the recorded dates.
-- [ ] Record continuing domain/parking/payment/backup-owner responsibility.
-      Do not mark the release complete because only the tags were published.
+- [x] Record [continuing domain, parking, payment and backup ownership](../../../deploy/retirement/RECORD.md#continuing-ownership).
+      Reconfirm access and record the actual tests at cutover and annually.
+      The assignment alone does not complete retirement.
 
 **Exit:** V0 retirement, V9 stable smoke, V6 full scope and V23 records; required
 real Google/Microsoft/Safari/iOS and paid OpenRouter checks recorded for this release.
