@@ -1,13 +1,41 @@
 import assert from "node:assert/strict";
-import { chromium, type Page } from "playwright";
+import { chromium, type Frame, type Page } from "playwright";
 import { eventually, toolEnvironment } from "./run";
 export const fixturePassword = "Fixture-password-42";
+export async function assertCurrentBuild(
+  page: Page,
+  frame: Frame,
+  base: string,
+  expected: string,
+) {
+  // The load event can precede hydration. Observe a real provider poll
+  // from this document before typing or draining its replicas.
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url() === base + "/api/settings" && response.frame() === frame,
+      { timeout: 15000 },
+    ),
+    frame.evaluate(() =>
+      window.dispatchEvent(new Event("feedbackland-settings")),
+    ),
+  ]);
+  assert.equal(response.status(), 200);
+  assert.equal((await response.json()).buildIdentity, expected);
+  assert.equal(
+    await frame.getByRole("button", { name: "Reload", exact: true }).count(),
+    0,
+    "Reload kept the old client",
+  );
+}
+
 export async function submitSetup(
   page: Page,
   base: string,
   code: string,
   email = "admin@fixture.invalid",
   browserProbe = false,
+  expectedBuild?: string,
 ) {
   const sessionUrl = base + "/api/auth/get-session";
   const ready = browserProbe
@@ -18,21 +46,32 @@ export async function submitSetup(
     200,
     "Auth HTTP route must respond before setup",
   );
-  await page.goto(base);
-  await page.waitForURL(base + "/setup");
+  // A streaming redirect may start a second navigation before the first
+  // document's load event. Wait for the loaded setup document itself.
+  await page.goto(base, { waitUntil: "commit" });
+  await page.waitForURL(base + "/setup", { waitUntil: "load" });
+  if (expectedBuild) {
+    await assertCurrentBuild(page, page.mainFrame(), base, expectedBuild);
+    assert.equal(
+      await page.locator('form input[name="buildIdentity"]').inputValue(),
+      expectedBuild,
+    );
+  }
   await page.getByLabel("Setup code", { exact: true }).fill(code);
   await page.getByLabel("Board name", { exact: true }).fill("Fixture board");
   await page.getByLabel("Your name", { exact: true }).fill("Fixture admin");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(fixturePassword);
-  const setupReply = page.waitForResponse(
-    (response) =>
-      response.url().startsWith(base) &&
-      response.request().method() === "POST" &&
-      !!response.request().headers()["next-action"],
-  );
-  await page.getByRole("button", { name: "Create board", exact: true }).click();
-  const setCookies = (await (await setupReply).headersArray())
+  const [setupReply] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().startsWith(base) &&
+        response.request().method() === "POST" &&
+        !!response.request().headers()["next-action"],
+    ),
+    page.getByRole("button", { name: "Create board", exact: true }).click(),
+  ]);
+  const setCookies = (await setupReply.headersArray())
     .filter((header) => header.name.toLowerCase() === "set-cookie")
     .map((header) => header.value);
   assert(

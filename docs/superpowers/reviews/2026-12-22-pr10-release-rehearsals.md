@@ -203,6 +203,35 @@ One background fetch during recovery was interrupted. The session, card,
 logo and search results passed their independent checks. This covers the
 local paths. The full PG17 to PG18 backup job remains necessary.
 
+### Installation browser and proxy
+
+Both cumulative runs on `42e2efbe` passed their 47 groups. The [push](https://github.com/feedbackland/feedbackland/actions/runs/51101489904)
+and [pull request](https://github.com/feedbackland/feedbackland/actions/runs/51101508094)
+also passed their nine local installation journeys and separate native
+registry checks. All twelve downloaded artifacts matched their GitHub
+digests. The separate CodeQL finding described above still applies to
+that historical revision.
+
+At `a6788a83` the [branch](https://github.com/feedbackland/feedbackland/actions/runs/51111361813/job/157836571073)
+timed out waiting for the saved post on the CapRover page after replacement.
+The database count check had passed. The [merge](https://github.com/feedbackland/feedbackland/actions/runs/51111375666/job/157833112375)
+stopped during Umbrel setup. These failed jobs do not establish the cause
+or the behavior of either real store.
+
+The [installation test](../../../scripts/e2e/target-installations.ts) now
+uses the same [connection handling](../../../scripts/e2e/relay.ts) as the
+replica test. The browser checks the loaded setup URL and the running
+build before typing. After replacement it checks the original database ID,
+the browser's build identity, the session and the content on that exact
+card. A failure reports bounded status and network events without printing
+cookies, URLs, form values or Docker logs. The test does not retry the
+installation. In a separate local check of the shared relay, 50 streaming
+requests passed and a deliberately truncated script failed both surfaces.
+On local TLS with the standalone app at `a6788a83`, a 50 ms stop between
+application processes passed for CapRover and Umbrel. Each started with
+a fresh board and verified the same session and card in five fresh page
+loads. This check leaves the database running.
+
 ## Store review
 
 The native platforms still require the [seven installation records](../../../deploy/STORES.md)

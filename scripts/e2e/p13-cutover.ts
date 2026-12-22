@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createServer, request, type IncomingHttpHeaders } from "node:http";
+import { createServer } from "node:http";
+import { relay } from "./relay";
 import {
   chromium,
   type Frame,
@@ -10,7 +11,11 @@ import {
   type Response,
 } from "playwright";
 import { command, eventually, toolEnvironment } from "./run";
-import { submitSetup, fixturePassword } from "./setup-browser";
+import {
+  assertCurrentBuild,
+  submitSetup,
+  fixturePassword,
+} from "./setup-browser";
 import { recoverForm } from "./social-recovery-browser";
 
 const pg =
@@ -50,23 +55,6 @@ async function checkCutover() {
   // cannot accidentally place both the original form and its action on A.
   const traces: { form: number[]; rsc: number[]; document: number[] }[] = [];
   let assets = 0;
-  // This proxy outlives every replica. Keep browser sockets on the proxy
-  // through a slow drain. Each upstream gets its own, single-request socket.
-  const endToEnd = (headers: IncomingHttpHeaders) => {
-    const forwarded = { ...headers };
-    for (const name of [
-      ...(headers.connection ?? "").toLowerCase().split(","),
-      "connection",
-      "keep-alive",
-      "proxy-connection",
-      "te",
-      "trailer",
-      "transfer-encoding",
-      "upgrade",
-    ])
-      delete forwarded[name.trim()];
-    return forwarded;
-  };
   const proxyFailures = new Map<string, number>();
   const recordFailure = (stage: string, error: NodeJS.ErrnoException) => {
     const code = /^E[A-Z_]{1,48}$/.test(error.code ?? "")
@@ -94,40 +82,7 @@ async function checkCutover() {
         ? (series.length + (series === route.form ? 1 : 0)) % 2
         : assets++ % 2;
       series?.push(slot);
-      const upstream = request(
-        {
-          // A stopped cohort's sockets must never serve the next cohort, even
-          // if Docker immediately reassigns the same loopback ports.
-          agent: false,
-          host: "127.0.0.1",
-          port: ports[slot],
-          method: incoming.method,
-          path: incoming.url,
-          headers: { ...endToEnd(incoming.headers), connection: "close" },
-        },
-        (response) => {
-          outgoing.writeHead(
-            response.statusCode ?? 502,
-            endToEnd(response.headers),
-          );
-          response.on("error", (error) => {
-            if (!outgoing.destroyed) recordFailure("response", error);
-            outgoing.destroy();
-          });
-          response.pipe(outgoing);
-        },
-      );
-      upstream.on("error", (error) => {
-        if (outgoing.destroyed) return;
-        recordFailure("request", error);
-        if (outgoing.headersSent) outgoing.destroy();
-        else outgoing.writeHead(502).end();
-      });
-      incoming.on("aborted", () => upstream.destroy());
-      outgoing.on("close", () => {
-        if (!outgoing.writableFinished) upstream.destroy();
-      });
-      incoming.pipe(upstream);
+      relay(incoming, outgoing, ports[slot], recordFailure);
     },
   );
   const browser = await chromium.launch({
@@ -262,30 +217,8 @@ async function checkCutover() {
     };
     const settingsPath = (response: { url(): string }) =>
       response.url() === base + "/api/settings";
-    const poll = async (page: Page, frame: Frame, expected: string) => {
-      // The load event can precede hydration. Observe a real provider poll
-      // from this document before typing or draining its replicas.
-      const [response] = await Promise.all([
-        page.waitForResponse(
-          (response) => settingsPath(response) && response.frame() === frame,
-          { timeout: 15000 },
-        ),
-        frame.evaluate(() =>
-          window.dispatchEvent(new Event("feedbackland-settings")),
-        ),
-      ]);
-      assert.equal(response.status(), 200);
-      assert.equal((await response.json()).buildIdentity, expected);
-      assert.equal(
-        await frame
-          .getByRole("button", { name: "Reload", exact: true })
-          .count(),
-        0,
-        "Reload kept the old client",
-      );
-    };
     const ready = async (page: Page, expected: string) => {
-      await poll(page, page.mainFrame(), expected);
+      await assertCurrentBuild(page, page.mainFrame(), base, expected);
       assert.equal(
         await page.locator('form input[name="buildIdentity"]').inputValue(),
         expected,
@@ -633,7 +566,7 @@ async function checkCutover() {
       await frame
         .getByRole("textbox", { name: "Your feedback", exact: true })
         .waitFor();
-      await poll(drawer, frame, firstIdentity);
+      await assertCurrentBuild(drawer, frame, base, firstIdentity);
     });
     assert.equal(frame.url(), src);
     await recoverForm(recover, base, recovery, email, newPassword);

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
-import { request } from "node:http";
+import { relay } from "./relay";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +12,11 @@ import { chromium, type Page } from "playwright";
 import { targetEnvironments } from "../../ci/target-environments.mjs";
 import { validateCode } from "../../lib/config";
 import { command, eventually, toolEnvironment } from "./run";
-import { submitSetup, fixturePassword } from "./setup-browser";
+import {
+  assertCurrentBuild,
+  submitSetup,
+  fixturePassword,
+} from "./setup-browser";
 import { verifyWidgetMigration } from "./widget-migration";
 
 type Env = Record<string, string>;
@@ -57,8 +61,23 @@ async function ingress(dir: string, hostDir: string) {
   ]);
   const upstream = { port: 0, header: "x-forwarded-for", address: "192.0.2.1" };
   const migration: { js?: string } = {};
+  // Keep diagnostics bounded and free of URLs, payloads and setup values.
+  const events: string[] = [];
+  const record = (event: string) => {
+    if (events.length === 30) events.shift();
+    events.push(event);
+  };
+  const proxyError = (phase: string, error: NodeJS.ErrnoException) => {
+    record(
+      phase + "-" + (error.code?.match(/^E[A-Z_]{1,48}$/)?.[0] ?? "other"),
+    );
+  };
   const server = createServer(
-    { key: await readFile(key), cert: await readFile(cert) },
+    {
+      keepAliveTimeout: 120_000,
+      key: await readFile(key),
+      cert: await readFile(cert),
+    },
     (req, res) => {
       const host = req.headers.host?.split(":")[0];
       if (host === "host.independent.test") {
@@ -99,35 +118,14 @@ async function ingress(dir: string, hostDir: string) {
         return res.writeHead(503).end();
       // The local proxy controls the selected header. Supply different values
       // on every other path so a silent fallback cannot pass the session check.
-      const forward = request(
-        {
-          host: "127.0.0.1",
-          port: upstream.port,
-          path: req.url,
-          method: req.method,
-          agent: false,
-          headers: {
-            ...req.headers,
-            "x-forwarded-proto": "https",
-            "x-forwarded-host": req.headers.host,
-            "true-client-ip": "192.0.2.70",
-            "x-real-ip": "192.0.2.71",
-            "x-forwarded-for": "192.0.2.72",
-            [upstream.header]: upstream.address,
-          },
-        },
-        (response) => {
-          res.writeHead(response.statusCode ?? 502, response.headers);
-          response.on("error", () => res.destroy());
-          response.pipe(res);
-        },
-      );
-      forward.on("error", () => {
-        if (!res.headersSent) res.writeHead(502);
-        res.end();
+      relay(req, res, upstream.port, proxyError, {
+        "x-forwarded-proto": "https",
+        "x-forwarded-host": req.headers.host,
+        "true-client-ip": "192.0.2.70",
+        "x-real-ip": "192.0.2.71",
+        "x-forwarded-for": "192.0.2.72",
+        [upstream.header]: upstream.address,
       });
-      res.on("close", () => forward.destroy());
-      req.pipe(forward);
     },
   );
   server.listen(0, "127.0.0.1");
@@ -138,6 +136,8 @@ async function ingress(dir: string, hostDir: string) {
   return {
     server,
     migration,
+    events,
+    record,
     upstream,
     base,
     custom: "https://custom.example.test:" + bound.port,
@@ -220,7 +220,8 @@ async function installation(
   identity: string,
 ) {
   const { name, app, db, alias } = target;
-  const { base, custom, host, upstream } = edge;
+  const { base, custom, host, upstream, events, record } = edge;
+  events.length = 0;
   const network = "fixture-" + randomUUID(),
     volume = network + "-data",
     web = network + "-app",
@@ -229,6 +230,28 @@ async function installation(
     ignoreHTTPSErrors: true,
     serviceWorkers: "block",
   });
+  context.on("requestfailed", (r) => {
+    const code =
+      r.failure()?.errorText.match(/^net::ERR_[A-Z_]{1,60}$/)?.[0] ?? "unknown";
+    record(r.resourceType() + "-" + code);
+  });
+  context.on("response", (r) => {
+    const resource = r.request().resourceType();
+    const path = new URL(r.url()).pathname;
+    const label =
+      [
+        "/",
+        "/setup",
+        "/api/auth/get-session",
+        "/api/settings",
+        "/admin/activity",
+        "/admin/settings/ai",
+      ].find((p) => p === path) ??
+      (path.includes("getFeedbackPosts") ? "board-posts" : resource);
+    if (label !== resource || resource === "document" || r.status() >= 400)
+      record(label + "-" + r.status());
+  });
+  context.on("weberror", () => record("page-error"));
   const run = async (
     container: string,
     ref: string,
@@ -379,7 +402,7 @@ async function installation(
       );
     stage = "claim";
     const page = await context.newPage();
-    await submitSetup(page, base, setup, undefined, true);
+    await submitSetup(page, base, setup, undefined, true, identity);
     const checkSecrets = async () => {
       assert.equal(
         await sql(
@@ -406,6 +429,11 @@ async function installation(
     }
     stage = "cross-site post";
     const post = await submit(page, base, host);
+    const postId = await sql("select id from feedback");
+    assert.match(
+      postId,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
     assert.equal(await sql("select count(*) from feedback"), "1");
 
     stage = "replace both containers";
@@ -417,8 +445,14 @@ async function installation(
     assert(!(await start(next)).includes("Setup code (keep private)"));
     await checkSecrets();
     assert.equal(await sql("select count(*) from feedback"), "1");
-    await page.goto(base + "/");
-    await page.getByText(post, { exact: false }).first().waitFor();
+    assert.equal(await sql("select id from feedback"), postId);
+    stage = "restored board document";
+    const document = await page.goto(base + "/");
+    assert.equal(document?.status(), 200);
+    assert.equal(page.url(), base + "/");
+    stage = "restored board settings";
+    await assertCurrentBuild(page, page.mainFrame(), base, identity);
+    stage = "restored session";
     assert(
       await page.evaluate(
         async () =>
@@ -427,6 +461,11 @@ async function installation(
       ),
     );
 
+    stage = "restored card";
+    await page
+      .locator('[data-post-id="' + postId + '"]')
+      .filter({ hasText: post })
+      .waitFor();
     if (managed) {
       stage = "domain before override";
       upstream.address = "192.0.2.2";
@@ -476,16 +515,29 @@ async function installation(
     // Docker logs and browser call details can include generated credentials.
     const location =
       error instanceof Error
-        ? error.stack?.match(/target-installations\.ts:\d+:\d+/)?.[0]
+        ? error.stack?.match(
+            /(?:target-installations|setup-browser|widget-migration|v3-auth)\.ts:\d+:\d+/,
+          )?.[0]
+        : undefined;
+    const reason =
+      error instanceof Error
+        ? (error.message.match(
+            /net::ERR_[A-Z_]{1,60}|strict mode violation|Execution context was destroyed|has been closed|Timeout \d+ms exceeded|interrupted by another navigation|Test ended|is detached/,
+          )?.[0] ??
+          ["Error", "AssertionError", "TypeError", "TimeoutError"].find(
+            (k) => error.name === k,
+          ))
         : undefined;
     throw new Error(
       name +
         " failed during " +
         stage +
         " (" +
-        (error instanceof Error ? error.name : "unknown") +
+        (reason ?? "unknown") +
         ") at " +
-        (location ?? "unknown line"),
+        (location ?? "unknown line") +
+        " events=" +
+        JSON.stringify(events),
     );
   } finally {
     upstream.port = 0;
