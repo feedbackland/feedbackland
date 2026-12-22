@@ -1,0 +1,56 @@
+apiVersion: zeabur.com/v1
+kind: Template
+metadata:
+  name: Feedbackland
+spec:
+  description: Collect feedback, discuss ideas and track a public roadmap on your own server.
+  icon: https://raw.githubusercontent.com/feedbackland/feedbackland/v1.0.0-rc.1/app/icon.svg
+  readme: On a private network, copy the one-time setup code from the app logs. Complete setup before sharing the URL.
+  variables:
+    - key: PUBLIC_DOMAIN
+      type: DOMAIN
+      name: Board domain
+      description: Choose a hostname for the board
+  services:
+    - name: PostgreSQL
+      template: PREBUILT
+      spec:
+        source:
+          image: pgvector/pgvector:pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+        volumes:
+          - id: data
+            dir: /var/lib/postgresql
+        env:
+          POSTGRES_DB:
+            default: feedbackland
+          POSTGRES_PASSWORD:
+            default: ${PASSWORD}
+          BOARD_DATABASE_URL:
+            default: postgres://postgres:${POSTGRES_PASSWORD}@${CONTAINER_HOSTNAME}:5432/feedbackland
+            expose: true
+            readonly: true
+    - name: Feedbackland
+      template: PREBUILT
+      domainKey: PUBLIC_DOMAIN
+      spec:
+        source:
+          image: ghcr.io/feedbackland/feedbackland:1.0.0-rc.1@PENDING_SIGNED_INDEX
+        ports:
+          - id: web
+            port: 3000
+            type: HTTP
+        env:
+          PORT:
+            default: "3000"
+          HOSTNAME:
+            default: 0.0.0.0
+          NODE_ENV:
+            default: production
+          NEXT_TELEMETRY_DISABLED:
+            default: "1"
+          KEEP_ALIVE_TIMEOUT:
+            default: "65000"
+          DATABASE_URL:
+            default: ${BOARD_DATABASE_URL}
+          APP_URL:
+            default: https://${PUBLIC_DOMAIN}
