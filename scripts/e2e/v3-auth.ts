@@ -1025,7 +1025,8 @@ export async function phaseThree(
       );
       return JSON.parse(output.split(/\r?\n/).at(-1)!);
     });
-    server = await createAuthWidgetHost();
+    const widget = await createAuthWidgetHost();
+    server = widget;
     await new Promise<void>((yes, no) => {
       server!.once("error", no);
       server!.listen(0, "0.0.0.0", yes);
@@ -1085,13 +1086,14 @@ export async function phaseThree(
           env: toolEnvironment() as Record<string, string>,
         });
         try {
-          return await browserContracts(
+          const result = await browserContracts(
             browser,
             base,
             code,
             address.port,
             resolve(artifacts, "auth-" + engine + ".png"),
           );
+          return { ...result, widgetIntegrity: widget.widgetIntegrity };
         } catch (error) {
           // Never persist auth headers, passwords, setup codes or request bodies.
           await writeFile(

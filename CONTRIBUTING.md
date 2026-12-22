@@ -156,7 +156,11 @@ and `node --import tsx ci/widget-consumer.mjs` to test the packed package in
 clean apps. The test checks the package repository, rehearses the publish
 command offline with scripts disabled and prints the archive's SHA-512
 integrity. The cumulative gate embeds the packed widget against the actual
-board. Repeat both checks on the final candidate.
+board. It compares the drawer, email, social and Helmet hosts on Chromium,
+Firefox and WebKit against the clean React installs. Each successful attempt
+uploads a one-line `widget-v5-N.txt` receipt containing that integrity value.
+Repeat both checks on the final candidate, including the manual provider
+and Safari checks in the release checklist.
 
 After the stable server release, check in its reviewed release record and
 verify an anonymous pull of the major alias. Follow the [approval procedure](deploy/releases/README.md)
@@ -187,8 +191,11 @@ entry and recreate it with these fields when the release is ready. Recheck
 the saved configuration. Do not stage a version or publish early to keep a
 configuration alive.
 
-The publish job verifies the downloaded archive against the SHA-512 from the
-consumer job before publishing with provenance. Afterward, confirm validation
+The guard checks GitHub's SHA-256 of the raw V5 receipt for the latest
+attempt. On #10 the branch and proposed merge must agree. Rerun **all** jobs
+if the receipts expire. The release consumer and protected job compare the
+receipt with the actual tarball's SHA-512 before publishing with provenance.
+Afterward, confirm validation
 in Settings and compare `npm view feedbackland-react@3.0.0 dist.integrity dist.attestations --json`
 with that job and its workflow identity. Verify signatures and provenance
 with `npm audit signatures` in a clean consumer installed from the public

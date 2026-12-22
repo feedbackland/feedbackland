@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { build } from "vite";
 import { chromium } from "playwright";
 import { command } from "../scripts/e2e/run.ts";
-import { checkArchive } from "./check-widget-release.mjs";
+import { checkArchive, checkV5Receipt } from "./check-widget-release.mjs";
 import { packedWidgetEntry } from "../scripts/e2e/packed-widget.ts";
 import { resolveBoardUrls } from "../feedbackland-react/src/lib/resolve-board-urls.ts";
 
@@ -39,7 +39,7 @@ const host = "https://host.example";
 const board = "https://board.test";
 let browser;
 try {
-  await packedWidgetEntry(root);
+  const packed = await packedWidgetEntry(root);
   const pkg = join(root, "packed-widget");
   const archives = (await readdir(pkg)).filter((n) => n.endsWith(".tgz"));
   assert.equal(archives.length, 1);
@@ -76,7 +76,10 @@ try {
   const record = dryRun["feedbackland-react"] ?? dryRun;
   assert.equal(record.id, "feedbackland-react@" + version);
   assert.equal(record.filename, archives[0]);
+  assert.equal(record.integrity, packed.integrity);
   checkArchive(await readFile(archive), record.integrity);
+  if (process.argv[2] === "--release" && process.env.GITHUB_ACTIONS === "true")
+    checkV5Receipt(record.integrity, process.env.WIDGET_V5_DIGEST);
   console.log(
     "PASS offline npm publish rehearsal",
     record.id,
@@ -311,12 +314,12 @@ try {
   checkArchive(tested, record.integrity);
   if (process.argv[2] === "--release") {
     await writeFile("verified-widget.tgz", tested, { flag: "wx" });
-    if (process.env.GITHUB_OUTPUT)
-      await appendFile(
-        process.env.GITHUB_OUTPUT,
-        "integrity=" + record.integrity + "\n",
-      );
   }
+  if (process.env.GITHUB_OUTPUT)
+    await appendFile(
+      process.env.GITHUB_OUTPUT,
+      "integrity=" + record.integrity + "\n",
+    );
 } finally {
   await browser?.close();
   await rm(root, { force: true, recursive: true });

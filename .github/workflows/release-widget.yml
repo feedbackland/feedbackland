@@ -35,7 +35,8 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
         with:
           cosign-release: v3.1.7
-      - run: node ci/release-source.mjs widget guard
+      - id: guard
+        run: node ci/release-source.mjs widget guard
         env:
           GH_TOKEN: ${{ github.token }}
       - run: npm ci --no-audit --no-fund
@@ -43,6 +44,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - id: consumer
         run: node --import tsx ci/widget-consumer.mjs --release
+        env:
+          WIDGET_V5_DIGEST: ${{ steps.guard.outputs.widgetDigest }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verified-widget

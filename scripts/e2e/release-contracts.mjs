@@ -153,8 +153,30 @@ assert.deepEqual(
   {
     id: "consumer",
     run: "node --import tsx ci/widget-consumer.mjs --release",
+    env: { WIDGET_V5_DIGEST: "${{ steps.guard.outputs.widgetDigest }}" },
   },
 );
+assert.equal(acceptance.jobs.foundations.needs, "widget");
+assert.equal(
+  acceptance.jobs.widget.outputs.integrity,
+  "${{ steps.consumer.outputs.integrity }}",
+);
+const evidence = acceptance.jobs.foundations.steps.find(
+  (s) => s.id === "evidence",
+);
+assert.equal(
+  evidence.env.WIDGET_INTEGRITY,
+  "${{ needs.widget.outputs.integrity }}",
+);
+const receipt = acceptance.jobs.foundations.steps.find(
+  (s) => s.with?.archive === false,
+);
+assert(receipt.uses.startsWith("actions/upload-artifact@") && !receipt.if);
+assert.equal(
+  receipt.with.path,
+  "${{ runner.temp }}/widget-v5-${{ github.run_attempt }}.txt",
+);
+assert.equal(receipt.with["if-no-files-found"], "error");
 assert.equal(
   widget.jobs.publish.steps.at(-2).env.WIDGET_INTEGRITY,
   "${{ needs.verify.outputs.integrity }}",

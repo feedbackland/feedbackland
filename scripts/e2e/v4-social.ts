@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer as createSocketServer } from "node:net";
+import type { Server } from "node:http";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -663,7 +664,7 @@ export async function phaseFour(
   const containers: string[] = [];
   const certificateVolume = project + "-certificates";
   let certificateVolumeCreated = false;
-  const servers: Array<Awaited<ReturnType<typeof createAuthWidgetHost>>> = [];
+  const servers: Server[] = [];
   let pool: Pool | undefined;
   let browser: Browser | undefined;
   let primary: unknown;
@@ -1317,7 +1318,7 @@ export async function phaseFour(
           env: toolEnvironment() as Record<string, string>,
         });
         try {
-          return await socialBrowser(
+          const result = await socialBrowser(
             browser,
             board,
             normalHost,
@@ -1326,6 +1327,11 @@ export async function phaseFour(
             pool!,
             artifacts,
           );
+          return {
+            ...result,
+            widgetIntegrity: host.widgetIntegrity,
+            helmetIntegrity: helmet.widgetIntegrity,
+          };
         } finally {
           await browser.close();
           browser = undefined;

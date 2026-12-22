@@ -47,13 +47,42 @@ function passed(run) {
   assert.equal(run.conclusion, "success", "Acceptance did not pass");
 }
 
+// The file is the canonical SHA-512 SRI plus one newline. Match GitHub's
+// digest of the raw file for the exact run attempt, including on reruns.
+function v5Digest(get, run) {
+  const { artifacts, total_count } = get(
+    "/actions/runs/" + run.id + "/artifacts?per_page=100",
+  );
+  assert.equal(artifacts.length, total_count);
+  const matches = artifacts.filter(
+    (a) => a.name === "widget-v5-" + run.run_attempt + ".txt",
+  );
+  assert.equal(
+    matches.length,
+    1,
+    "Rerun the complete acceptance suite for fresh packed V5 evidence",
+  );
+  const [artifact] = matches;
+  assert.equal(artifact.expired, false, "Packed V5 evidence expired");
+  assert.equal(artifact.size_in_bytes, 96);
+  assert.equal(artifact.workflow_run.id, run.id);
+  assert.equal(artifact.workflow_run.repository_id, repositoryId);
+  assert.equal(artifact.workflow_run.head_repository_id, repositoryId);
+  assert.equal(artifact.workflow_run.head_sha, run.head_sha);
+  assert.equal(artifact.workflow_run.head_branch, run.head_branch);
+  assert.match(artifact.digest, /^sha256:[0-9a-f]{64}$/);
+  return artifact.digest;
+}
+
 // Only a push to main can race its own acceptance run.
-export async function mainAcceptance(get, sha, wait) {
+export async function mainAcceptance(get, sha, wait, kind) {
   for (let attempt = 0; attempt < (wait ? 150 : 1); attempt++) {
     const run = latestRun(get, "push", "main", sha);
     if (!wait || run?.status === "completed") {
-      passed(run);
-      return run.id;
+      completedAt(get, run, sha);
+      return kind === "widget"
+        ? { widgetDigest: v5Digest(get, run) }
+        : undefined;
     }
     await sleep(30_000);
   }
@@ -88,7 +117,7 @@ function checkPull(pull, sha, main) {
   assert.equal(pull.base.sha, main);
 }
 
-export function prAcceptance(get, { sha, main, tree }) {
+export function prAcceptance(get, { sha, main, tree, kind }) {
   const head = get("/branches/" + branch);
   assert.equal(head.protected, true, "Protect the integration branch first");
   assert.equal(head.commit.sha, sha);
@@ -125,5 +154,14 @@ export function prAcceptance(get, { sha, main, tree }) {
   assert.equal(push.workflow_id, pr.workflow_id);
   assert.equal(pr.pull_requests.length, 1);
   checkPull(pr.pull_requests[0], sha, main);
-  return { merge, push: push.id, pullRequest: pr.id, completed };
+  const checks = { merge, push: push.id, pullRequest: pr.id, completed };
+  if (kind === "widget") {
+    checks.widgetDigest = v5Digest(get, push);
+    assert.equal(
+      v5Digest(get, pr),
+      checks.widgetDigest,
+      "Different packed V5 archives on branch and merge",
+    );
+  }
+  return checks;
 }

@@ -2,7 +2,7 @@
 // determine the source. There is deliberately no flag for bypassing main.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { mainAcceptance } from "./release-acceptance.mjs";
 import { request, verifyEnvironment } from "./release-environment.mjs";
 import {
@@ -11,7 +11,11 @@ import {
   verifyVisibility,
 } from "./pr10-release.mjs";
 import { checkTags, releasePlan } from "./server-release.mjs";
-import { checkArchive, checkWidget } from "./check-widget-release.mjs";
+import {
+  checkArchive,
+  checkWidget,
+  checkV5Receipt,
+} from "./check-widget-release.mjs";
 
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
@@ -116,14 +120,16 @@ export async function authorize(
   assert.notEqual(stage, "preflight");
   const environment = verifyEnvironment(kind, get);
   if (source === "main") {
-    await mainAcceptance(get, sha, stage === "guard");
+    const checks = await mainAcceptance(get, sha, stage === "guard", kind);
     if (context.ref === "refs/heads/main")
       assert.equal(
         get("/branches/main").commit.sha,
         sha,
         "Superseded main push",
       );
-    return plan;
+    if (kind === "widget" && stage === "publish")
+      checkV5Receipt(env.WIDGET_INTEGRITY, checks.widgetDigest);
+    return checks ?? plan;
   }
   const proof = verifyException(
     get,
@@ -133,6 +139,8 @@ export async function authorize(
     environment,
   );
   if (kind === "server") await verifyVisibility(context, visibility);
+  if (kind === "widget" && stage === "publish")
+    checkV5Receipt(env.WIDGET_INTEGRITY, proof.widgetDigest);
   return { ...plan, approval: proof };
 }
 
@@ -173,6 +181,11 @@ if (import.meta.main && process.argv[2] === "preflight") {
     verifyPrevious(context.previous);
   }
   let plan = await authorize(context);
+  if (kind === "widget" && stage === "guard") {
+    const digest = plan.approval?.widgetDigest ?? plan.widgetDigest;
+    assert.match(digest, /^sha256:[0-9a-f]{64}$/);
+    appendFileSync(process.env.GITHUB_OUTPUT, "widgetDigest=" + digest + "\n");
+  }
   if (plan?.approval)
     console.error("Verified release approval", JSON.stringify(plan.approval));
   if (context.previous && stage === "guard") verifyPrevious(context.previous);

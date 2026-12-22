@@ -1,6 +1,7 @@
 // Real, isolated git ancestry and local API fixtures. No network or credentials.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +39,12 @@ const owners = [188347438, 28001064];
 const merge = "b".repeat(40);
 const first = "1.0.0-rc.1";
 const widget = "feedbackland-react@3.0.0";
+const integrity = "sha512-" + Buffer.alloc(64).toString("base64");
+const widgetDigest =
+  "sha256:" +
+  createHash("sha256")
+    .update(integrity + "\n")
+    .digest("hex");
 const mainRef = "refs/remotes/origin/main";
 const success = { status: "completed", conclusion: "success" };
 const finished = "2026-12-22T01:00:00Z";
@@ -67,6 +74,7 @@ function fixture(tag = "server-v" + first, stage = "publish") {
     GITHUB_WORKFLOW_REF: repo + "/" + path + "@" + ref,
     GITHUB_WORKFLOW_SHA: sha,
     GITHUB_REF_PROTECTED: "true",
+    WIDGET_INTEGRITY: integrity,
   };
   const push = {
     ref,
@@ -212,7 +220,22 @@ function fixture(tag = "server-v" + first, stage = "publish") {
       total_count: jobs.length,
       jobs,
     };
-    return { jobs, run, result };
+    const receipt = {
+      name: "widget-v5-1.txt",
+      digest: widgetDigest,
+      expired: false,
+      size_in_bytes: 96,
+      workflow_run: {
+        id: number,
+        repository_id: id,
+        head_repository_id: id,
+        head_sha: sha,
+        head_branch: ref,
+      },
+    };
+    const records = { artifacts: [receipt], total_count: 1 };
+    api["/actions/runs/" + number + "/artifacts?per_page=100"] = records;
+    return { jobs, run, result, receipt, records };
   }
   const builds = [
     acceptance("push", 1, branch, sha),
@@ -433,6 +456,34 @@ try {
   sha = commit("widget with stable record");
   git("tag", widget, sha);
   assert.equal((await check(fixture(widget))).approval.tag, widget);
+  assert.equal(
+    (await check(fixture(widget, "guard"))).approval.widgetDigest,
+    widgetDigest,
+  );
+  for (const change of [
+    (f) => (f.builds[0].receipt.name = "widget-v5-2.txt"),
+    (f) => (f.builds[0].receipt.expired = true),
+    (f) => (f.builds[1].receipt.digest = "sha256:" + "f".repeat(64)),
+    (f) => (f.builds[1].receipt.size_in_bytes = 97),
+    (f) => (f.builds[1].receipt.workflow_run.id = 1),
+    (f) => (f.builds[1].receipt.workflow_run.head_repository_id = 1),
+    (f) => (f.builds[0].receipt.workflow_run.head_sha = merge),
+    (f) => (f.builds[0].records.total_count = 2),
+    (f) => {
+      const { records, receipt } = f.builds[1];
+      records.artifacts.push(receipt);
+      records.total_count++;
+    },
+    (f) => (f.builds[0].records.artifacts = []),
+  ])
+    await reject(change, widget, "guard");
+  await reject(
+    (f) =>
+      (f.env.WIDGET_INTEGRITY =
+        "sha512-" + Buffer.alloc(64, 1).toString("base64")),
+    widget,
+  );
+  await reject((f) => delete f.env.WIDGET_INTEGRITY, widget);
   await reject((f) => (f.review.state = "DISMISSED"), widget);
   await reject(
     (f) => (f.files["deploy/releases/1.0.0.json"].sourceCommit = main),
@@ -449,7 +500,10 @@ try {
   git("update-ref", mainRef, sha);
   const normal = fixture(widget);
   normal.api["/pulls/10"] = null;
-  assert.equal(await check(normal), undefined);
+  assert.deepEqual(await check(normal), { widgetDigest });
+  const wrongWidget = fixture(widget);
+  wrongWidget.mainBuild.receipt.digest = "sha256:" + "c".repeat(64);
+  await assert.rejects(check(wrongWidget), /accepted by V5/);
   normal.mainBuild.run.conclusion = "failure";
   await assert.rejects(check(normal), /did not pass/);
   const mainEdge = fixture(edge);

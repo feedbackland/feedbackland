@@ -1,12 +1,48 @@
 import assert from "node:assert/strict";
-import { appendFile, lstat, readFile, readdir } from "node:fs/promises";
+import {
+  appendFile,
+  lstat,
+  readFile,
+  readdir,
+  writeFile,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { v5Receipt } from "./check-widget-release.mjs";
 
 const browserArtifact =
   /^(?:(?:auth-|drawer-|failure-|social-)[a-z0-9.-]+\.(?:png|txt)|attachment-(?:lan|walkthrough)\.png)$/;
 const privateBrowserCapture =
   /^(?:social-(?:errors-)?(?:chromium|firefox|webkit)(?:-\d+)?|failure-(?:navigation|isolation)-[a-z0-9-]+)\.json$/;
+
+export function packedV5(summary) {
+  assert.equal(summary.phase, "6");
+  assert.equal(summary.status, "passed");
+  function passed(name) {
+    const matches = summary.checks.filter(({ check }) => check === name);
+    assert.equal(matches.length, 1, "Missing or duplicate " + name);
+    assert.equal(matches[0].status, "passed");
+    return matches[0].evidence;
+  }
+  const { widgetIntegrity } = passed(
+    "surface/drawer-navigation-isolation-clipboard",
+  );
+  v5Receipt(widgetIntegrity);
+  for (const engine of ["chromium", "firefox", "webkit"]) {
+    const email = passed("auth/browser-" + engine);
+    assert.equal(email.widgetIntegrity, widgetIntegrity);
+    assert.equal(email.widgetEmail.actualWidget, true);
+    assert.equal(email.widgetEmail.sandbox, "checked");
+    const social = passed("social/browser-" + engine);
+    assert.equal(social.engine, engine);
+    assert.equal(social.widgetIntegrity, widgetIntegrity);
+    assert.equal(social.helmetIntegrity, widgetIntegrity);
+    assert(
+      social.cases.some((row) => row.helmet && row.coop && row.embeddedScope),
+    );
+  }
+  return widgetIntegrity;
+}
 
 export async function checkedRunFiles(root) {
   const entries = await readdir(root, { withFileTypes: true }).catch(
@@ -39,6 +75,7 @@ export async function checkedRunFiles(root) {
     "Summary belongs to another run",
   );
   if (summary.status === "passed") {
+    packedV5(summary);
     const surface = summary.checks.find(
       (row) => row.check === "surface/drawer-navigation-isolation-clipboard",
     );
@@ -106,6 +143,29 @@ export async function checkedRunFiles(root) {
 
 async function publish() {
   const files = await checkedRunFiles(process.env.EVIDENCE_ROOT);
+  const file = files.find((path) => path.endsWith("/summary.json"));
+  if (file) {
+    const summary = JSON.parse(await readFile(file, "utf8"));
+    if (summary.status === "passed") {
+      const integrity = packedV5(summary);
+      assert.equal(
+        integrity,
+        process.env.WIDGET_INTEGRITY,
+        "V5 and clean React installs used different archives",
+      );
+      const attempt = process.env.GITHUB_RUN_ATTEMPT;
+      assert.match(attempt, /^[1-9]\d*$/);
+      const receipt = join(
+        process.env.RUNNER_TEMP,
+        "widget-v5-" + attempt + ".txt",
+      );
+      await writeFile(receipt, v5Receipt(integrity), { flag: "wx" });
+      console.log(
+        "Verified packed V5 on Chromium, Firefox and WebKit",
+        integrity,
+      );
+    }
+  }
   if (files.length)
     await appendFile(
       process.env.GITHUB_OUTPUT,

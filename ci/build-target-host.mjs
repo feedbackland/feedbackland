@@ -7,7 +7,9 @@ import { packedWidgetEntry } from "../scripts/e2e/packed-widget.ts";
 
 const tmp = await mkdtemp(join(tmpdir(), "target-widget-"));
 try {
-  const entry = await packedWidgetEntry(tmp);
+  const { entry, integrity } = await packedWidgetEntry(tmp);
+  if (process.env.GITHUB_ACTIONS === "true")
+    assert.equal(integrity, process.env.WIDGET_INTEGRITY);
   const output = await build({
     configFile: false,
     envDir: false,

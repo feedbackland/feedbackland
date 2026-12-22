@@ -863,8 +863,9 @@ async function main() {
     // makes the fixture depend on a live optimizer/HMR module graph, unrelated
     // to the production navigation and credential behavior under test.
     const { build } = await import("vite");
+    const packed = await packedWidgetEntry(directory);
     const entries: Record<string, string> = {
-      "feedbackland-react": await packedWidgetEntry(directory),
+      "feedbackland-react": packed.entry,
       "fixture-copy": "lib/copy-text.ts",
       "fixture-error": "app/global-error.tsx",
       "fixture-image-actions":
@@ -978,6 +979,7 @@ async function main() {
     const clipboard = await clipboardAndErrors(browser, sameSite);
     output = {
       image,
+      widgetIntegrity: packed.integrity,
       proxyBypassFixture: {
         image: bypassImage,
         change: "generated proxy registration removed",

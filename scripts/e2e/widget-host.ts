@@ -6,13 +6,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { build } from "vite";
 
-/** Bundle the real workspace widget once; serve only those fixture assets. */
+/** Bundle the packed widget once and retain the integrity of those bytes. */
 export async function createAuthWidgetHost(
   wrap: (handler: RequestListener) => RequestListener = (handler) => handler,
   allowedBoard?: string,
 ) {
   const directory = await mkdtemp(join(tmpdir(), "p04-widget-"));
   const assets = new Map<string, Uint8Array>();
+  let widgetIntegrity: string;
   try {
     await writeFile(
       join(directory, "index.html"),
@@ -23,6 +24,7 @@ export async function createAuthWidgetHost(
       await readFile("ci/fixtures/auth-widget-host.js", "utf8"),
     );
     const packed = await packedWidgetEntry(directory);
+    widgetIntegrity = packed.integrity;
     const result = await build({
       configFile: false,
       envDir: false,
@@ -34,7 +36,7 @@ export async function createAuthWidgetHost(
           enforce: "pre",
           resolveId(source) {
             const entries: Record<string, string> = {
-              "feedbackland-react": packed,
+              "feedbackland-react": packed.entry,
               react: "node_modules/react/index.js",
               "react/jsx-runtime": "node_modules/react/jsx-runtime.js",
               "react/jsx-dev-runtime": "node_modules/react/jsx-dev-runtime.js",
@@ -62,7 +64,7 @@ export async function createAuthWidgetHost(
     assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
     await rm(directory, { recursive: true, force: true });
   }
-  return createServer(
+  const server = createServer(
     wrap((request, response) => {
       const url = new URL(request.url!, "http://fixture.invalid");
       if (
@@ -95,4 +97,5 @@ export async function createAuthWidgetHost(
         .end(bytes);
     }),
   );
+  return Object.assign(server, { widgetIntegrity });
 }

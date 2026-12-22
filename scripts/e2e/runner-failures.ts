@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkedRunFiles } from "../../ci/phase-six-evidence.mjs";
+import { checkedRunFiles, packedV5 } from "../../ci/phase-six-evidence.mjs";
 import { setupResponseObserver } from "./setup-browser";
 import { command } from "./run";
 
@@ -44,7 +44,28 @@ async function main() {
         recoveredDocuments: 1,
       })),
     );
-    const surfaces = { image, headers: "passed", navigation };
+    const widgetIntegrity = "sha512-" + Buffer.alloc(64).toString("base64");
+    const surfaces = { image, headers: "passed", navigation, widgetIntegrity };
+    const widgetChecks = ["chromium", "firefox", "webkit"].flatMap((engine) => [
+      {
+        check: "auth/browser-" + engine,
+        status: "passed",
+        evidence: {
+          widgetIntegrity,
+          widgetEmail: { actualWidget: true, sandbox: "checked" },
+        },
+      },
+      {
+        check: "social/browser-" + engine,
+        status: "passed",
+        evidence: {
+          engine,
+          widgetIntegrity,
+          helmetIntegrity: widgetIntegrity,
+          cases: [{ helmet: true, coop: true, embeddedScope: true }],
+        },
+      },
+    ]);
     const summary = {
       runId: id,
       phase: "6",
@@ -56,7 +77,8 @@ async function main() {
           status: "passed",
           evidence: surfaces,
         },
-      ],
+        ...widgetChecks,
+      ] as const,
     };
     const names = [
       "summary.json",
@@ -74,6 +96,22 @@ async function main() {
     for (const name of names.slice(2))
       await writeFile(join(dir, name), "fixture image");
     assert.deepEqual(await checkedRunFiles(root), expected);
+    for (const change of [
+      { widgetIntegrity: "sha512-" + Buffer.alloc(64, 1).toString("base64") },
+      { helmetIntegrity: undefined },
+      { engine: "chromium" },
+      { cases: [] },
+    ]) {
+      const bad = structuredClone(summary);
+      Object.assign(bad.checks.at(-1)!.evidence, change);
+      assert.throws(() => packedV5(bad));
+    }
+    assert.throws(() =>
+      packedV5({ ...summary, checks: summary.checks.slice(0, -1) }),
+    );
+    assert.throws(() =>
+      packedV5({ ...summary, checks: [...summary.checks, widgetChecks[0]] }),
+    );
     const screenshot = join(dir, "drawer-webkit-502.png");
     await rm(screenshot);
     await assert.rejects(checkedRunFiles(root), /proof for webkit 502/);

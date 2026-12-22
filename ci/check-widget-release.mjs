@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
+// Upload just this one line as an uncompressed Actions artifact. Its GitHub
+// SHA-256 can be checked without unpacking or executing anything from a PR.
+export function v5Receipt(integrity) {
+  assert.match(integrity, /^sha512-[A-Za-z0-9+/]{85}[AQgw]==$/);
+  return integrity + "\n";
+}
+
+export function checkV5Receipt(integrity, expected) {
+  const digest =
+    "sha256:" + createHash("sha256").update(v5Receipt(integrity)).digest("hex");
+  assert.equal(digest, expected, "Widget was not the archive accepted by V5");
+}
+
 export function checkArchive(bytes, expected) {
   const actual =
     "sha512-" + createHash("sha512").update(bytes).digest("base64");

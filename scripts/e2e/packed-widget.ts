@@ -83,5 +83,8 @@ export async function packedWidgetEntry(directory: string) {
   const js = await read("dist/feedbackland-react.js");
   assert.match(js, /^["']use client["']/);
   assert.doesNotMatch(js, forbidden);
-  return join(root, "package", pkg.exports["."].import);
+  return {
+    entry: join(root, "package", pkg.exports["."].import),
+    integrity: String(pack.integrity),
+  };
 }
