@@ -50,7 +50,8 @@ function config(input) {
           POSTGRES_PASSWORD: privatePassword,
           APP_URL: origin,
           SETUP_CODE: setup,
-          SERVICE_URL_APP_3000: origin,
+          SERVICE_URL_APP_3000: origin + ":3000",
+          SERVICE_URL_APP: origin,
           SERVICE_PASSWORD_POSTGRES: privatePassword,
           SERVICE_REALBASE64_32_SETUP: setup,
         },
@@ -87,6 +88,11 @@ for (const [store, template] of Object.entries({
   dokploy: doc("dokploy/docker-compose.yml"),
 })) {
   const { app, db } = config(template).services;
+  if (store === "coolify") {
+    assert.equal(template.services.app.environment.SERVICE_URL_APP_3000, "/");
+    assert.equal(template.services.app.environment.APP_URL, "${SERVICE_URL_APP}");
+    assert.equal(new URL(app.environment.APP_URL).port, "");
+  }
   images(app.image, db.image);
   assert(!db.ports);
   assert.equal(!!app.ports, store === "casa");

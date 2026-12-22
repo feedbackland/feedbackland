@@ -208,7 +208,10 @@ generated.casaos = {
 generated.coolify = {
   "docker-compose.yml": doc(
     compose("${SERVICE_PASSWORD_POSTGRES}", {
-      APP_URL: "${SERVICE_URL_APP_3000}",
+      // Declare the internal port for routing, then use the paired public
+      // origin for browser requests, cookies and provider callbacks.
+      SERVICE_URL_APP_3000: "/",
+      APP_URL: "${SERVICE_URL_APP}",
       SETUP_CODE: "${SERVICE_REALBASE64_32_SETUP}",
     }),
   ),
