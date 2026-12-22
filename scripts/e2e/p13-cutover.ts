@@ -387,22 +387,74 @@ async function checkCutover() {
       assert.notEqual(upgraded.sourceTreeHash, original.sourceTreeHash);
       const after = upgraded.artifactId + ":" + upgraded.architecture;
       await stale(recover, "Confirm recovery", after);
-      const verifyData = async () => {
+      const reads: string[] = [];
+      const verifyData = async (stage: "upgrade" | "rollback") => {
         assert.equal(await sql(migration), "1");
         assert.equal(await sql("select count(*) from v3_probe"), "0");
         assert.equal(await sql(post), description);
         const reader = await browser.newPage();
         try {
-          await reader.goto(base + "/");
-          await reader
-            .getByText(description, { exact: false })
-            .first()
-            .waitFor();
+          // Check a fresh anonymous browser's actual list request. Distinguish
+          // navigation, hydration, the public read and rendering failures.
+          const [document, list] = await Promise.all([
+            reader.goto(base + "/"),
+            reader.waitForResponse((response) => {
+              const { origin, pathname } = new URL(response.url());
+              return (
+                origin === base &&
+                pathname.startsWith("/api/trpc/") &&
+                pathname
+                  .slice("/api/trpc/".length)
+                  .split(",")
+                  .includes("getFeedbackPosts")
+              );
+            }),
+          ]);
+          assert.equal(
+            document?.status(),
+            200,
+            stage + " board request failed",
+          );
+          assert.equal(reader.url(), base + "/", stage + " left the board");
+          assert.equal(list.status(), 200, stage + " list request failed");
+          const index = new URL(list.url()).pathname
+            .split("/")
+            .at(-1)!
+            .split(",")
+            .indexOf("getFeedbackPosts");
+          const batch = await list.json();
+          const posts = (Array.isArray(batch) ? batch[index] : batch)?.result
+            ?.data?.json?.feedbackPosts;
+          assert(Array.isArray(posts), stage + " missing public list");
+          assert.equal(
+            posts.filter((row) => row.id === id).length,
+            1,
+            stage + " public list lost or duplicated the post",
+          );
+          const card = reader.locator('[data-post-id="' + id + '"]');
+          await card.waitFor({ state: "visible" });
+          assert(
+            (await card.innerText()).includes(description),
+            stage + " rendered content differs",
+          );
+          reads.push(stage);
+        } catch (error) {
+          console.error("Lifecycle read failed", stage, {
+            renderedPosts: await reader
+              .locator("[data-post-id]")
+              .count()
+              .catch(() => null),
+            alerts: await reader
+              .getByRole("alert")
+              .count()
+              .catch(() => null),
+          });
+          throw error;
         } finally {
           await reader.close();
         }
       };
-      await verifyData();
+      await verifyData("upgrade");
       await recover.route("**/api/settings", (route) => route.abort());
       await fill(recover, false);
       assert.deepEqual(await replace(first), original);
@@ -412,7 +464,7 @@ async function checkCutover() {
           /boot\.database-newer-than-image/,
         );
       await stale(recover, "Confirm recovery", firstIdentity);
-      await verifyData();
+      await verifyData("rollback");
       assert(traces.slice(1).every((t) => t.form.length === 0));
       console.log(
         "P14_LIFECYCLE=" +
@@ -421,6 +473,7 @@ async function checkCutover() {
             images: [first, second, first],
             builds: [original.artifactId, upgraded.artifactId],
             migration: "9999_v3_probe",
+            publicReads: reads,
             postSurvived: true,
             newerDatabaseWarning: true,
             staleWrites: 0,
