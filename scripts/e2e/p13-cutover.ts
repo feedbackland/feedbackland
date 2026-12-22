@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
-import { chromium, type Page } from "playwright";
+import { chromium, type Page, type Request, type Response } from "playwright";
 import { command, eventually, toolEnvironment } from "./run";
 import { submitSetup, fixturePassword } from "./setup-browser";
 import { recoverForm } from "./social-recovery-browser";
@@ -63,6 +63,9 @@ async function checkCutover() {
     series?.push(slot);
     const upstream = request(
       {
+        // A stopped cohort's sockets must never serve the next cohort, even
+        // if Docker immediately reassigns the same loopback ports.
+        agent: false,
         host: "127.0.0.1",
         port: ports[slot],
         method: incoming.method,
@@ -80,7 +83,9 @@ async function checkCutover() {
       outgoing.end();
     });
     incoming.on("aborted", () => upstream.destroy());
-    outgoing.on("close", () => upstream.destroy());
+    outgoing.on("close", () => {
+      if (!outgoing.writableFinished) upstream.destroy();
+    });
     incoming.pipe(upstream);
   });
   const browser = await chromium.launch({
@@ -256,12 +261,59 @@ async function checkCutover() {
       await notice.waitFor();
       assert.equal(await page.locator("input[type=password]").count(), 0);
       await storageClean(page);
-      await Promise.all([
-        page.waitForEvent("load"),
-        page.getByRole("button", { name: "Reload", exact: true }).click(),
-      ]);
-      await page.locator("input[type=password]").first().waitFor();
-      await ready(page, expected);
+      // Observe the actual top-level navigation, not an unrelated load
+      // event. Keep only status, counts and resource types on failure.
+      const url = page.url();
+      const failed = new Map<string, number>();
+      const count = (key: string) =>
+        failed.set(key, (failed.get(key) ?? 0) + 1);
+      const failedRequest = (req: Request) => count(req.resourceType());
+      const failedResponse = (res: Response) => {
+        if (res.status() >= 400)
+          count(res.request().resourceType() + "-" + res.status());
+      };
+      const scriptError = () => count("pageerror");
+      page.on("requestfailed", failedRequest);
+      page.on("response", failedResponse);
+      page.on("pageerror", scriptError);
+      let documentStatus: number | undefined;
+      try {
+        const [document] = await Promise.all([
+          page.waitForResponse(
+            (res) =>
+              res.request().isNavigationRequest() &&
+              res.frame() === page.mainFrame() &&
+              res.request().method() === "GET" &&
+              res.url() === url,
+          ),
+          page.getByRole("button", { name: "Reload", exact: true }).click(),
+        ]);
+        documentStatus = document.status();
+        assert.equal(documentStatus, 200, "Installation reload failed");
+        await page.waitForLoadState("load");
+        assert.equal(page.url(), url, "Reload left the installation route");
+        await page.locator("input[type=password]").first().waitFor();
+        await ready(page, expected);
+      } catch (error) {
+        const state = await page
+          .evaluate(() => ({
+            ready: document.readyState,
+            forms: document.forms.length,
+            passwords: document.querySelectorAll("input[type=password]").length,
+            alerts: document.querySelectorAll('[role="alert"]').length,
+          }))
+          .catch(() => null);
+        console.error("Installation reload diagnostics", {
+          documentStatus,
+          failed: Object.fromEntries(failed),
+          state,
+        });
+        throw error;
+      } finally {
+        page.off("requestfailed", failedRequest);
+        page.off("response", failedResponse);
+        page.off("pageerror", scriptError);
+      }
       assert.deepEqual(
         await page
           .locator("input[type=password]")
