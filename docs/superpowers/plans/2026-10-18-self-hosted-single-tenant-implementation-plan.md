@@ -107,7 +107,8 @@ for this overhaul. P00 remains deferred and paid P12 work stays paused.
 - [x] Bind pre-merge releases to the protected #10 head, both exact passing
       runs, a version-specific owner review and a separate environment approval.
       Preserve signature, digest, provenance and tag checks.
-- [ ] Activate and verify the GitHub rulesets and release environments.
+- [x] Activate and [verify the GitHub rulesets and release environments](../reviews/2026-12-22-release-readiness.md#release-and-dependency-audit).
+      Repeat the live checks on the exact revision before every tag.
 - [ ] Complete the applicable acceptance gates, approve and verify the first
       private edge, then record a separate package visibility decision.
 - [ ] Approve the exact public candidate and verify its immutable publication.
@@ -671,8 +672,9 @@ sets, manual evidence and the design-to-implementation ledger.
 - [ ] Independently review generated headings and receipts with
       `npm run review:ai -- --report <private-report>`. Verify the signed
       report against the exact built image on both search surfaces. Recheck
-      source eligibility after further commits. A code change requires a new
-      measurement before claiming coverage for that new source.
+      [source eligibility](../reviews/2026-11-17-p12-integration-evidence.md#source-eligibility-between-releases)
+      after further commits. A code change requires a new measurement before
+      claiming coverage for that new source.
 - [ ] Record the [live Connect checks](../reviews/2026-11-17-p12-integration-evidence.md#live-connect-and-operator-record)
       for existing and new accounts, HTTPS, localhost, LAN and attribution.
 - [ ] Complete P00 and record the reviewed phase-6 result on #10. Leave it open.
@@ -718,8 +720,8 @@ Kubernetes, README/SELFHOSTING/env reference, CONTRIBUTING/SECURITY.
 - [x] Add the [guarded server workflow](../../../.github/workflows/release.yml)
       and tests for version, ancestry, isolated native builds and tag rules.
 - [x] Recheck [supported PostgreSQL majors and documented code formats](../reviews/2026-12-22-p13-operations.md#supported-versions-and-generated-credentials).
-- [ ] Verify actual generated codes on the target platforms,
-      configure and verify the release environment, then follow the separate
+- [x] Configure and verify the protected `server-release` environment.
+- [ ] Verify actual generated codes on the target platforms and follow the separate
       [owner decision](#release-dependency-before-p14) before any publication.
       Record the first private edge and separate visibility change before rc tagging.
 
@@ -775,8 +777,11 @@ app snippets/docs and trusted-publication workflow.
 - [x] Test the [npm-packed artifact](../../../ci/widget-consumer.mjs)
       with React 17, 18 and 19 and HTTPS/mixed content cases. Prepare the
       [trusted publishing workflow](../../../.github/workflows/release-widget.yml).
-- [ ] Configure and verify the npm trusted publisher and GitHub release
-      environment. Verify packed V5 on the final candidate.
+- [x] Configure and verify the protected `widget-release` environment.
+- [x] Require packed drawer navigation and recovery evidence for Chromium,
+      Firefox and WebKit in the [cumulative check](../../../ci/phase-six-evidence.mjs).
+- [ ] Configure and verify the npm trusted publisher. Verify packed V5 on
+      the final candidate.
 
 **Exit:** V15 and packed-widget V5, real browser/device release checks due by
 P17. **Revert boundary:** do not deprecate 2.x before retirement is ready.
@@ -790,6 +795,9 @@ retirement record and final release notes.
 
 - [x] Prepare the isolated [hosted signup overlay](../../../deploy/retirement/freeze/),
       retirement origin and local browser test for readiness and HTTP 410.
+- [x] Remove the legacy project ignore and extend V6 to the full widget
+      and operational scripts. Exercise [installation checks](../../../deploy/TARGETS.md#public-links)
+      before and after a simulated stable release.
 - [ ] Execute stable app/widget publication and public target creation in the
       design's order; run anonymous pull and README-button smokes on actual tags.
 - [ ] Complete parking/readiness/API-410/CORS behavior, npm deprecation, private

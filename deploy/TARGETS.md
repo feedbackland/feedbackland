@@ -53,3 +53,28 @@ tokens, email addresses, generated secrets, request headers and customer data.
 Repeat after fixes on a new numbered candidate, retaining rc.1 as the
 lifecycle baseline. Record the final anonymous stable pull and both public
 button walks using the same evidence fields.
+
+## Public links
+
+Keep the README on a source build until the reviewed stable release exists.
+After both candidate walks, update the table with dated evidence and identify
+the pending stable walks. After the server and widget releases, verify the
+protected branch and published template. Record exactly one standalone line
+here in the form `Public Railway template: https://railway.com/new/template/ID`
+using the actual public URL. A canonical `https://railway.com/deploy/SLUG`
+is also accepted. Omit referral and tracking parameters.
+
+Describe actual costs and backup limitations in the same README section
+before the first button. Use the [Render button](https://render.com/docs/deploy-to-render)
+and [published Railway template](https://docs.railway.com/templates/publish-and-share).
+Replace `TEMPLATE_URL` below with the exact recorded link.
+
+```markdown
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/feedbackland/feedbackland/tree/render-v1)
+[![Deploy on Railway](https://railway.com/button.svg)](TEMPLATE_URL)
+```
+
+Run `node ci/installation-docs.mjs --published` to require both buttons and
+check the reviewed distribution record. Separately verify anonymous pulls,
+prices, branch protection, service identity and both actual dashboard walks.
+Link the guide to the README so that only one copy of each button is live.

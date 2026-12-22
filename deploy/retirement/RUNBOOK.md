@@ -42,8 +42,10 @@ preserves the P00 notice and export requirements for stable publication.
    the public package, integrity and provenance. Repeat the packed-host smoke.
 3. Freeze and protect `render-v1` with the reviewed root Blueprint. Publish
    the reviewed Railway template on `:1` with automatic updates disabled.
-   Add the cost and backup disclosures **before** the two README buttons and
-   repeat the [walkthrough](../TARGETS.md) through those public links.
+   Record the [public links](../TARGETS.md#public-links). Add the cost and
+   backup disclosures **before** the two README buttons. Run
+   `node ci/installation-docs.mjs --published` and repeat the
+   [walkthrough](../TARGETS.md) through those public links.
 4. Only when the grace period and exports are complete, stop hosted writes,
    finish the last verified deliveries and obtain the recorded retirement
    approval. Deprecate the legacy widget range from the owner account using

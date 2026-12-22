@@ -111,10 +111,44 @@ and a passing push on the exact commit. No signed public candidate exists.
 The owner authorized implementation of the [PR #10 exception](../../../deploy/releases/README.md).
 Each tag and the visibility change still need separate decisions.
 
-GitHub listed Preview and Production only. The installation denied ruleset
-and both release environment creation requests with HTTP 403. [Read-only guards and administrator setup](../../../CONTRIBUTING.md#publishing-the-server)
-cover server and widget releases. Confirm both environments, protected tags,
-npm trusted publishing and Dependabot settings independently.
+After the initial HTTP 403, the owner applied the [administrator setup](../../../deploy/releases/README.md#protect-the-source-and-both-destinations).
+On December 22 the live read-only checks confirmed all three rulesets
+(`30209128`, `30209130`, `30209133`) including their bypass actors, and
+the `server-release` (`31715361143`) and `widget-release` (`31715366283`)
+environments. Both enforce reviewer and ref restrictions, prevent self-review
+and disable administrator bypass. Recheck these settings, the exact commit
+and both acceptance runs before each tag. The owner must still approve that
+release and its deployment separately. No final merge approval is recorded.
+
+The owner confirmed enabling private vulnerability reporting, Dependabot
+alerts and Dependabot security updates on December 22. GitHub's
+[private reporting endpoint](https://api.github.com/repos/feedbackland/feedbackland/private-vulnerability-reporting)
+returned `enabled: true`. The two Dependabot reads returned HTTP 403 for
+the integration, so their evidence is the owner's confirmation. The npm
+trusted publisher still needs a private settings check.
+
+### Audit follow-up
+
+- The [drawer test](../../../scripts/drawer-auth-check.ts) now exercises
+  reload, mismatched deployment and HTTP 502 recovery through the packed
+  widget in three engines. The upload check requires all nine observations,
+  fault counts and screenshots. Cookie isolation and clipboard checks in
+  this script use Chromium. Real device and provider checks remain due.
+- The [lifecycle test](../../../scripts/e2e/p13-cutover.ts) now checks the
+  post separately in PostgreSQL, the anonymous board response and the rendered
+  card after each switch. A [prior rehearsal](https://github.com/feedbackland/feedbackland/actions/runs/51040437913/job/157586963853)
+  succeeded at the SQL check after rollback but timed out on a page-wide text
+  match. That run remains a failure. Only fresh results count.
+- V6 scans tracked and unignored source paths, including SQL, shell scripts
+  and the full widget. The two ordinary language exceptions are exact text
+  fragments in frozen moderation data. The migration guide exemption covers
+  only its retired property instruction. The legacy project ignore is gone.
+- [Offline release tests](../../../scripts/e2e/release-progression.mjs)
+  exercise the source check from a private edge to two candidates and a
+  stable release, regenerate seven wrappers and check both installation
+  stages. All tags, digests and deployment links in this test are local
+  fixtures. [Current CI results](https://github.com/feedbackland/feedbackland/pull/10/checks)
+  must be matched to the reviewed revision. No simulation closes a live gate.
 
 The local Node 24 installation passed a clean locked install, typecheck,
 repository lint with zero warnings, production build, seven Kubernetes

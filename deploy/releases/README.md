@@ -79,6 +79,11 @@ Run the same three commands **without** `--create` before issuing any tag.
 
 ## Preserve evidence between releases
 
+Before tagging each candidate, follow the [measurement source check](../../docs/superpowers/reviews/2026-11-17-p12-integration-evidence.md#source-eligibility-between-releases).
+Keep a full history and the protected tags. Run the measured check again on
+the exact candidate image, including after a version-only promotion. Keep the
+private report and receipts outside the repository and CI artifacts.
+
 - For the first private build verify the GHCR package is private and linked
   to this repository. Compare the signed index, children and build identities
   in the server workflow artifact. Commit only the reviewed `release-record.json`

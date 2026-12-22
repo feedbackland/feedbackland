@@ -63,7 +63,9 @@ It says nothing about tag or registry availability.
    cookies, codes or tokens.
 3. Check the separately authorized [provider evidence](docs/superpowers/reviews/2026-11-17-p12-integration-evidence.md),
    including the real 768-dimensional embedding response and its source
-   eligibility. No push or test run authorizes paid measurement.
+   eligibility. Run `node ci/measurement-source.mjs <full-measurement-commit>`
+   and repeat the measured check on the exact image after every promotion.
+   No push or test run authorizes paid measurement.
 4. Verify the encrypted restore and rollback drill. State in the release notes
    whether every migration is backward-compatible with the previous version.
    Describe any required outage, backup and recovery steps.
@@ -131,6 +133,8 @@ native image. It registers the empty `9999_v3_probe` table in a temporary
 archive. Never publish that image. The test persists a board and post, drains
 both replicas at each switch, exercises stalled recovery forms in both
 directions, verifies the migration ledger and checks the rollback warning.
+Each switch checks the stored post, an anonymous list response and the visible
+card with the original ID in a new browser context.
 Until the first public candidate exists the output says `rehearsal`.
 
 To enable the published check, review the server-release workflow's

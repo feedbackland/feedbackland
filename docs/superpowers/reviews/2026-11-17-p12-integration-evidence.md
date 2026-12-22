@@ -139,6 +139,31 @@ Measure pair distances in local pgvector and retain the query-only Hydrogen resp
 
 The `--report` command checks the source, manifest, label approval, request order, costs and results before writing a private offline review page. Open the printed HTML file locally. Compare each heading to the original post, check its meaning, language, safety and category, then review the price snapshot and itemized receipts. Unknown charges stay separate from the reported total. Record disputed case IDs privately and leave approval open if anything is wrong. The form downloads `p12-hydrogen-heading-review.json` for `--calibration-approval`. Even a whitespace change to the original report invalidates that receipt. The page omits vectors, query plans and the label reviewer's identity. Keep both review files out of Git and Actions uploads.
 
+### Source eligibility between releases
+
+Use a clean, full checkout with the protected release tags and run
+`node ci/measurement-source.mjs <full-measurement-commit>` before reuse.
+This offline check compares the measured ancestor to the current commit.
+Every unlisted difference fails. The [comparison](../../../ci/measurement-source.mjs)
+permits the following changes for the 1.0 release sequence.
+
+- Regular Markdown under `docs/`, the root README and self-hosting guide,
+  release notes, retirement record, target and store records and the seven
+  store review forms may be added or updated.
+- Add each canonical workflow record once. Its two native identities and
+  reconstructed index must verify, and the matching Git tag must resolve to
+  the recorded source in its history. Preserve the original bytes. Verify
+  registry signatures, visibility and provenance separately.
+- After rc.1 is recorded, advance the root package and lockfile version
+  together. Candidate templates can change their server image version.
+  Generated store files can update version strings and bind the pending pin
+  to the recorded stable digest. Check regeneration independently in CI.
+
+Changes to application code, dependencies, prompts, scripts, fixtures or
+build inputs invalidate reuse. Repeat the measured phase-6 checks on **each
+exact image**, even after an eligible promotion. The source check cannot
+supply a missing live result, either approval or a publication decision.
+
 ### 2026-11-29 live preflight
 
 At 13:56 UTC the runner at `ef42f1e23b35bf8610c2fbc492ad937b3ab2fb18` stopped at the key spending-limit check. Its private report records **0 paid requests and USD 0.00 spent**. The report SHA-256 is `05e149c0b3b2a83a21e7180757c2f52e6b9dd398853baff7540da2788a519924`.
