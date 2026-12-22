@@ -1,6 +1,6 @@
 import "server-only";
 import type { Kysely, Selectable, Transaction } from "kysely";
-import { createHash, randomUUID } from "node:crypto";
+import { hash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getConfig } from "../config";
 import { runtimeState, type VectorMetadata } from "../runtime-state";
@@ -42,8 +42,10 @@ export type CheckTicket = Identity & {
   chatWatermark?: string;
 };
 const purpose = "ai_settings.apiKey";
-const digest = (value: string) =>
-  createHash("sha256").update(value).digest("hex");
+// OpenRouter's key management links and our existing configuration tokens
+// require a deterministic SHA-256 identifier. The stored key is separately
+// encrypted with sealSecret and decrypted only on the server.
+const digest = (value: string) => hash("sha256", value, "hex");
 const checkIssue = z.enum([
   "invalid-key",
   "management-key",

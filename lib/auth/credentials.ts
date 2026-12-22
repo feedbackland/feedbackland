@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import type { BetterAuthOptions } from "better-auth";
 import { runWithTransaction } from "@better-auth/core/context";
 import { kyselyAdapter } from "@better-auth/kysely-adapter";
@@ -17,8 +17,12 @@ export function credentialAccount(trx: Kysely<DB>, userId: string) {
 
 // The SDK's salted password hash changes on every credential write, including
 // setting the same password. Store only its fingerprint on the recovery claim.
-export function credentialFingerprint(hash: string) {
-  return createHash("sha256").update(hash).digest("hex");
+export function credentialFingerprint(verifier: string) {
+  // Only accept the salt and derived key from Better Auth's scrypt codec.
+  // Password creation and verification stay with the SDK.
+  if (!/^[a-f0-9]{32}:[a-f0-9]{128}$/.test(verifier))
+    throw new Error("Invalid credential verifier");
+  return hash("sha256", verifier, "hex");
 }
 
 // The outer Kysely transaction owns BEGIN/COMMIT and the row locks. Bind SDK

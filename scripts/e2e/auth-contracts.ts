@@ -2,6 +2,8 @@ import { POST as authPost } from "../../app/api/auth/[...all]/route";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createHash } from "node:crypto";
+import { hashPassword } from "better-auth/crypto";
+import { credentialFingerprint } from "../../lib/auth/credentials";
 import { createFeedbackPostQuery } from "../../queries/create-feedback-post";
 import { createCommentQuery } from "../../queries/create-comment";
 import { updateFeedbackPostQuery } from "../../queries/update-feedback-post";
@@ -26,6 +28,20 @@ import { reserveSignIn } from "../../lib/auth/sign-in-limit";
 import { command } from "./run";
 
 async function main() {
+  const samplePassword = randomBytes(24).toString("hex");
+  assert.throws(
+    () => credentialFingerprint(samplePassword),
+    /Invalid credential verifier/,
+  );
+  const verifier = await hashPassword(samplePassword);
+  assert.equal(
+    credentialFingerprint(verifier),
+    createHash("sha256").update(verifier).digest("hex"),
+  );
+  assert.notEqual(
+    credentialFingerprint(verifier),
+    credentialFingerprint(await hashPassword(samplePassword)),
+  );
   const seeded = await migrateAndSeed();
   const state = runtimeState();
   state.authSecret = seeded.authSecret;

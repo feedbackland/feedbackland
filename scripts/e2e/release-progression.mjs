@@ -116,6 +116,19 @@ function buttonContracts(record) {
     checkInstallationDocs({ ...release, published: true }),
     "published",
   );
+  for (const predicates of [
+    "https://spdx.dev/Document",
+    [
+      "https://example.invalid/https://spdx.dev/Document",
+      "https://slsa.dev/provenance/v1",
+    ],
+    ["https://spdx.dev/Document", "https://slsa.dev/provenance/v1/other"],
+    ["https://spdx.dev/Document", null],
+  ]) {
+    const mutated = structuredClone(record);
+    mutated.children[0].predicates = predicates;
+    assert.throws(() => checkInstallationDocs({ ...release, record: mutated }));
+  }
   for (const bad of [
     { ...pending, published: true },
     { ...pending, guide: pull },

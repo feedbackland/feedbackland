@@ -26,11 +26,18 @@ export function verifyRecord(version, record, index) {
     for (const digest of [child.childDigest, child.configDigest])
       assert.match(digest, /^sha256:[0-9a-f]{64}$/);
     assert(proofs.length >= 1);
-    assert(child.predicates.includes("https://spdx.dev/Document"));
     assert(
-      child.predicates.some((value) =>
-        value.startsWith("https://slsa.dev/provenance/"),
-      ),
+      Array.isArray(child.predicates) &&
+        child.predicates.every((value) => typeof value === "string"),
+    );
+    const predicates = new Set(child.predicates);
+    assert(
+      predicates.has("https://spdx.dev/Document"),
+      "Missing SPDX document",
+    );
+    assert(
+      predicates.has("https://slsa.dev/provenance/v1"),
+      "Missing SLSA v1 provenance",
     );
     for (const proof of proofs) {
       assert.equal(proof.platform.os, "unknown");

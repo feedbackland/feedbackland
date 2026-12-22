@@ -122,7 +122,7 @@ function inspect() {
     }
   }
   assert(
-    [...predicates].some((t) => t.startsWith("https://slsa.dev/provenance/")),
+    predicates.has("https://slsa.dev/provenance/v1"),
     "Missing provenance",
   );
   assert(predicates.has("https://spdx.dev/Document"), "Missing SBOM");
