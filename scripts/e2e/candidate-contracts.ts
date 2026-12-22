@@ -62,6 +62,8 @@ async function documentedInstall() {
     dompurify: "3.5.1",
     "sanitize-html": "2.18.2",
     "image-size": "2.3.0",
+    "node-html-parser": "9.0.20",
+    "css-what": "8.1.0",
   })) {
     const version = locked["node_modules/" + name].version;
     assert(
