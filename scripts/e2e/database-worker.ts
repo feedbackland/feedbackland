@@ -362,6 +362,10 @@ async function main() {
     db,
   );
   await migrateAndSeed();
+  await assert.rejects(
+    migrateAndSeed({ ...migrations, "9998_unapplied": failure }),
+    /both missing and unknown migrations/,
+  );
   await sql`delete from kysely_migration where name='9999_future'`.execute(db);
   // Missing public settings must not turn a populated board back into setup.
   await db.deleteFrom("settings").where("id", "=", 1).execute();

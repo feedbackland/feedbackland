@@ -147,19 +147,27 @@ export async function migrateAndSeed(
         if (existing.rows[0].count)
           throw new BootError(
             "unexpected-schema",
-            "This database has an unrecognized existing schema; use a fresh disposable database for this pre-release milestone.",
+            "This database has an unrecognized existing schema; use a fresh disposable database for tests or an empty database for a new installation.",
           );
       }
       const unknown = applied.filter(
         (row) => !Object.hasOwn(registry, row.name),
       );
-      if (unknown.length)
+      if (unknown.length) {
+        // A newer additive schema contains every migration this image knows.
+        // Never skip missing work on a divergent or partially restored ledger.
+        const names = new Set(applied.map((row) => row.name));
+        if (Object.keys(registry).some((name) => !names.has(name)))
+          throw new BootError(
+            "divergent-migrations",
+            "The database has both missing and unknown migrations. Check the image version and restore from backup before starting.",
+          );
         log(
           "boot.database-newer-than-image",
-          { count: unknown.length },
+          { count: unknown.length, stage: "starting-without-migration" },
           "warn",
         );
-      else {
+      } else {
         const migrator = new Migrator({
           db: trx,
           migrationTableSchema: schema,
