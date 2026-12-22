@@ -159,6 +159,30 @@ async function checkCutover() {
         const got = JSON.parse(
           await docker("exec", container, "cat", "build-identity.json"),
         );
+        assert.equal(
+          await docker("exec", container, "cat", ".next/BUILD_ID"),
+          got.artifactId,
+          "Standalone server and build record differ",
+        );
+        // Check the running code independently of the file copied into the
+        // image. Cached server layers can otherwise mask a failed cutover.
+        const api = async (route: string) => {
+          const response = await fetch(
+            "http://127.0.0.1:" + port + "/api/" + route,
+            {
+              signal: AbortSignal.timeout(10000),
+              cache: "no-store",
+            },
+          );
+          assert.equal(response.status, 200);
+          return response.json();
+        };
+        assert.equal((await api("health")).version, got.version);
+        assert.equal(
+          (await api("settings")).buildIdentity,
+          got.artifactId + ":" + got.architecture,
+          "Replica advertised the wrong server build",
+        );
         if (identity) assert.deepEqual(got, identity);
         if (process.env.SOURCE_COMMIT)
           assert.equal(got.sourceCommit, process.env.SOURCE_COMMIT);

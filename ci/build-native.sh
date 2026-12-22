@@ -6,7 +6,7 @@ case "$ARCH" in amd64|arm64) ;; *) exit 1 ;; esac
 docker buildx create --use --name native --driver docker-container
 # A name is required for BuildKit to emit in-toto subjects, even for an
 # OCI directory. There is deliberately no registry output here.
-docker buildx build --platform "linux/$ARCH" --no-cache-filter build \
+docker buildx build --platform "linux/$ARCH" --no-cache-filter build,runner \
   --build-arg SOURCE_COMMIT="$SOURCE_COMMIT" \
   --tag "ghcr.io/feedbackland/feedbackland:build-$SOURCE_COMMIT-$ARCH" \
   --provenance=mode=max --sbom=true \

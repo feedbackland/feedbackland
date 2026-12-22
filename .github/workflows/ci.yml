@@ -136,7 +136,7 @@ jobs:
           docker image load --input "$RUNNER_TEMP/oci/child.tar"
           first="$(docker image inspect --format '{{.Id}}' feedbackland:ci)"
           test "$first" = "$(node -p "require('./amd64.json').configDigest")"
-          docker buildx build --platform linux/amd64 --no-cache-filter build \
+          docker buildx build --platform linux/amd64 --no-cache-filter build,runner \
             --build-arg SOURCE_COMMIT="$SOURCE_COMMIT" \
             --load --tag feedbackland:replacement .
           second="$(docker image inspect --format '{{.Id}}' feedbackland:replacement)"

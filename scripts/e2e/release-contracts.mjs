@@ -88,6 +88,18 @@ assert.deepEqual(native.strategy.matrix, build.strategy.matrix);
 for (const job of [build, native])
   assert(job.steps.some((s) => s.run === "bash ci/build-native.sh"));
 const buildPath = read("ci/build-native.sh");
+for (const build of [
+  buildPath,
+  ...native.steps
+    .map((s) => s.run ?? "")
+    .filter((s) => s.includes("docker buildx build")),
+])
+  assert.match(build, /--no-cache-filter build,runner\s/);
+assert.deepEqual(
+  read("Dockerfile").match(/^COPY --from=build .*$/gm),
+  ["COPY --from=build /app/.next/standalone ./"],
+  "Ship one coherent server snapshot",
+);
 assert.doesNotMatch(buildPath, /--push|type=registry|oras (login|push|tag)\b/);
 assert.match(buildPath, /--provenance=mode=max --sbom=true/);
 assert.match(buildPath, /--output "type=oci,/);
