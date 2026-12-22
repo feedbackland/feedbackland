@@ -53,9 +53,13 @@ try {
   for (const [method, path] of [
     ["OPTIONS", "/api/feedback/create"],
     ["POST", "/api/feedback/create"],
+    ["POST", "/api/feedback/create/?from=popover"],
     ["GET", "/"],
   ]) {
+    const started = performance.now();
     const { status, headers, body } = await api(method, path);
+    if (method === "POST")
+      assert(performance.now() - started >= 100, "410 preceded the 2.x reset");
     assert.equal(status, method === "OPTIONS" ? 204 : 410);
     assert.equal(headers["access-control-allow-origin"], "*");
     assert.equal(headers["access-control-allow-methods"], "POST, OPTIONS");

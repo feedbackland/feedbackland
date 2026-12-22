@@ -205,6 +205,13 @@ logout and login. It verifies one cross-origin popover submission per version
 in both the UI and PostgreSQL.
 The browser can only use the local widget host and test board.
 
+The published 2.x popovers reset their status 100 ms after opening.
+Enter the message normally during migration. An automated submit in the
+first 100 ms can clear the acknowledgement even if a post was saved.
+Check the board before retrying. The [retirement test](deploy/retirement/RUNBOOK.md)
+also covers a fast submission against parking, where the endpoint holds
+the 410 until after the reset.
+
 The guard checks GitHub's SHA-256 of the raw V5 receipt for the latest
 attempt. On #10 the branch and proposed merge must agree. Rerun **all** jobs
 if the receipts expire. The release consumer and protected job compare the

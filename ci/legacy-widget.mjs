@@ -11,6 +11,11 @@ const id = "11111111-2222-4333-8444-555555555555";
 const board = "https://" + id + ".feedbackland.com";
 const endpoint = "https://api.feedbackland.com/api/feedback/create";
 
+// Both parking and migration exercise the same historical wire format.
+export function legacySubmission(description) {
+  return { orgId: id, description };
+}
+
 async function consumer(input, integrity, minor, root = undefined) {
   checkArchive(input, integrity);
   // 2.0 took children, 2.1–2.5 a React element, later clients a label.
@@ -71,7 +76,7 @@ export async function* migrationClients(origin) {
       Number(version.split(".")[1]),
       origin,
     );
-    yield { version, js, id };
+    yield { version, js };
   }
 }
 
@@ -202,11 +207,19 @@ async function checkClient(browser, port, { version, integrity, bytes }) {
     await page
       .getByRole("button", { name: /^(Send|Submit feedback)$/ })
       .click();
-    await page
-      .getByText("Your feedback could not be sent.", { exact: false })
-      .waitFor();
+    const failure = page.getByText("Your feedback could not be sent.", {
+      exact: false,
+    });
+    await failure.waitFor();
+    // Older clients can display the message for one frame and then erase it.
+    // Observe the state beyond their 100 ms opening timer.
+    await page.evaluate(
+      () => new Promise((resolve) => window.setTimeout(resolve, 150)),
+    );
+    assert(await failure.isVisible(), "2.x lost the retirement message");
+    assert.equal(await page.locator("textarea").count(), 0);
     assert.deepEqual(posts, [
-      [{ orgId: id, description: "Synthetic retirement test" }, 410],
+      [legacySubmission("Synthetic retirement test"), 410],
     ]);
     if (handshake) assert.equal(errors.length, 1);
     for (const error of errors) assert.match(error, /HTTP error! status: 410/);

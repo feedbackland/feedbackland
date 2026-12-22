@@ -30,6 +30,14 @@ A protected integration push marked `[public-checks]` runs this check too.
 Review any new, removed or changed release before updating the inventory.
 Keep the original tarball checks and verify npm signatures independently.
 
+The published 2.x popovers schedule a reset 100 ms after opening. A fast
+submission can show an error briefly and then leave a form that looks
+unsent. The [parking server](parking/server.mjs) drains the body immediately
+and holds only the feedback POST response for 150 ms. Preserve this delay
+through the proxy. Avoid an immediate edge-generated 410 or cached reply.
+Keep OPTIONS immediate. After retirement, submit synthetic text on the live
+test host. Verify one readable 410 and a persistent failure message.
+
 ## Before notice
 
 1. Confirm the serving hosted revision is still `be7fada388232effaf5ec11e4f41ea4bcff3f494`.

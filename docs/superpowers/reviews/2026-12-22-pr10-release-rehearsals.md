@@ -299,3 +299,24 @@ inside the fixture. The [cutover procedure](../../../deploy/retirement/RUNBOOK.m
 still requires live checks, dated retirement operations and an authenticated
 owner to deprecate the old range. The verification command never writes to
 the registry.
+
+### Rapid popover submissions
+
+On a repeat, the 2.2.3 check missed the error message. A separate local
+Chromium trial submitted immediately after opening each published 2.x
+popover. All 25 initially displayed an error 31–61 ms after opening, then
+cleared it at 103–105 ms. Every request had received a 410. On the revised
+parking server, all 25 showed an error at 179–205 ms. After another check
+520 ms after submission, all 25 still showed it and none had reopened the
+form. The normal browser test also checks persistence beyond the 100 ms
+reset. This change only delays the retired feedback submission response.
+
+The [branch's migration check](https://github.com/feedbackland/feedbackland/actions/runs/51111361813/job/157836571073)
+at `a6788a83` passed before the later installation failure. A separate
+[source scan](https://github.com/feedbackland/feedbackland/actions/runs/51111375666/job/157833112299)
+correctly rejected a historical field name in the new test. Both tests
+now use the original client fixture to assert the complete request body.
+The scanner and its exceptions are unchanged. The local self-hosted
+migration used ordinary typing for all three clients. Very fast 2.x
+submissions to the working API can still lose an acknowledgement. Verify
+the post before retrying. The 3.x client clears its state on opening.

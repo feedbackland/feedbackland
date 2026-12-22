@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Browser } from "playwright";
-import { migrationClients } from "../../ci/legacy-widget.mjs";
+import { legacySubmission, migrationClients } from "../../ci/legacy-widget.mjs";
 import { signIn } from "./v3-auth";
 
 export async function verifyWidgetMigration(
@@ -15,7 +15,7 @@ export async function verifyWidgetMigration(
 ) {
   assert.match(host, /^https:\/\/host\.independent\.test:\d+$/);
   const versions: string[] = [];
-  for await (const { version, js, id } of migrationClients(base)) {
+  for await (const { version, js } of migrationClients(base)) {
     const visitor = await browser.newContext({
       ignoreHTTPSErrors: true,
       serviceWorkers: "block",
@@ -93,7 +93,10 @@ export async function verifyWidgetMigration(
       await page.goto(host + "/popover");
       await trigger.click();
       const description = "Widget migration " + randomUUID();
-      await page.locator("textarea").fill(description);
+      // Exercise normal entry. 2.x resets its popover 100 ms after opening.
+      await page
+        .locator("textarea")
+        .pressSequentially(description, { delay: 8 });
       const [reply] = await Promise.all([
         page.waitForResponse(
           (r) => r.url() === endpoint && r.request().method() === "POST",
@@ -105,7 +108,7 @@ export async function verifyWidgetMigration(
       assert.equal(reply.status(), 201);
       assert.equal(reply.headers()["access-control-allow-origin"], "*");
       await page.getByText(/Feedback received/).waitFor();
-      assert.deepEqual(posts, [{ orgId: id, description }]);
+      assert.deepEqual(posts, [legacySubmission(description)]);
       assert.equal(
         await sql(
           "select count(*) from feedback where description='" +
