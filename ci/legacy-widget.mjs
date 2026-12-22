@@ -3,10 +3,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { build } from "vite";
-import { checkArchive } from "./check-widget-release.mjs";
+import { checkArchive, legacyIntegrity } from "./check-widget-release.mjs";
 
-const integrity =
-  "sha512-2szOtWnGigMQr3bjeDA+hGKU5JADQL5LF0Nux210cjKUmrbwMvR7Qn3J80On6pstGI9UekXCpaFwx+MGRa6wTw==";
 const host = "https://fixture.invalid";
 const id = "11111111-2222-4333-8444-555555555555";
 const board = "https://" + id + ".feedbackland.com";
@@ -14,7 +12,7 @@ const endpoint = "https://api.feedbackland.com/api/feedback/create";
 
 async function consumer(archive) {
   const input = readFileSync(archive);
-  checkArchive(input, integrity);
+  checkArchive(input, legacyIntegrity);
   // Load a single pinned browser module. No package scripts, extraction onto
   // disk or dependency resolution through the old package.
   const source = execFileSync(

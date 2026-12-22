@@ -144,6 +144,33 @@ assert(
   ),
 );
 assert.equal(widget.jobs.publish.needs, "verify");
+const { readback } = widget.jobs;
+assert.deepEqual(widget.jobs.publish.outputs, {
+  attempt: "${{ github.run_attempt }}",
+});
+assert.deepEqual(readback.needs, ["verify", "publish"]);
+assert.deepEqual(readback.permissions, { contents: "read" });
+assert(!readback.environment);
+assert.deepEqual(
+  readback.steps.filter((step) => step.run),
+  [
+    {
+      run: "node ci/verify-widget-registry.mjs",
+      env: {
+        WIDGET_INTEGRITY: "${{ needs.verify.outputs.integrity }}",
+        PUBLISH_ATTEMPT: "${{ needs.publish.outputs.attempt }}",
+      },
+    },
+  ],
+);
+assert.equal(readback.steps[0].with["persist-credentials"], false);
+const publicCheck = acceptance.jobs.widget.steps.find(
+  (step) => step.run === "node scripts/e2e/public-release-checks.mjs",
+);
+assert.match(publicCheck.if, /github\.ref_protected/);
+assert.match(publicCheck.if, /github\.event_name == 'push'/);
+assert.match(publicCheck.if, /\[public-checks\]/);
+assert(!publicCheck.env);
 assert.equal(widget.jobs.publish["runs-on"], "ubuntu-24.04");
 assert.deepEqual(widget.jobs.verify.outputs, {
   integrity: "${{ steps.consumer.outputs.integrity }}",

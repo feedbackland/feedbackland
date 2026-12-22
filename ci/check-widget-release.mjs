@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
+export const legacyIntegrity =
+  "sha512-2szOtWnGigMQr3bjeDA+hGKU5JADQL5LF0Nux210cjKUmrbwMvR7Qn3J80On6pstGI9UekXCpaFwx+MGRa6wTw==";
+
 // Upload just this one line as an uncompressed Actions artifact. Its GitHub
 // SHA-256 can be checked without unpacking or executing anything from a PR.
 export function v5Receipt(integrity) {

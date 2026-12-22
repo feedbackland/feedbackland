@@ -191,13 +191,21 @@ entry and recreate it with these fields when the release is ready. Recheck
 the saved configuration. Do not stage a version or publish early to keep a
 configuration alive.
 
+On the protected #10 branch, include `[public-checks]` in a push commit
+message to rehearse verification with a pinned public dependency and the
+signed 2.12.1 widget. The same step records only public sign-in page status
+and opener policies. Recheck unavailable pages and redirects manually.
+These probes neither authenticate users nor validate a new publisher.
+
 The guard checks GitHub's SHA-256 of the raw V5 receipt for the latest
 attempt. On #10 the branch and proposed merge must agree. Rerun **all** jobs
 if the receipts expire. The release consumer and protected job compare the
 receipt with the actual tarball's SHA-512 before publishing with provenance.
-Afterward, confirm validation
-in Settings and compare `npm view feedbackland-react@3.0.0 dist.integrity dist.attestations --json`
-with that job and its workflow identity. Verify signatures and provenance
-with `npm audit signatures` in a clean consumer installed from the public
-registry. Repeat the packed-host smoke. Keep earlier versions available
-through the retirement window.
+After publishing, a read-only job downloads the public archive, checks the
+clean consumer's lockfile and runs [npm audit signatures](https://docs.npmjs.com/cli/v11/commands/npm-audit/#audit-signatures).
+It checks the verified statements against the package, exact release run
+and publishing attempt. Cosign verifies the signing workflow and commit.
+If registry propagation delays verification, rerun **only the readback
+job**. Never repeat a successful publish. Investigate any mismatch before
+proceeding. Confirm validation in npm Settings and repeat the packed-host
+smoke. Keep earlier versions available through the retirement window.

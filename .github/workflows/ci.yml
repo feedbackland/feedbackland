@@ -122,6 +122,19 @@ jobs:
       - run: node --import tsx ci/build-target-host.mjs
         env:
           WIDGET_INTEGRITY: ${{ steps.consumer.outputs.integrity }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        if: >-
+          github.event_name == 'push' && github.repository == 'feedbackland/feedbackland' &&
+          github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
+          contains(github.event.head_commit.message, '[public-checks]')
+        with:
+          cosign-release: v3.1.7
+      - name: Rehearse public registry proof and record sign-in page opener policies
+        if: >-
+          github.event_name == 'push' && github.repository == 'feedbackland/feedbackland' &&
+          github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
+          contains(github.event.head_commit.message, '[public-checks]')
+        run: node scripts/e2e/public-release-checks.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: target-widget-host
