@@ -19,6 +19,7 @@ import {
   fixturePassword,
 } from "./setup-browser";
 import { verifyWidgetMigration } from "./widget-migration";
+import { verifySecureCopy } from "./widget-instructions";
 
 type Env = Record<string, string>;
 type Target = { name: string; app: Env; db: Env; alias: string };
@@ -160,12 +161,7 @@ async function originChecks(
       .getByText(base + "/api/auth/callback/" + id, { exact: true })
       .waitFor();
   }
-  await page.goto(base + "/admin/widget");
-  await page
-    .locator("pre")
-    .filter({ hasText: base })
-    .first()
-    .waitFor({ state: "attached" });
+  await verifySecureCopy(page, base);
 }
 
 async function emailSignIn(page: Page, origin: string) {

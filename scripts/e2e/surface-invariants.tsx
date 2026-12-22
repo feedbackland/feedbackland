@@ -3,6 +3,8 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { Code } from "../../components/ui/code";
+import { TooltipProvider } from "../../components/ui/tooltip";
 import { EmbedProvider } from "../../providers/embed";
 import { SurfaceProviders } from "../../providers/surface";
 import { boardHref } from "../../lib/board-href";
@@ -35,6 +37,16 @@ async function main() {
     throw new Error("SSR started outbound work");
   };
   try {
+    const example = renderToStaticMarkup(
+      <TooltipProvider>
+        <Code code={'<FeedbackButton url="https://board.example.test" />'} />
+      </TooltipProvider>,
+    );
+    assert.match(
+      example,
+      /&lt;FeedbackButton url=&quot;https:\/\/board\.example\.test&quot; \/&gt;/,
+    );
+    assert.doesNotMatch(example, /<FeedbackButton/i);
     const markup = renderToStaticMarkup(
       <SearchParamsContext.Provider value={new URLSearchParams("embed=drawer")}>
         <EmbedProvider>

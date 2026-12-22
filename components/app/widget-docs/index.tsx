@@ -50,6 +50,7 @@ const SIZE_OPTIONS: { value: Size; label: string }[] = [
 
 export function WidgetDocs() {
   const { appUrl, appUrlInferred, version } = useSettings();
+  const release = version.split("+")[0];
   const [widget, setWidget] = useState<Widget>("drawer");
   const [text, setText] = useState("Feedback");
   const [variant, setVariant] = useState<Variant>("default");
@@ -74,7 +75,7 @@ export function WidgetDocs() {
   return (
     <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
       {appUrlInferred && (
-        <p>
+        <p className="lg:col-span-12">
           Set APP_URL to your public origin before copying a widget snippet.
         </p>
       )}
@@ -84,7 +85,7 @@ export function WidgetDocs() {
           <CardHeader>
             <CardTitle>Configuration</CardTitle>
             <CardDescription>
-              Tweak the props; preview and code update live.
+              Change a setting to update the preview and code.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -93,7 +94,7 @@ export function WidgetDocs() {
               hint={
                 widget === "drawer"
                   ? "Slide-in side panel with the full board"
-                  : "Anchored inline form; user stays in flow"
+                  : "Inline form next to your button"
               }
               htmlFor="widget-flavor"
             >
@@ -181,7 +182,7 @@ export function WidgetDocs() {
               </code>{" "}
               prop —{" "}
               <a
-                href={`https://github.com/feedbackland/feedbackland/tree/server-v${version.split("+")[0]}/feedbackland-react#readme`}
+                href={`https://github.com/feedbackland/feedbackland/tree/server-v${release}/feedbackland-react#readme`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-foreground inline-flex items-center gap-0.5 underline-offset-4 hover:underline"
@@ -196,7 +197,7 @@ export function WidgetDocs() {
       </div>
 
       {/* Preview + code */}
-      <div className="space-y-4 lg:col-span-8">
+      <div className="min-w-0 space-y-4 lg:col-span-8">
         <div className="bg-background overflow-hidden rounded-xl border shadow-xs">
           <div className="bg-muted/20 flex items-center border-b px-4 py-2">
             <span className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
@@ -219,6 +220,25 @@ export function WidgetDocs() {
               Installation
             </span>
           </div>
+          <details
+            open={release.includes("-")}
+            className="text-muted-foreground border-b px-4 py-3 text-sm"
+          >
+            <summary className="text-foreground cursor-pointer font-medium">
+              Install from a checkout
+            </summary>
+            <p className="mt-2 wrap-anywhere">
+              Before version 3 is available on npm, run <code>npm ci</code> and{" "}
+              <code>npm pack -w feedbackland-react</code> from the root of your
+              matching Feedbackland checkout. In your React project, run{" "}
+              <code>npm install</code> with the path to the generated{" "}
+              <code>.tgz</code> file. For examples, see{" "}
+              <code>feedbackland-react/README.md</code> in the checkout.
+            </p>
+          </details>
+          <p className="text-muted-foreground px-4 pt-3 text-sm">
+            Once version 3 is published on npm, run this in your React project.
+          </p>
           <Code
             code="npm install feedbackland-react@^3"
             lang="bash"

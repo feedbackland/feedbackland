@@ -32,11 +32,12 @@ const VARIANT_DEFAULT: Variant = "default";
 const SIZE_DEFAULT: Size = "default";
 const WIDGET_DEFAULT: Widget = "drawer";
 
-/** Render a JSX attribute value — JSON.stringify handles embedded quotes. */
+/** JSX attribute literals decode entities but leave JS escapes untouched. */
 function jsxStr(value: string): string {
-  return /["&<>\r\n]/.test(value)
-    ? `{${JSON.stringify(value)}}`
-    : JSON.stringify(value);
+  const encoded = JSON.stringify(value);
+  return encoded.includes("\\") || /[&<>]/.test(value)
+    ? `{${encoded}}`
+    : encoded;
 }
 
 export function buildPlaygroundSnippet(c: WidgetSnippetConfig): string {

@@ -496,6 +496,24 @@ metadata from a local registry with one anonymous GET. All 25 historical
 public release was used. The [release walkthrough](../../../deploy/retirement/RUNBOOK.md#stable-release)
 still requires checking the actual links after publication.
 
+### Admin widget installation
+
+The only npm command on the Widget page at `f66cf063` asked for
+`feedbackland-react@^3`. npm returned E404 on December 22. Until that
+release is available, the page also explains how to pack a matching
+checkout, how to install the tarball and where to find the local README.
+The versioned online README still requires the corresponding server tag.
+
+Five of ten copied examples changed the label and class name after TSX
+compilation. Quoted JSX attributes preserved the backslash escapes literally.
+All ten now reproduce the original props in React. The viewer renders
+examples as text until the matching highlighted result arrives.
+[Browser checks](../../../scripts/e2e/widget-instructions.ts) compare the
+preview, highlighted example and copy payload after editing the label and
+switching to a popover. The LAN path checks the text selected for manual
+copying. The HTTPS path captures the write inside the page without touching
+the system clipboard. These checks do not publish or stage a package.
+
 ### Migration from supported 2.x clients
 
 On `26f3e2cb` an independent Linux Chromium 158.0.8127.0 rehearsal used

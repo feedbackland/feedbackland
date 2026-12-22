@@ -4,6 +4,7 @@ import { readFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { command } from "./run";
+import { buildPlaygroundSnippet } from "../../lib/widget-snippets";
 import { verifyMeasurementSource } from "../ai-calibration-evidence";
 import { observeStreamFrame, type ModelWireState } from "../../lib/llm/fetch";
 
@@ -104,6 +105,53 @@ async function documentedInstall() {
   }
 }
 
+async function playgroundExamples() {
+  const examples = [
+    "Send",
+    'Save "A" & B',
+    "C:\\board",
+    "Tabs\tgo",
+    "\\",
+    "Send <memo>",
+    "a\nb",
+    "A\\line\\docs",
+    "Line\\n",
+    "Répondre 👍",
+  ].map((text) => ({
+    url: "https://board.example.test",
+    widget: "popover" as const,
+    text,
+    variant: "outline" as const,
+    size: "sm" as const,
+    className: text,
+  }));
+  // Compile the actual TSX. Quoted JSX attributes do not decode JS escapes.
+  const dir = await mkdtemp(resolve("node_modules/.widget-contract-"));
+  try {
+    const imports: string[] = [];
+    const props: string[] = [];
+    for (const [i, example] of examples.entries()) {
+      await writeFile(
+        join(dir, `case-${i}.tsx`),
+        'import React from "react";\n' + buildPlaygroundSnippet(example),
+      );
+      imports.push(`import { GiveFeedback as Demo${i} } from "./case-${i}";`);
+      props.push(`Demo${i}().props`);
+    }
+    const entry = join(dir, "render.tsx");
+    await writeFile(
+      entry,
+      [...imports, `console.log(JSON.stringify([${props.join(",")}]))`].join(
+        "\n",
+      ),
+    );
+    const result = await command(process.execPath, ["--import", "tsx", entry]);
+    assert.deepEqual(JSON.parse(result), examples);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function sourceIdentity() {
   const dir = await mkdtemp(join(tmpdir(), "feedbackland-provenance-"));
   const git = (...args: string[]) => command("git", ["-C", dir, ...args]);
@@ -152,6 +200,7 @@ async function sourceIdentity() {
 
 export async function candidateContracts() {
   await documentedInstall();
+  await playgroundExamples();
   await sourceIdentity();
   const wire: ModelWireState = {
     capability: "chat",

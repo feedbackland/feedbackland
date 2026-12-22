@@ -6,6 +6,7 @@ import { samples } from "./image-fixtures";
 import { eventually } from "./run";
 import { openWidget, signIn } from "./v3-auth";
 import { createAuthWidgetHost } from "./widget-host";
+import { widgetInstructions } from "./widget-instructions";
 
 type Cursor = { capability: string; nextOrdinal: number };
 type Row = {
@@ -328,9 +329,7 @@ async function signedInJourney(
     page.off("response", track);
   }
   if (lan) {
-    await page.goto(base + "/admin/widget");
-    // The syntax-highlighted snippet is produced after the widget hydrates.
-    await page.locator("pre.shiki").last().waitFor();
+    const example = await widgetInstructions(page, base);
     await page.evaluate(() => {
       document.execCommand = (command) => {
         document.documentElement.dataset.legacyClipboard = command;
@@ -347,12 +346,11 @@ async function signedInJourney(
       await page.locator("html").getAttribute("data-legacy-clipboard"),
       "copy",
     );
-    assert(
-      (
-        await clipboard
-          .getByRole("textbox", { name: "Text to copy" })
-          .inputValue()
-      ).includes(base),
+    assert.equal(
+      await clipboard
+        .getByRole("textbox", { name: "Text to copy" })
+        .inputValue(),
+      example,
     );
     await clipboard.getByRole("button", { name: "Close", exact: true }).click();
   }
