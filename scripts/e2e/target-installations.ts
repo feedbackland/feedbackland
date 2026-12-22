@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { relay } from "./relay";
+import { waitForDockerNetwork } from "./docker-network";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -349,6 +350,7 @@ async function installation(
     }).then((r) => r.json());
     assert.equal(settings.buildIdentity, identity);
     assert.equal(settings.appUrl, env.APP_URL ?? base);
+    await waitForDockerNetwork();
     return docker("logs", web);
   };
   const stop = async (...containers: string[]) => {

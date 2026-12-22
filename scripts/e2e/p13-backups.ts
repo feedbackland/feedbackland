@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { chromium, type Page, type Response } from "playwright";
 import { command, eventually, toolEnvironment } from "./run";
 import { submitSetup } from "./setup-browser";
+import { waitForDockerNetwork } from "./docker-network";
 import { sendImage } from "./image-http-contracts";
 import { signIn } from "./v3-auth";
 import { sealSecret } from "../../lib/secret-box";
@@ -285,6 +286,7 @@ export async function verifyBackupUpgrade(image: string, copy?: RecoveryCopy) {
       await source("exec", "-T", "app", "cat", "/app/build-identity.json"),
     );
     const base = await appUrl(source);
+    await waitForDockerNetwork();
     const page = await browser.newPage();
     await submitSetup(page, base, setup);
     const uploaded = await sendImage(base);
@@ -540,6 +542,7 @@ export async function verifyBackupUpgrade(image: string, copy?: RecoveryCopy) {
     async function verifyBoard(compose: typeof target, rotated = false) {
       await compose(...start, "app");
       const base = await appUrl(compose);
+      await waitForDockerNetwork();
       const page = await browser.newPage();
       try {
         await page.goto(base);

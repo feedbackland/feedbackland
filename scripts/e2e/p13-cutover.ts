@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { relay } from "./relay";
+import { waitForDockerNetwork } from "./docker-network";
 import {
   chromium,
   type Frame,
@@ -201,6 +202,7 @@ async function checkCutover() {
         identity = got;
         next.push(port);
       }
+      await waitForDockerNetwork();
       traces.push({ document: [], form: [], rsc: [] });
       ports = next;
       return identity;

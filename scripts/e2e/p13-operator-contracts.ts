@@ -2,8 +2,34 @@
 import assert from "node:assert/strict";
 import { endpoint, temporaryProject } from "../../ci/p13-neon";
 import { retrieveCopy } from "./p13-recovery";
+import { waitForDockerNetwork } from "./docker-network";
 
 async function check() {
+  if (process.platform === "linux") {
+    let ms = 0;
+    const now = () => ms;
+    const pause = async (delta: number) => {
+      ms += delta;
+    };
+    await waitForDockerNetwork(async () => "stable", now, pause);
+    assert.equal(ms, 2_500);
+    ms = 0;
+    await waitForDockerNetwork(
+      async () => (ms < 2400 ? "initial" : ms < 4700 ? "tentative" : "ready"),
+      now,
+      pause,
+    );
+    assert.equal(ms, 7_200);
+    ms = 0;
+    await assert.rejects(
+      waitForDockerNetwork(async () => String(ms), now, pause),
+      /Docker network did not stabilize/,
+    );
+    assert.equal(ms, 15_000);
+    console.log(
+      "Verified stable, delayed and continuously changing Docker networks",
+    );
+  }
   const valid = "postgres://fixture:fixture@ep-test.region.neon.tech/neondb";
   assert.equal(
     endpoint(valid + "?sslmode=require&host=elsewhere&sslcert=unsafe"),
