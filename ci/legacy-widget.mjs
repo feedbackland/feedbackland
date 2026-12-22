@@ -204,11 +204,15 @@ async function checkInBrowser(browser, port, js, handshake) {
       return route.abort();
     });
     const trigger = page.getByRole("button", { name: "Feedback", exact: true });
-    await page.goto(host + "/drawer");
+    // The eager iframe in 2.7 can hold the parent load event until the
+    // response we deliberately delay below. Wait for the host DOM to click,
+    // then require both window load and readiness after releasing the iframe.
+    await page.goto(host + "/drawer", { waitUntil: "domcontentloaded" });
     await trigger.click();
     const loading = page.locator("iframe + [aria-hidden=true]");
     if (handshake) await loading.waitFor({ state: "visible" });
     drawer.resolve();
+    await page.waitForLoadState("load");
     await page.waitForFunction(() => document.title === "Received readiness");
     await page
       .frameLocator("iframe")
