@@ -21,11 +21,24 @@ before loading the browser module. No customer site or hosted API is needed.
 )
 ```
 
-For the full historical check use `node ci/retirement-check.mjs --all-2x`.
+For the full historical check and the later `--retired` check, install all
+three Playwright engines. The regular single-archive check needs only Chromium.
+
+```sh
+npx playwright install --with-deps chromium firefox webkit
+node ci/retirement-check.mjs --all-2x
+```
+
+In each browser, the check first loads a local iframe and sends a real
+cross-origin request over loopback. The server must see the OPTIONS
+preflight and one credential-free POST. The browser must read the 410
+and its JSON error.
+
 It reads public npm metadata and tarballs from the fixed registry. It checks
 the [inventory](../../ci/retirement-inventory.mjs) of 188 pre-3 versions
 and their SHA-512 values before loading any widget. It then tests all 25
-published 2.x clients in offline browser contexts against local parking.
+published 2.x clients against local parking in offline Chromium, Firefox
+and WebKit contexts. All three use the same bundle for each version.
 A protected integration push marked `[public-checks]` runs this check too.
 Review any new, removed or changed release before updating the inventory.
 Keep the original tarball checks and verify npm signatures independently.

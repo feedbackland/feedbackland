@@ -135,12 +135,14 @@ jobs:
           github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
           contains(github.event.head_commit.message, '[public-checks]')
         run: node scripts/e2e/public-release-checks.mjs
-      - name: Test all pinned 2.x widgets against the local parking service
+      - name: Test all pinned 2.x widgets against local parking in all three engines
         if: >-
           github.event_name == 'push' && github.repository == 'feedbackland/feedbackland' &&
           github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
           contains(github.event.head_commit.message, '[public-checks]')
-        run: node ci/retirement-check.mjs --all-2x
+        run: |
+          npx playwright install --with-deps firefox webkit
+          node ci/retirement-check.mjs --all-2x
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: target-widget-host

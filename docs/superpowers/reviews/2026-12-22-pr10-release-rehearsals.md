@@ -45,6 +45,32 @@ binary reported a newer database, and stale writes were zero. The two
 the signed public rc.1. The first private edge, visibility change and each
 tag still follow the [release procedure](../../../deploy/releases/README.md).
 
+### Populated databases
+
+On December 22 at 17:18 UTC the [migration list](../../../deploy/releases/NOTES.md#database-changes-in-the-first-candidate)
+at `63722662` matched all eleven registered migrations in order. A local
+PostgreSQL 18.6 trial started with synthetic accounts, reset grants, posts,
+comments, votes, insights and AI settings. It covered each of the eleven
+migration starting points, the earlier 0010 index and a simulated shared
+restore transaction. On each database a failing last migration rolled
+back the ledger and sampled data. A normal upgrade and repeat boot then
+passed, including orphan removal, vote totals after deleting a voter,
+search preferences and preservation of status-like discussion.
+
+At 17:21–17:22 UTC a second trial used real custom-format dumps, age
+encryption, byte comparison after decryption and single-transaction
+restore to a different database on that local cluster. The source and
+destination had different non-superuser owners. The cluster administrator
+preinstalled pgvector. Each of the eleven versions plus the early 0010
+case ran in two configurations. One used the public schema and 768
+dimensions. The other used `board_data`, pgvector in `extensions` and
+3,072 dimensions. The latter omitted only the precreated extension schema
+entry from the restore list. All 24 restores matched the source data
+sample and ledger before the upgrade and passed the failure, upgrade
+and repeat checks. These are development schemas on one local cluster.
+The [public baseline requirement](../../../CONTRIBUTING.md#lifecycle-verification)
+remains open.
+
 ## Nine deployment configurations
 
 The [branch](https://github.com/feedbackland/feedbackland/actions/runs/51096566819/job/157781832390)
@@ -285,6 +311,15 @@ one fetch. The independent database and authenticated page checks passed.
 These are local process checks. CI separately replaces both containers
 with the same volume twice and verifies rejection of the retained form.
 
+At `63722662` the [branch](https://github.com/feedbackland/feedbackland/actions/runs/51118696253/job/157859908062)
+and [merge](https://github.com/feedbackland/feedbackland/actions/runs/51118711297/job/157859414373)
+both passed the two replacements on all nine configurations. Their
+downloaded native records reproduced the respective distribution indexes
+byte for byte. The widget hosts matched. A separate local repeat also
+passed encrypted recovery to fresh clusters and restored authentication
+rotation for all nine, including a second pass for Render and Railway
+with changed non-superuser database owners.
+
 ## Store review
 
 The native platforms still require the [seven installation records](../../../deploy/STORES.md)
@@ -337,6 +372,13 @@ In the same job the public Google entry page redirected (302) with
 The Microsoft entry page returned 200 with no opener policy header. These
 were signed-out HEAD requests. Real provider redirects, COOP behavior and
 device sessions still need review.
+
+A local npm 11.19.1 CLI rehearsal at `63722662` used an anonymous loopback
+fixture for the read-only trust list. Both valid permission orders passed
+the [settings checker](../../../ci/widget-publisher.mjs). Twelve incorrect
+responses failed, including the old repository, additional publishers,
+missing permissions and dist-tag access. This cannot observe the real
+account's 2FA, expiration or first trusted publication.
 
 ### Migration from supported 2.x clients
 

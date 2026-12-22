@@ -197,13 +197,13 @@ signed 2.12.1 widget. The same step records only public sign-in page status
 and opener policies. Recheck unavailable pages and redirects manually.
 These probes neither authenticate users nor validate a new publisher.
 
-The same opt-in tests all pinned 2.x clients against local retirement and
-2.11.0, 2.12.0 and 2.12.1 against the self-hosted server. The latter uses
-an explicit root URL and a synthetic platform ID. On a disposable installation
-it checks drawer readiness, email signup, session persistence on reload,
-logout and login. It verifies one cross-origin popover submission per version
-in both the UI and PostgreSQL.
-The browser can only use the local widget host and test board.
+The same opt-in tests all pinned 2.x clients against local retirement on
+Chromium, Firefox and WebKit. A separate Chromium test checks versions
+2.11.0, 2.12.0 and 2.12.1 against a disposable self-hosted board using an
+explicit root URL and a synthetic platform ID. It checks drawer readiness,
+email signup, session persistence on reload, logout and login. It verifies
+one cross-origin popover submission per version in both the UI and
+PostgreSQL. The browser can only use the local widget host and test board.
 
 The published 2.x popovers reset their status 100 ms after opening.
 Enter the message normally during migration. An automated submit in the

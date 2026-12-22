@@ -172,8 +172,12 @@ assert.match(publicCheck.if, /github\.ref_protected/);
 assert.match(publicCheck.if, /github\.event_name == 'push'/);
 assert.match(publicCheck.if, /\[public-checks\]/);
 assert(!publicCheck.env);
-const retirement = acceptance.jobs.widget.steps.find(
-  (step) => step.run === "node ci/retirement-check.mjs --all-2x",
+const retirement = acceptance.jobs.widget.steps.find((step) =>
+  step.run?.includes("ci/retirement-check.mjs --all-2x"),
+);
+assert.equal(
+  retirement.run,
+  "npx playwright install --with-deps firefox webkit\nnode ci/retirement-check.mjs --all-2x\n",
 );
 assert.equal(retirement.if, publicCheck.if);
 assert(!retirement.env);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 import { allLegacyWidgets, legacyWidget } from "./legacy-widget.mjs";
 import { v5Receipt } from "./check-widget-release.mjs";
 import { parking } from "../deploy/retirement/parking/server.mjs";
@@ -23,7 +23,7 @@ const server = createServer((req, res) => {
 });
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
-let browser;
+const browsers = [];
 try {
   const port = server.address().port;
   const api = (method, path) =>
@@ -70,7 +70,29 @@ try {
     if (status === 410)
       assert.deepEqual(JSON.parse(body), { error: "HOSTED_SERVICE_RETIRED" });
   }
-  browser = await chromium.launch();
+  const full = mode === "--all-2x" || mode === "--retired";
+  for (const engine of full ? [chromium, firefox, webkit] : [chromium]) {
+    const browser = await engine.launch();
+    browsers.push(browser);
+    await checkParking(browser, port);
+  }
+  if (full) {
+    await allLegacyWidgets(browsers, port, releasedIntegrity);
+    console.log(
+      "PASS pre-3 inventory and 25 local 2.x browser checks per engine",
+    );
+    if (mode === "--retired")
+      console.log(
+        "PASS public npm retirement notices, 3.0.0 integrity and latest tag",
+      );
+  } else if (mode) await legacyWidget(browsers[0], port, mode);
+} finally {
+  await Promise.all(browsers.map((browser) => browser.close()));
+  server.closeAllConnections();
+  server.close();
+}
+
+async function checkParking(browser, port) {
   const page = await browser.newPage();
   const unexpected = [];
   page.on("request", (r) => {
@@ -85,32 +107,61 @@ try {
     await frame.getByRole("link").getAttribute("href"),
     "https://github.com/feedbackland/feedbackland",
   );
-  const code = await page.evaluate(
-    async (url) =>
-      (
-        await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}",
-        })
-      ).status,
+  // Use fresh browser contexts and real sockets. A fulfilled route alone can
+  // report 410 without proving that the browser permitted the preflight.
+  const calls = [];
+  const record = (req, res) => {
+    if (req.url !== "/api/feedback/create") return;
+    res.once("finish", () =>
+      calls.push({
+        status: res.statusCode,
+        method: req.method,
+        from: req.headers.origin,
+        requestedMethod: req.headers["access-control-request-method"],
+        headers: req.headers["access-control-request-headers"]?.toLowerCase(),
+        credentials: !!(req.headers.cookie || req.headers.authorization),
+      }),
+    );
+  };
+  server.on("request", record);
+  const reply = await page.evaluate(
+    async (url) => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "omit",
+        body: "{}",
+      });
+      return [response.status, await response.json()];
+    },
     "http://127.0.0.1:" + port + "/api/feedback/create",
   );
-  assert.equal(code, 410);
+  server.off("request", record);
+  const from = "http://localhost:" + port;
+  assert.deepEqual(calls, [
+    {
+      method: "OPTIONS",
+      status: 204,
+      from,
+      requestedMethod: "POST",
+      headers: "content-type",
+      credentials: false,
+    },
+    {
+      method: "POST",
+      status: 410,
+      from,
+      requestedMethod: undefined,
+      headers: undefined,
+      credentials: false,
+    },
+  ]);
+  assert.deepEqual(reply, [410, { error: "HOSTED_SERVICE_RETIRED" }]);
   assert.deepEqual(unexpected, []);
+  await page.context().close();
   console.log(
     "PASS local legacy drawer readiness and readable cross-origin HTTP 410",
+    browser.browserType().name(),
+    browser.version(),
   );
-  if (mode === "--all-2x" || mode === "--retired") {
-    await allLegacyWidgets(browser, port, releasedIntegrity);
-    console.log("PASS pre-3 inventory and 25 local 2.x browser checks");
-    if (mode === "--retired")
-      console.log(
-        "PASS public npm retirement notices, 3.0.0 integrity and latest tag",
-      );
-  } else if (mode) await legacyWidget(browser, port, mode);
-} finally {
-  await browser?.close();
-  server.closeAllConnections();
-  server.close();
 }

@@ -81,22 +81,42 @@ export async function* migrationClients(origin) {
 }
 
 export async function legacyWidget(browser, port, archive) {
-  await checkClient(browser, port, {
+  await checkClient([browser], port, {
     version: "2.12.1",
     integrity: legacyIntegrity,
     bytes: readFileSync(archive),
   });
 }
 
-export async function allLegacyWidgets(browser, port, releasedIntegrity) {
+export async function allLegacyWidgets(browsers, port, releasedIntegrity) {
   for (const client of legacyArchives(releasedIntegrity))
-    await checkClient(browser, port, client);
+    await checkClient(browsers, port, client);
 }
 
-async function checkClient(browser, port, { version, integrity, bytes }) {
+async function checkClient(browsers, port, { version, integrity, bytes }) {
   const minor = Number(version.split(".")[1]);
-  const handshake = minor >= 11;
   const js = await consumer(bytes, integrity, minor);
+  // Give every engine the same bundle from the same verified archive.
+  for (const browser of browsers) {
+    const engine = browser.browserType().name();
+    try {
+      await checkInBrowser(browser, port, js, minor >= 11);
+    } catch (error) {
+      throw new Error(engine + " failed feedbackland-react@" + version, {
+        cause: error,
+      });
+    }
+    console.log(
+      "PASS offline feedbackland-react@" +
+        version +
+        " drawer and popover HTTP 410",
+      engine,
+      browser.version(),
+    );
+  }
+}
+
+async function checkInBrowser(browser, port, js, handshake) {
   const context = await browser.newContext({
     serviceWorkers: "block",
     offline: true,
@@ -224,11 +244,6 @@ async function checkClient(browser, port, { version, integrity, bytes }) {
     if (handshake) assert.equal(errors.length, 1);
     for (const error of errors) assert.match(error, /HTTP error! status: 410/);
     assert.deepEqual(unexpected, []);
-    console.log(
-      "PASS offline feedbackland-react@" +
-        version +
-        " drawer and popover HTTP 410",
-    );
   } finally {
     drawer.resolve();
     await context.close();
