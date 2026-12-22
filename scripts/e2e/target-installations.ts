@@ -10,6 +10,7 @@ import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Page } from "playwright";
+import { escapeFeedbackText } from "../../lib/feedback-text";
 import { targetEnvironments } from "../../ci/target-environments.mjs";
 import { validateCode } from "../../lib/config";
 import { command, eventually, toolEnvironment } from "./run";
@@ -200,7 +201,8 @@ async function submit(page: Page, base: string, host: string) {
       requests++;
   });
   await page.getByRole("button", { name: "Open popover" }).click();
-  const post = "Deployment review " + randomUUID();
+  // The text box must not turn JSX examples or entity names into markup.
+  const post = "Review <Button> &copy; " + randomUUID();
   await page.locator("textarea").fill(post);
   await page.getByRole("button", { name: "Submit feedback" }).click();
   await page.getByText("Feedback received", { exact: false }).waitFor();
@@ -537,6 +539,11 @@ async function installation(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
     assert.equal(await sql("select count(*) from feedback"), "1");
+    assert.equal(
+      await sql("select description from feedback"),
+      escapeFeedbackText(post),
+    );
+    assert.equal(await sql('select "plainText" from feedback'), post);
 
     stage = "replace after post";
     await replace();

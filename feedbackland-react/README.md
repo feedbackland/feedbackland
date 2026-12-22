@@ -29,10 +29,15 @@ Use a client component in a React Server Components app. The drawer loads
 the board in a sandboxed iframe and supports sign-in. The popover sends only
 the message to the board. It never includes the host's session cookies.
 
-While a popover submission is in progress, its text stays read-only. If
-the board reports an error, choose **Back to feedback** to edit the draft.
-If the connection dropped, check the board for your post before resubmitting.
-A lost response can follow a successful write.
+The popover submits plain text. Line breaks, angle brackets and text such
+as `&copy;` are preserved. The draft stays read-only while sending. If you
+close the popover, reopen it to see the result. Only a creation response
+with a post ID clears the draft.
+
+If delivery is unconfirmed, check the board before resubmitting. A lost
+response can follow a successful write. After five minutes without a
+reply the widget stops waiting. Choose **Back to feedback** to edit or
+copy your draft. The widget never retries a submission automatically.
 
 ## Configuration
 

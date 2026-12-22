@@ -286,6 +286,8 @@ async function exerciseBrowser(
   let holdReply;
   let step = "configuration";
   page.on("pageerror", (err) => errors.push([step, err.message]));
+  const postId = "9ac8a193-6e8d-4c54-9822-56858b607661";
+  const uncertain = /Check the board before resubmitting/;
   const replies = [
     [
       429,
@@ -293,8 +295,15 @@ async function exerciseBrowser(
       /paused until .*local time/,
     ],
     [429, {}, /Too many submissions/],
-    [503, {}, /could not be sent/],
-    [201, { id: "ok" }, /Feedback received/],
+    [400, {}, /could not be sent/],
+    [503, {}, uncertain],
+    [200, "<h1>Loading board…</h1>", uncertain],
+    [202, { id: postId }, uncertain],
+    [204, "", uncertain],
+    [201, "{", uncertain],
+    [201, {}, uncertain],
+    [201, { id: "not-a-post" }, uncertain],
+    [201, { id: postId }, /Feedback received/],
   ];
   await page.route("**/*", async (route) => {
     const req = route.request(),
@@ -347,6 +356,13 @@ async function exerciseBrowser(
         req.headers().referer,
       ]);
       if (hold) await hold;
+      if (typeof json === "string")
+        return route.fulfill({
+          status,
+          headers,
+          body: json,
+          contentType: status === 200 ? "text/html" : "application/json",
+        });
       return route.fulfill({ status, headers, json });
     }
     errors.push("Unexpected request " + url.origin);
@@ -593,21 +609,26 @@ async function exerciseBrowser(
   await page.getByText("Feedback cannot be empty.").waitFor();
   assert.equal(sent.length, 0);
   assert(await field.isEditable());
+  const draft = "Add <Button> support & preserve &copy;\nLine two ✓";
+  const encoded =
+    "Add &lt;Button&gt; support &amp; preserve &amp;copy;<br>Line two ✓";
   for (const [index, [status, , copy]] of replies.entries()) {
+    const success = index === replies.length - 1;
     step = "popover submission " + index;
-    await field.fill("Test submission");
+    await field.fill(draft);
     const reply = Promise.withResolvers();
     holdReply = reply.promise;
+    let request;
     try {
       // Re-enter the form before an async submission finishes, including
       // the requestSubmit path that doesn't require an enabled button.
-      await Promise.all([
+      [request] = await Promise.all([
         page.waitForRequest(
           (req) =>
             req.method() === "POST" &&
             req.url() === board + "/api/feedback/create",
         ),
-        index === 0 || status === 201
+        index === 0 || success
           ? send.evaluate((button) => {
               const form = button.form;
               button.click();
@@ -622,24 +643,35 @@ async function exerciseBrowser(
         await button("Feedback").click();
         await field.waitFor();
       }
-      if (status === 201) {
+      if (success) {
         await page.setViewportSize({ width: 390, height: 820 });
         await page.locator('#app button[data-slot="drawer-trigger"]').waitFor();
         await field.waitFor();
       }
       assert.equal(await field.isEditable(), false);
-      assert.equal(await field.inputValue(), "Test submission");
+      assert.equal(await field.inputValue(), draft);
       assert(await button("Sending feedback").isDisabled());
       await field.evaluate((field) => field.form.requestSubmit());
+      if (status === 503) {
+        await page.keyboard.press("Escape");
+        await field.waitFor({ state: "hidden" });
+      }
     } finally {
       holdReply = undefined;
       reply.resolve();
     }
+    if (status === 503) {
+      const response = await request.response();
+      assert.equal(response.status(), status);
+      await response.finished();
+      await button("Feedback").click();
+    }
     await page.getByText(copy).first().waitFor();
     assert.equal(sent.length, index + 1);
-    if (status !== 201) {
+    if (!success) {
+      assert.equal(await page.getByText(/Feedback received/).count(), 0);
       await button("Back to feedback").click();
-      assert.equal(await field.inputValue(), "Test submission");
+      assert.equal(await field.inputValue(), draft);
       assert(await field.isEditable());
       assert(await send.isEnabled());
     }
@@ -654,16 +686,14 @@ async function exerciseBrowser(
   assert(await field.isEditable());
   assert.deepEqual(
     sent,
-    replies.map(() => [
-      "POST",
-      { description: "Test submission" },
-      undefined,
-      undefined,
-    ]),
+    replies.map(() => ["POST", { description: encoded }, undefined, undefined]),
   );
   assert.deepEqual(errors, []);
   console.log(
     "PASS single popover submission and pending draft on React " + version,
+  );
+  console.log(
+    "PASS literal feedback and confirmed creation on React " + version,
   );
   console.log("PASS packed HTTPS widget on React " + version);
 }

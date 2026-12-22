@@ -588,6 +588,34 @@ while the button was disabled. Local packed Chromium tests passed with React
 17.0.2, 18.3.1 and 19.2.8. The replies were fixtures. A user retry following
 a lost response still requires checking the board for a completed write.
 
+### What a successful submission means
+
+The [downloaded widget host](https://github.com/feedbackland/feedbackland/actions/runs/51180354124/artifacts/17597208835)
+at `e1aa4e20` sent a single request but still accepted any 2xx reply.
+A local browser test at 390 and 1,280 pixels supplied twelve responses
+per width. Each set included a valid creation, a server error, and ten
+misleading 2xx responses. Those included a 200 HTML page, an empty 204
+and a 201 with malformed JSON. All twenty misleading replies cleared
+the draft and displayed a false success.
+
+The widget now checks for the [server's 201 and post ID](../../../app/api/feedback/create/route.ts)
+before clearing the form. It offers a board link for uncertain delivery
+and never retries automatically. A reply received while closed remains
+available on reopening. Local Chromium tests with the revised archive
+accepted both valid replies and preserved the draft for all 22 failures.
+Separate checks covered closing before a success, a rate limit and a
+broken connection, and used a browser clock to exercise the five-minute
+timeout. A timeout cannot establish whether the write reached the board.
+
+The same trial passed text from the widget through the server's content
+parser. Previously, `<Button>` disappeared and `&copy;` became a copyright
+symbol. The public route also serves HTML clients. The popover now escapes
+its textarea and represents newlines with line breaks before submission.
+Literal text and line breaks survived in both cases. The
+[installation checks](../../../scripts/e2e/target-installations.ts) compare
+the stored HTML and plain text with the submitted example, then verify the
+public card after replacement. The 2.x archives remain unchanged.
+
 ### Migration from supported 2.x clients
 
 On `26f3e2cb` an independent Linux Chromium 158.0.8127.0 rehearsal used

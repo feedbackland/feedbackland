@@ -21,7 +21,7 @@ import { useMediaQuery } from "./hooks/use-media-query";
 import type { ResolvedBoardUrls } from "./lib/resolve-board-urls";
 import { cn } from "@/lib/utils";
 import { CircleCheck, InfoIcon, XCircle } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import {
   Drawer,
   DrawerContent,
@@ -41,7 +41,20 @@ const formSchema = z.object({
     .max(1000, "Feedback must be at most 1000 characters."),
 });
 
-const STATUS_RESET_DELAY_MS = 100;
+// Allow a sleeping installation to boot and run moderation. A broken
+// connection must not keep the draft locked indefinitely.
+const SEND_TIMEOUT_MS = 5 * 60 * 1000;
+const receipt = z.object({ id: z.uuid() });
+
+// The creation endpoint also accepts HTML and uploaded images. The popover
+// is a plain textarea, so encode text before inserting our own line breaks.
+function asFeedbackHtml(text: string) {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\n/g, "<br>");
+}
 
 export const PopoverWidget = memo(
   ({
@@ -52,9 +65,9 @@ export const PopoverWidget = memo(
     children: React.ReactNode;
   }) => {
     const submitting = useRef(false);
-    const [status, setStatus] = useState<"success" | "error" | "active">(
-      "active",
-    );
+    const [status, setStatus] = useState<
+      "success" | "error" | "unconfirmed" | "active"
+    >("active");
 
     // Open state is lifted here (not delegated to Radix Popover / Drawer in
     // uncontrolled mode) so the open status survives a swap between the
@@ -102,6 +115,8 @@ export const PopoverWidget = memo(
       const { description } = data;
 
       if (!description || !apiUrl) return;
+      const request = new AbortController();
+      const timeout = window.setTimeout(() => request.abort(), SEND_TIMEOUT_MS);
       try {
         form.clearErrors();
 
@@ -113,7 +128,8 @@ export const PopoverWidget = memo(
           credentials: "omit",
           redirect: "error",
           referrerPolicy: "no-referrer",
-          body: JSON.stringify({ description }),
+          body: JSON.stringify({ description: asFeedbackHtml(description) }),
+          signal: request.signal,
         });
 
         if (response.status === 429) {
@@ -132,45 +148,42 @@ export const PopoverWidget = memo(
           setStatus("error");
           return;
         }
-        if (!response.ok) throw new Error("Submission failed");
+        if (response.status >= 400 && response.status < 500) {
+          setReason(
+            "Your feedback could not be sent. Please check your submission.",
+          );
+          setStatus("error");
+          return;
+        }
+        // A proxy can answer with a 200 login page or a placeholder. Only
+        // the board's creation response confirms that a row was written.
+        if (
+          response.status !== 201 ||
+          !receipt.safeParse(await response.json()).success
+        ) {
+          setStatus("unconfirmed");
+          return;
+        }
         setStatus("success");
         form.reset();
       } catch {
-        setReason("Your feedback could not be sent. Please try again later.");
-        setStatus("error");
+        setStatus("unconfirmed");
+      } finally {
+        window.clearTimeout(timeout);
       }
     }
 
-    // Reset to "active" shortly after the popover/drawer transitions, giving the
-    // close animation time to finish so the success/error UI doesn't flicker.
-    // Tracked in a ref + cleared on unmount to avoid setState-on-unmounted warnings.
-    const resetTimeoutRef = useRef<number | null>(null);
-
+    // Dismiss only a result the person has seen. If the reply arrived while
+    // closed, show it on the next open before allowing another submission.
+    const dismissed = useRef(false);
     const onOpenChange = (next: boolean) => {
+      if (!next) dismissed.current = status !== "active";
+      else if (dismissed.current) {
+        dismissed.current = false;
+        setStatus("active");
+      }
       setOpen(next);
-      if (resetTimeoutRef.current !== null) {
-        window.clearTimeout(resetTimeoutRef.current);
-      }
-      if (next) {
-        setStatus("active");
-        return;
-      }
-      // Wait for the close animation before flipping the form back to its
-      // "active" state, so success/error UI doesn't flash on the way out.
-      resetTimeoutRef.current = window.setTimeout(() => {
-        setStatus("active");
-        resetTimeoutRef.current = null;
-      }, STATUS_RESET_DELAY_MS);
     };
-
-    useEffect(() => {
-      return () => {
-        if (resetTimeoutRef.current !== null) {
-          window.clearTimeout(resetTimeoutRef.current);
-          resetTimeoutRef.current = null;
-        }
-      };
-    }, []);
 
     const Inner = board.error ? (
       <div role="alert" className="fl:space-y-2 fl:text-sm">
@@ -253,7 +266,7 @@ export const PopoverWidget = memo(
             aria-live="polite"
             className="fl:flex fl:flex-col fl:items-stretch fl:text-center fl:px-6 fl:py-6"
           >
-            <CircleCheck className="fl: fl:mx-auto fl:size-8! fl:shrink-0 fl:mb-3 fl:text-green-700" />
+            <CircleCheck className="fl:mx-auto fl:size-8! fl:shrink-0 fl:mb-3 fl:text-green-700" />
             <div className="fl:text-base fl:font-semibold fl:mb-2">
               Feedback received. Thank you!
             </div>
@@ -270,17 +283,36 @@ export const PopoverWidget = memo(
           </div>
         )}
 
-        {status === "error" && (
+        {(status === "error" || status === "unconfirmed") && (
           <div
             role="alert"
             aria-live="assertive"
             className="fl:flex fl:flex-col fl:items-stretch fl:text-center fl:px-6 fl:py-6"
           >
-            <XCircle className="fl: fl:mx-auto fl:size-8! fl:shrink-0 fl:mb-3 fl:text-red-700" />
+            <XCircle className="fl:mx-auto fl:size-8! fl:shrink-0 fl:mb-3 fl:text-red-700" />
             <div className="fl:text-base fl:font-semibold fl:mb-2">
-              Feedback wasn’t sent
+              {status === "unconfirmed"
+                ? "Delivery unconfirmed"
+                : "Feedback wasn’t sent"}
             </div>
-            <div className="fl:text-sm fl:font-normal">{reason}</div>
+            <div className="fl:text-sm fl:font-normal">
+              {status === "unconfirmed" ? (
+                <>
+                  Your post may already be there.{" "}
+                  <a
+                    href={boardUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="fl:underline"
+                  >
+                    Check the board before resubmitting
+                  </a>
+                  .
+                </>
+              ) : (
+                reason
+              )}
+            </div>
             <Button
               type="button"
               variant="outline"
