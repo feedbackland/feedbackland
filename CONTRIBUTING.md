@@ -162,6 +162,19 @@ uploads a one-line `widget-v5-N.txt` receipt containing that integrity value.
 Repeat both checks on the final candidate, including the manual provider
 and Safari checks in the release checklist.
 
+The [consumer](ci/widget-consumer.mjs) renders each React 17, 18 and 19
+trigger on Node, hydrates that same button in Chromium, then opens and
+closes the drawer at desktop and phone widths. It type-checks both Bundler
+and NodeNext consumers. The Node entry uses CommonJS resolution for React
+17's JSX runtime. Browser builds use the ES module.
+
+To reproduce a [receipt](docs/superpowers/reviews/2026-12-22-pr10-release-rehearsals.md#packed-widget-in-server-rendered-apps),
+use a clean checkout and `npm ci` inside it with the workflow's Node and npm
+versions. Tar file modes and generated module path comments affect the
+checksum. A different file creation mask or a symlink to another checkout's
+dependencies can change it. Investigate any discrepancy before releasing.
+Always compare the unmodified archive.
+
 After the stable server release, check in its reviewed release record and
 verify an anonymous pull of the major alias. Follow the [approval procedure](deploy/releases/README.md)
 before tagging `feedbackland-react@3.0.0`. Keep the GitHub-hosted publish job

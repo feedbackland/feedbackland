@@ -129,46 +129,91 @@ try {
         "const props=Object.fromEntries(new URLSearchParams(location.search));",
         "const widget=React.createElement(FeedbackButton,props);",
         'const root=document.querySelector("#app");',
-        version.startsWith("17.")
-          ? 'import ReactDOM from "react-dom"; ReactDOM.render(widget,root);'
-          : 'import {createRoot} from "react-dom/client"; createRoot(root).render(widget);',
+        'window.serverTrigger=root.querySelector("button");',
+        ...(version.startsWith("17.")
+          ? [
+              'import ReactDOM from "react-dom";',
+              "if(window.serverTrigger) ReactDOM.hydrate(widget,root);",
+              "else ReactDOM.render(widget,root);",
+            ]
+          : [
+              'import {createRoot,hydrateRoot} from "react-dom/client";',
+              "if(window.serverTrigger) hydrateRoot(root,widget,{",
+              "  onRecoverableError(){window.hydrationFailed=true}",
+              "});",
+              "else createRoot(root).render(widget);",
+            ]),
       ].join("\n"),
     );
     await writeFile(
       join(dir, "consumer.tsx"),
       [
-        'import { FeedbackButton } from "feedbackland-react";',
+        'import { FeedbackButton, type FeedbackButtonProps } from "feedbackland-react";',
         'const valid=<FeedbackButton url="https://board.test" />;',
+        'const custom:FeedbackButtonProps={url:"https://board.test",asChild:true,children:<button>Open</button>};',
         "// @ts-expect-error a URL is mandatory",
         'const missing=<FeedbackButton widget="popover" />;',
         "// @ts-expect-error asChild requires a trigger",
         'const child=<FeedbackButton asChild url="https://board.test" />;',
       ].join("\n"),
     );
-    await command(
-      process.execPath,
-      [
-        join(process.cwd(), "node_modules/typescript/bin/tsc"),
-        "--strict",
-        "--noEmit",
-        "--jsx",
-        "react-jsx",
-        "--target",
-        "es2022",
-        "--module",
-        "esnext",
-        "--moduleResolution",
-        "bundler",
-        "consumer.tsx",
-      ],
-      { cwd: dir },
-    );
+    for (const [moduleKind, resolution] of [
+      ["esnext", "bundler"],
+      ["nodenext", "nodenext"],
+    ]) {
+      await command(
+        process.execPath,
+        [
+          join(process.cwd(), "node_modules/typescript/bin/tsc"),
+          "--strict",
+          "--noEmit",
+          "--jsx",
+          "react-jsx",
+          "--target",
+          "es2022",
+          "--module",
+          moduleKind,
+          "--moduleResolution",
+          resolution,
+          "consumer.tsx",
+        ],
+        { cwd: dir },
+      );
+    }
     await build({
       root: dir,
       configFile: false,
       envDir: false,
       logLevel: "error",
     });
+    // Render with the consumer's own React and the installed tarball. The
+    // browser must attach to this trigger without discarding server markup.
+    const drawer = { url: board + "/unused?private=1#test" };
+    const markup = await command(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        [
+          'import React from "react";',
+          'import {createRequire} from "node:module";',
+          'const {renderToString}=createRequire(import.meta.url)("react-dom/server");',
+          'import {FeedbackButton} from "feedbackland-react";',
+          "const props=JSON.parse(process.argv[1]);",
+          "process.stdout.write(renderToString(React.createElement(FeedbackButton,props)));",
+        ].join("\n"),
+        JSON.stringify(drawer),
+      ],
+      { cwd: dir, env: { NODE_ENV: "production" } },
+    );
+    assert.match(markup, /<button\b/);
+    assert(!markup.includes("<iframe"));
+    const shell = await readFile(join(dir, "dist/index.html"), "utf8");
+    const rendered = shell.replace(
+      /<div id="app"[^>]*>/,
+      (tag) => tag + markup,
+    );
+    assert.notEqual(rendered, shell);
     const page = await browser.newPage();
     page.setDefaultTimeout(6000);
     const errors = [],
@@ -188,6 +233,8 @@ try {
     await page.route("**/*", async (route) => {
       const req = route.request(),
         url = new URL(req.url());
+      if (url.origin === host && url.pathname === "/hydrate")
+        return route.fulfill({ contentType: "text/html", body: rendered });
       if (
         url.origin === host &&
         (url.pathname === "/" || /^\/assets\/[\w-]+\.js$/.test(url.pathname))
@@ -248,7 +295,20 @@ try {
       }
     }
     assert.equal(frames.length + sent.length, 0);
-    await open({ url: board + "/unused?private=1#test" });
+    await page.goto(host + "/hydrate?" + new URLSearchParams(drawer));
+    await page.locator("iframe").waitFor({ state: "attached" });
+    const checkHydration = async () => {
+      assert(
+        await page.evaluate(
+          () =>
+            !window.hydrationFailed &&
+            window.serverTrigger === document.querySelector("#app button"),
+        ),
+        "Hydration discarded the server-rendered trigger",
+      );
+    };
+    await checkHydration();
+    await button("Feedback").click();
     const frame = page.frameLocator("iframe");
     await frame.getByText("Board loaded").waitFor();
     assert.equal(frames.length, 1);
@@ -281,6 +341,23 @@ try {
       .getByText("Board loaded")
       .evaluate(() => parent.postMessage({ type: "feedbackland:ready" }, "*"));
     await skeleton.waitFor({ state: "detached" });
+    // A visible button can be clipped by its parent. Require an actual
+    // pointer click on both sides of the layout breakpoint.
+    const close = button("Close feedback panel");
+    await close.click();
+    await page.locator("iframe").waitFor({ state: "hidden" });
+    await page.setViewportSize({ width: 390, height: 820 });
+    await button("Feedback").click();
+    await frame.getByText("Board loaded").waitFor();
+    await close.click();
+    await page.locator("iframe").waitFor({ state: "hidden" });
+    assert.equal(frames.length, 1, "Reopening must keep the original iframe");
+    await checkHydration();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    console.log(
+      "PASS types, hydration and drawer close at both widths on React " +
+        version,
+    );
     await page.context().addCookies([
       {
         url: board,

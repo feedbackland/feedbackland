@@ -380,6 +380,41 @@ responses failed, including the old repository, additional publishers,
 missing permissions and dist-tag access. This cannot observe the real
 account's 2FA, expiration or first trusted publication.
 
+### Packed widget in server-rendered apps
+
+The [React consumer job](https://github.com/feedbackland/feedbackland/actions/runs/51126794235/job/157886620659)
+at `addac052` passed on client-rendered pages. A separate Next.js 16.5.1
+production app with React 19.3.0 exposed two problems in that same package.
+React reported error 418 during hydration. The browser also hit the page
+behind the close button, even though its rectangle was visible. The drawer
+clipped anything painted outside its bounds. Removing paint containment
+in the test let the browser click the control at 1,220 and 390 CSS pixels.
+
+The [drawer](../../../feedbackland-react/src/OverlayWidget.tsx) now attaches
+its portal to the document after the trigger mounts and keeps the iframe
+across closes. Layout and style containment remain. The Node package
+entry resolves React 17's JSX runtime through CommonJS. The browser entry
+remains an ES module. An explicit relative extension in the declaration
+export fixes a NodeNext error that otherwise prevented checking props.
+
+The [consumer](../../../ci/widget-consumer.mjs) passed on 17.0.2, 18.3.1
+and 19.2.8 with both TypeScript resolution modes. It checks the original
+server-rendered button, actual close clicks at both widths and the same
+iframe after reopening. Reintroducing each regression separately failed
+the new React 19 check. The production Next.js app tested a client
+component and a direct import, plus an HTTP board on an HTTPS host.
+All twelve drawer and popover cases passed in local Chromium with
+controlled board responses. This leaves real device acceptance open.
+
+Earlier local packs also exposed two reproducibility differences. At
+`addac052`, a restrictive file creation mask changed tar headers without
+changing any file contents. Linking dependencies from another checkout
+changed 68 generated path comments. With ordinary in-tree dependency
+paths and 0644 files, the SHA-512 integrity matched both GitHub jobs.
+The test did not modify the compared archives. These old receipts do
+not represent the revised package. Repeat the comparison on the final
+candidate.
+
 ### Migration from supported 2.x clients
 
 On `26f3e2cb` an independent Linux Chromium 158.0.8127.0 rehearsal used

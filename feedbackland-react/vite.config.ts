@@ -29,7 +29,9 @@ export default defineConfig({
       entry: resolve(__dirname, "src/index.ts"),
       name,
       fileName: name,
-      formats: ["es"],
+      // React 17 has no exports map for the extensionless JSX runtime.
+      // Use Node's CommonJS resolution for SSR and keep browser imports ESM.
+      formats: ["es", "cjs"],
     },
     rollupOptions: {
       external: [

@@ -47,6 +47,7 @@ export async function packedWidgetEntry(directory: string) {
     "README.md",
     "LICENSE",
     "dist/feedbackland-react.js",
+    "dist/feedbackland-react.cjs",
     "dist/index.d.ts",
     "dist/FeedbackButton.d.ts",
   ])
@@ -72,6 +73,7 @@ export async function packedWidgetEntry(directory: string) {
     directory: "feedbackland-react",
   });
   assert.equal(pkg.exports["."].types, "./dist/index.d.ts");
+  assert.equal(pkg.exports["."].node, "./dist/feedbackland-react.cjs");
   assert.equal(pkg.exports["."].import, "./dist/feedbackland-react.js");
   const types = await read("dist/FeedbackButton.d.ts");
   assert.match(types, /url: string;/);
@@ -80,9 +82,14 @@ export async function packedWidgetEntry(directory: string) {
   const docs = (await read("README.md")).split("## Migrating from 2.x");
   assert.equal(docs.length, 2);
   assert.doesNotMatch(docs[0], forbidden);
-  const js = await read("dist/feedbackland-react.js");
-  assert.match(js, /^["']use client["']/);
-  assert.doesNotMatch(js, forbidden);
+  for (const file of [
+    "dist/feedbackland-react.js",
+    "dist/feedbackland-react.cjs",
+  ]) {
+    const js = await read(file);
+    assert.match(js, /^(?:["']use strict["'];\s*)?["']use client["']/);
+    assert.doesNotMatch(js, forbidden);
+  }
   return {
     entry: join(root, "package", pkg.exports["."].import),
     integrity: String(pack.integrity),

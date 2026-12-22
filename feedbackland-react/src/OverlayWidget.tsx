@@ -87,7 +87,7 @@ function acquirePreconnect(domain: string): () => void {
 /**
  * OverlayWidget — A slide-in drawer widget that embeds a Feedbackland board
  * via iframe. Performance optimizations:
- *  - Portal + iframe are always mounted so the browser preloads content eagerly
+ *  - Portal and iframe load eagerly after hydration and stay mounted on close
  *  - A `<link rel="preconnect">` hint is injected to warm up the connection
  *    (deduped across multiple instances pointing at the same origin)
  *  - Visibility is toggled via CSS rather than conditional rendering
@@ -102,6 +102,12 @@ export const OverlayWidget = memo(
     board: ResolvedBoardUrls;
     children: React.ReactNode;
   }) => {
+    // Keep the first render identical to the server's trigger. React 17 also
+    // needs this guard when hydrating a host with no portal in its HTML.
+    const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+    useEffect(() => {
+      setPortalTarget(document.body);
+    }, []);
     const [isOpened, setIsOpened] = useState(false);
     const [iframeLoaded, setIframeLoaded] = useState(false);
     const [iframeError, setIframeError] = useState(false);
@@ -277,8 +283,7 @@ export const OverlayWidget = memo(
             token block in index.css. */}
         <Slot onClick={handleOpen}>{children}</Slot>
 
-        {/* Portal: always mounted so the iframe starts loading immediately */}
-        {typeof document !== "undefined" &&
+        {portalTarget &&
           createPortal(
             <>
               {/* Semi-transparent backdrop — only visible when opened */}
@@ -312,7 +317,8 @@ export const OverlayWidget = memo(
                     "fl:max-w-[calc(100vw-40px)] fl:sm:max-w-[600px] fl:z-2147483647",
                     // GPU-accelerated transform with layout isolation
                     "fl:transform-gpu fl:transition-transform fl:duration-300 fl:ease-out",
-                    "fl:will-change-transform fl:contain-layout fl:contain-style fl:contain-paint",
+                    // Paint containment clips the close button outside the panel.
+                    "fl:will-change-transform fl:contain-layout fl:contain-style",
                     "fl:bg-background",
                     // Slide states
                     {
@@ -416,7 +422,7 @@ export const OverlayWidget = memo(
                       </div>
                     )}
 
-                    {/* Close button — visible outside the widget on desktop */}
+                    {/* The reserved gutter keeps this button on screen at all widths. */}
                     <button
                       type="button"
                       aria-label="Close feedback panel"
@@ -429,7 +435,7 @@ export const OverlayWidget = memo(
                 </div>
               </FocusOn>
             </>,
-            document.body,
+            portalTarget,
           )}
       </>
     );

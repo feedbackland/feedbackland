@@ -32,6 +32,7 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "node": "./dist/feedbackland-react.cjs",
       "import": "./dist/feedbackland-react.js",
       "default": "./dist/feedbackland-react.js"
     },
@@ -39,6 +40,7 @@
   },
   "files": [
     "dist/feedbackland-react.js",
+    "dist/feedbackland-react.cjs",
     "dist/index.d.ts",
     "dist/FeedbackButton.d.ts"
   ],
