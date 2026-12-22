@@ -34,32 +34,35 @@ const buttonVariants = cva(
       variant: "default",
       size: "default",
     },
-  }
+  },
 );
 
 export interface ButtonProps
-  extends React.ComponentProps<"button">,
-    VariantProps<typeof buttonVariants> {
+  extends React.ComponentProps<"button">, VariantProps<typeof buttonVariants> {
   asChild?: boolean;
   loading?: boolean;
 }
 
-const Button = ({
-  className,
-  loading = false,
-  variant,
-  size,
-  asChild = false,
-  children,
-  disabled,
-  ...props
-}: ButtonProps) => {
+const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  {
+    className,
+    loading = false,
+    variant,
+    size,
+    asChild = false,
+    children,
+    disabled,
+    ...props
+  },
+  ref,
+) {
   const Comp = asChild ? Slot : "button";
   return (
     <Comp
+      ref={ref}
       className={cn(
         buttonVariants({ variant, size, className }),
-        "fl:relative"
+        "fl:relative",
       )}
       disabled={!!(loading || disabled)}
       {...props}
@@ -75,7 +78,7 @@ const Button = ({
         <span
           className={cn(
             "fl:inline-flex fl:items-center fl:justify-center fl:gap-2",
-            loading && "fl:opacity-0"
+            loading && "fl:opacity-0",
           )}
         >
           {children}
@@ -83,6 +86,6 @@ const Button = ({
       </Slottable>
     </Comp>
   );
-};
+});
 
-export { Button, buttonVariants };
+export { Button };

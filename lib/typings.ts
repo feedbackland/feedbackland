@@ -3,7 +3,6 @@ import {
   feedbackOrderBySchema,
   feedbackStatusSchema,
   feedbackCategorySchema,
-  upsertUserSchema,
   userRoleSchema,
   feedbackPostsCursorSchema,
   feedbackCategoriesSchema,
@@ -17,8 +16,6 @@ export type FeedbackOrderBy = z.infer<typeof feedbackOrderBySchema>;
 export type FeedbackCategory = z.infer<typeof feedbackCategorySchema>;
 
 export type FeedbackCategories = z.infer<typeof feedbackCategoriesSchema>;
-
-export type UpsertUser = z.infer<typeof upsertUserSchema>;
 
 export type UserRole = z.infer<typeof userRoleSchema>;
 
@@ -36,7 +33,8 @@ export type Admin = {
 };
 
 export type ActivityFeedItem = {
-  orgId: string;
+  moderationState: string;
+  moderationReason: string | null;
   id: string;
   postId: string;
   commentId: string | null;
@@ -50,7 +48,7 @@ export type ActivityFeedItem = {
   commentCount: string | null;
   authorId: string | null;
   authorName?: string | null;
-  authorPhotoURL?: string | null;
+  authorImage?: string | null;
   isSeen?: boolean;
 };
 
@@ -62,6 +60,9 @@ export type ActivityFeedItem = {
  */
 export type InsightSignals = {
   reachScore: number;
+  anonymousPosts: number;
+  votesLimited: boolean;
+  commentsLimited: boolean;
   momentumScore: number;
   severityScore: number;
   effortMultiplier: number;
@@ -84,8 +85,7 @@ export type InsightSignals = {
 };
 
 /**
- * An insight as the client consumes it: numerics already parsed, and the
- * post ids under a name that says what they are.
+ * A published theme with its current live post count and membership version.
  *
  * `status` is rolled up from the live feedback posts on every read rather than
  * stored, so it can never drift from what the board actually says.
@@ -94,7 +94,8 @@ export type Insight = {
   id: string;
   title: string;
   description: string;
-  postIds: string[];
+  postCount: number;
+  version: string;
   priority: number;
   reach: number;
   momentum: number;
@@ -129,8 +130,4 @@ export type Insights = {
   run: InsightsRun | null;
   /** Open posts available to analyse right now, for the empty and first-run states. */
   openPostCount: number;
-};
-
-export type IframeParentAPI = {
-  close: () => void;
 };

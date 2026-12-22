@@ -1,0 +1,34 @@
+# Check the actual Actions token on the PR branch before creating any immutable tag.
+# Isolate this job from both ordinary acceptance and the protected publishers.
+name: Verify PR 10 release access
+on:
+  push:
+    branches: [single-tenant-self-hosting]
+    paths:
+      - ".github/workflows/release*.yml"
+      - "ci/release-*.mjs"
+      - "ci/pr10-release.mjs"
+permissions:
+  contents: read
+
+jobs:
+  access:
+    if: github.repository == 'feedbackland/feedbackland' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: node ci/release-access.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}

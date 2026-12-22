@@ -15,6 +15,10 @@ export function useAdminInvite({
     },
     {
       enabled: !!(enabled && adminInviteToken),
+      staleTime: 0,
+      gcTime: 0,
+      retry: false,
+      refetchOnMount: "always",
     },
   );
   const queryKey = trpcQuery.queryKey;

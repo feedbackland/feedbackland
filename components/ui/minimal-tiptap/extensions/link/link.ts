@@ -34,13 +34,15 @@ export const Link = TiptapLink.extend({
 
   addOptions() {
     return {
-      ...this.parent?.(),
+      ...this.parent!(),
       autolink: true,
       openOnClick: false,
       HTMLAttributes: {
         class: "link",
+        target: "_blank",
+        rel: "noopener noreferrer nofollow",
       },
-    } as any;
+    };
   },
 
   addProseMirrorPlugins() {

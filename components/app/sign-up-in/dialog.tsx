@@ -4,12 +4,13 @@ import {
   Dialog,
   DialogContent,
   DialogHeader,
+  DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { SignUpIn } from ".";
 import { useState } from "react";
 import { Method } from ".";
-import { Session } from "@/hooks/use-auth";
+import { type Session, useAuth } from "@/hooks/use-auth";
 
 export function SignUpInDialog({
   open,
@@ -17,20 +18,30 @@ export function SignUpInDialog({
   includeAnonymous = false,
   onClose,
   onSuccess,
+  closeOnSuccess = true,
+  description,
 }: {
   open: boolean;
   initialSelectedMethod: "sign-up" | "sign-in";
   includeAnonymous?: boolean;
   onClose: () => void;
+  closeOnSuccess?: boolean;
+  description?: string;
   onSuccess?: (session: Session | null) => void;
 }) {
   const [selectedMethod, setSelectedMethod] = useState<Method>(
     initialSelectedMethod,
   );
+  const { isLoaded } = useAuth();
+  if (!isLoaded) return null;
 
+  const close = () => {
+    setSelectedMethod(initialSelectedMethod);
+    onClose();
+  };
   const handleOnSuccess = (session: Session | null) => {
     onSuccess?.(session);
-    onClose();
+    if (closeOnSuccess) close();
   };
 
   return (
@@ -38,7 +49,7 @@ export function SignUpInDialog({
       open={open}
       onOpenChange={(isOpen) => {
         if (!isOpen) {
-          onClose();
+          close();
         }
       }}
     >
@@ -49,6 +60,7 @@ export function SignUpInDialog({
             {selectedMethod === "sign-up" && "Sign up"}
             {selectedMethod === "forgot-password" && "Forgot password"}
           </DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         <SignUpIn
           selectedMethod={selectedMethod}

@@ -1,1 +1,2 @@
-export { FeedbackButton } from "./FeedbackButton";
+"use client";
+export { FeedbackButton, type FeedbackButtonProps } from "./FeedbackButton.js";

@@ -20,9 +20,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { Session } from "@/hooks/use-auth";
 
 export const signInSchema = z.object({
-  email: z.email()
-        .trim()
-        .min(1, "Please enter your email"),
+  email: z.string().trim().pipe(z.email()),
   password: z
     .string()
     .trim()
@@ -70,9 +68,12 @@ export function SignInEmailForm({
         password,
       });
       onSuccess(session);
-    } catch (error: any) {
+    } catch (error) {
       setError("root.serverError", {
-        message: error?.message || "An error occured. Please try again.",
+        message:
+          error instanceof Error && error.message
+            ? error.message
+            : "Sign-in failed. Please try again.",
       });
     } finally {
       setIsPending(false);
@@ -127,6 +128,7 @@ export function SignInEmailForm({
                 <div className="flex items-center justify-between">
                   <FormLabel>Password</FormLabel>
                   <Button
+                    type="button"
                     variant="link"
                     size="sm"
                     className="text-muted-foreground hover:text-foreground p-0 underline"

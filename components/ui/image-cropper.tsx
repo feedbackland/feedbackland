@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useCallback, useRef, useState } from "react";
 import ReactCrop, {
   centerCrop,
   makeAspectCrop,
-  type Crop,
-  type PixelCrop,
+  type PercentCrop,
 } from "react-image-crop";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,17 +16,11 @@ import {
 } from "@/components/ui/dialog";
 import "react-image-crop/dist/ReactCrop.css";
 import { Trash2Icon, UploadIcon } from "lucide-react";
-import { FileWithPath } from "react-dropzone";
-
-export type FileWithPreview = FileWithPath & {
-  preview: string;
-};
-
-export function centerAspectCrop(
+function centerAspectCrop(
   mediaWidth: number,
   mediaHeight: number,
   aspect: number,
-): Crop {
+): PercentCrop {
   return centerCrop(
     makeAspectCrop(
       {
@@ -44,46 +37,26 @@ export function centerAspectCrop(
   );
 }
 
-function getCroppedImg(image: HTMLImageElement, crop: PixelCrop): string {
+function getCroppedImg(image: ImageBitmap, crop: PercentCrop): Promise<Blob> {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
 
   if (!ctx) {
-    return "";
+    throw new Error("Image cropping is unavailable.");
   }
 
-  const { naturalWidth, naturalHeight, width, height } = image;
+  const scaleX = image.width / 100,
+    scaleY = image.height / 100;
+  const sourceX = crop.x * scaleX,
+    sourceY = crop.y * scaleY;
+  const sourceWidth = crop.width * scaleX,
+    sourceHeight = crop.height * scaleY;
+  const scale = Math.min(1, 2000 / Math.max(sourceWidth, sourceHeight));
+  canvas.width = Math.max(1, Math.round(sourceWidth * scale));
+  canvas.height = Math.max(1, Math.round(sourceHeight * scale));
 
-  const imageAspectRatio = naturalWidth / naturalHeight;
-  const containerAspectRatio = width / height;
-
-  let renderWidth,
-    renderHeight,
-    xOffset = 0,
-    yOffset = 0;
-
-  if (imageAspectRatio > containerAspectRatio) {
-    renderWidth = width;
-    renderHeight = width / imageAspectRatio;
-    yOffset = (height - renderHeight) / 2;
-  } else {
-    renderHeight = height;
-    renderWidth = height * imageAspectRatio;
-    xOffset = (width - renderWidth) / 2;
-  }
-
-  const scaleX = naturalWidth / renderWidth;
-  const scaleY = naturalHeight / renderHeight;
-
-  const sourceX = (crop.x - xOffset) * scaleX;
-  const sourceY = (crop.y - yOffset) * scaleY;
-  const sourceWidth = crop.width * scaleX;
-  const sourceHeight = crop.height * scaleY;
-
-  canvas.width = sourceWidth;
-  canvas.height = sourceHeight;
-
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
 
   ctx.drawImage(
     image,
@@ -93,52 +66,92 @@ function getCroppedImg(image: HTMLImageElement, crop: PixelCrop): string {
     sourceHeight,
     0,
     0,
-    sourceWidth,
-    sourceHeight,
+    canvas.width,
+    canvas.height,
   );
 
-  return canvas.toDataURL("image/png", 1.0);
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) =>
+        blob ? resolve(blob) : reject(new Error("Image cropping failed.")),
+      "image/png",
+    ),
+  );
 }
 
 export function ImageCropper({
   open,
-  imageSrc,
+  file,
   onClose,
   onCrop,
+  committing,
 }: {
+  committing: boolean;
   open: boolean;
-  imageSrc: string | null;
+  file: File;
   onClose: () => void;
-  onCrop: (croppedImage: string) => void;
+  onCrop: (croppedImage: Blob) => Promise<void>;
 }) {
   const aspect = 1;
-  const imgRef = useRef<HTMLImageElement | null>(null);
-  const [crop, setCrop] = useState<Crop>();
-  const [croppedImage, setCroppedImage] = useState<string | null>(null);
+  const original = useRef<ImageBitmap | null>(null);
+  const [crop, setCrop] = useState<PercentCrop>();
+  const [error, setError] = useState("");
   const [processing, setProcessing] = useState(false);
 
-  useEffect(() => {
-    setProcessing(false);
-  }, [open]);
-
-  function onImageLoad(e: SyntheticEvent<HTMLImageElement>) {
-    const { width, height } = e.currentTarget;
-    setCrop(centerAspectCrop(width, height, aspect));
-  }
-
-  function onCropComplete(crop: PixelCrop) {
-    if (imgRef.current && crop.width && crop.height) {
-      const croppedImageUrl = getCroppedImg(imgRef.current, crop);
-      setCroppedImage(croppedImageUrl);
-    }
-  }
+  // The preview gets pixels only. Retain the original bitmap for the final
+  // crop so scaling the preview or resizing the dialog cannot reduce quality.
+  const preview = useCallback(
+    (canvas: HTMLCanvasElement | null) => {
+      if (!canvas) return;
+      let active = true;
+      setCrop(undefined);
+      setError("");
+      async function draw(target: HTMLCanvasElement) {
+        const ctx = target.getContext("2d");
+        if (!ctx) throw new Error("Canvas unavailable");
+        const image = await createImageBitmap(file, {
+          imageOrientation: "from-image",
+        });
+        if (!active) {
+          image.close();
+          return;
+        }
+        original.current = image;
+        const scale = Math.min(1, 2000 / Math.max(image.width, image.height));
+        target.width = Math.max(1, Math.round(image.width * scale));
+        target.height = Math.max(1, Math.round(image.height * scale));
+        ctx.drawImage(image, 0, 0, target.width, target.height);
+        setCrop(centerAspectCrop(image.width, image.height, aspect));
+      }
+      void draw(canvas).catch(() => {
+        if (!active) return;
+        original.current?.close();
+        original.current = null;
+        setError(
+          "This browser could not decode the logo. Cancel and choose another image.",
+        );
+      });
+      return () => {
+        active = false;
+        original.current?.close();
+        original.current = null;
+      };
+    },
+    [file],
+  );
 
   async function handleOnCrop() {
-    if (croppedImage) {
-      onCrop(croppedImage);
-      setProcessing(true);
-    } else {
-      handleOnClose();
+    if (!crop?.width || !crop.height || !original.current || processing) return;
+    setProcessing(true);
+    setError("");
+    try {
+      await onCrop(await getCroppedImg(original.current, crop));
+    } catch {
+      setError(
+        "The logo could not be cropped. Choose another image and try again.",
+      );
+    } finally {
+      setProcessing(false);
     }
   }
 
@@ -153,33 +166,32 @@ export function ImageCropper({
         if (!isOpen) handleOnClose();
       }}
     >
-      <DialogContent className="">
+      <DialogContent closeDisabled={committing}>
         <DialogTitle className="sr-only">Upload logo</DialogTitle>
-        <div className="mx-auto size-96!">
+        <div className="mx-auto flex max-w-full items-center justify-center">
           <ReactCrop
             crop={crop}
             onChange={(_, percentCrop) => setCrop(percentCrop)}
-            onComplete={(c) => onCropComplete(c)}
             aspect={aspect}
-            className="w-full"
+            className="max-w-full"
           >
-            <img
-              ref={imgRef}
-              className="size-96! rounded-none object-contain"
-              alt="Image Cropper"
-              src={imageSrc || undefined}
-              onLoad={onImageLoad}
+            <canvas
+              ref={preview}
+              className="block h-auto max-h-96 max-w-full touch-none rounded-none"
+              role="img"
+              aria-label="Image Cropper"
             />
           </ReactCrop>
         </div>
+        {error && <p role="alert">{error}</p>}
         <DialogFooter className="">
           <DialogClose asChild>
             <Button
               size={"sm"}
-              type="reset"
+              type="button"
+              disabled={committing}
               className="w-fit"
               variant={"outline"}
-              onClick={handleOnClose}
             >
               <Trash2Icon className="mr-1.5 size-4" />
               Cancel
@@ -190,6 +202,7 @@ export function ImageCropper({
             size={"sm"}
             className="w-fit"
             onClick={handleOnCrop}
+            disabled={!crop?.width || !crop.height || processing}
             loading={processing}
           >
             <UploadIcon className="mr-1.5 size-4" />

@@ -16,17 +16,10 @@ export type Variant =
   | "destructive"
   | "unstyled";
 
-export type Size =
-  | "default"
-  | "sm"
-  | "lg"
-  | "icon"
-  | "icon-sm"
-  | "icon-lg";
+export type Size = "default" | "sm" | "lg" | "icon" | "icon-sm" | "icon-lg";
 
 export type WidgetSnippetConfig = {
-  orgId: string;
-  url?: string;
+  url: string;
   widget: Widget;
   text: string;
   variant: Variant;
@@ -39,9 +32,12 @@ const VARIANT_DEFAULT: Variant = "default";
 const SIZE_DEFAULT: Size = "default";
 const WIDGET_DEFAULT: Widget = "drawer";
 
-/** Render a JSX attribute value — JSON.stringify handles embedded quotes. */
+/** JSX attribute literals decode entities but leave JS escapes untouched. */
 function jsxStr(value: string): string {
-  return JSON.stringify(value);
+  const encoded = JSON.stringify(value);
+  return encoded.includes("\\") || /[&<>]/.test(value)
+    ? `{${encoded}}`
+    : encoded;
 }
 
 export function buildPlaygroundSnippet(c: WidgetSnippetConfig): string {
@@ -51,10 +47,9 @@ export function buildPlaygroundSnippet(c: WidgetSnippetConfig): string {
     `export function GiveFeedback() {`,
     `  return (`,
     `    <FeedbackButton`,
-    `      platformId=${jsxStr(c.orgId)}`,
   ];
 
-  if (c.url) lines.push(`      url=${jsxStr(c.url)}`);
+  lines.push(`      url=${jsxStr(c.url)}`);
   if (c.widget !== WIDGET_DEFAULT)
     lines.push(`      widget=${jsxStr(c.widget)}`);
   if (c.text && c.text !== TEXT_DEFAULT)

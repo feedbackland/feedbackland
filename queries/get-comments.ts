@@ -1,16 +1,14 @@
-"server-only";
+import "server-only";
 
 import { db } from "@/db/db";
 import { sql } from "kysely";
 
 export const getCommentsQuery = async ({
-  orgId,
   postId,
   userId,
   limit,
   cursor,
 }: {
-  orgId: string;
   postId: string;
   userId?: string | null;
   limit: number;
@@ -21,11 +19,6 @@ export const getCommentsQuery = async ({
       .selectFrom("comment")
       .leftJoin("user", (join) =>
         join.onRef("comment.authorId", "=", "user.id"),
-      )
-      .leftJoin("user_org", (join) =>
-        join
-          .onRef("comment.authorId", "=", "user_org.userId")
-          .on("user_org.orgId", "=", orgId),
       )
       .leftJoin("user_upvote", (join) =>
         join
@@ -38,12 +31,15 @@ export const getCommentsQuery = async ({
         "comment.postId",
         "comment.createdAt",
         "comment.updatedAt",
+        "comment.revision",
+        "comment.moderationState",
         "comment.authorId",
         "comment.content",
         "comment.upvotes",
         "user.name as authorName",
-        "user.photoURL as authorPhotoURL",
-        "user_org.role as authorRole",
+        sql<"admin" | "user" | null>`"user".role`.as("authorRole"),
+        "user.image as authorImage",
+
         (eb) =>
           eb
             .case()
@@ -87,30 +83,16 @@ export const getCommentsQuery = async ({
 
     const rows = await query.execute();
 
-    // createdAtExact exists only to build the cursor; keep it off the wire.
-    const comments = rows.map(
-      ({ createdAtExact: _createdAtExact, ...comment }) => comment,
-    );
-
-    let nextCursor: typeof cursor | undefined = undefined;
-
-    if (rows.length > limit) {
-      // Drop the look-ahead row, then key the cursor off the last row actually
-      // being returned. Keying it off the look-ahead row lost that row: the
-      // next page asks for createdAt strictly older than the cursor, so the
-      // comment the cursor pointed at was skipped.
-      rows.pop();
-      comments.pop();
-
-      const lastItem = rows[rows.length - 1];
-
-      if (lastItem) {
-        nextCursor = {
-          id: lastItem.id,
-          createdAt: lastItem.createdAtExact,
-        };
-      }
-    }
+    // The extra row indicates another page. Use the exact timestamp of the
+    // last returned comment so the look-ahead row stays on the next page.
+    let nextCursor: typeof cursor | undefined;
+    const comments = rows
+      .slice(0, limit)
+      .map(({ createdAtExact, ...comment }, index) => {
+        if (rows.length > limit && index === limit - 1)
+          nextCursor = { id: comment.id, createdAt: createdAtExact };
+        return comment;
+      });
 
     return {
       comments,

@@ -1,28 +1,24 @@
-"server-only";
+import "server-only";
+import { sql } from "kysely";
+import { DomainError } from "@/lib/domain-error";
 
 import { db } from "@/db/db";
 
 export async function getAdminInviteQuery({
   adminInviteToken,
-  orgId,
 }: {
   adminInviteToken: string;
-  orgId: string;
 }) {
-  try {
-    const adminInvite = await db
-      .selectFrom("admin_invites")
-      .where("token", "=", adminInviteToken)
-      .where("orgId", "=", orgId)
-      .selectAll()
-      .executeTakeFirst();
+  const adminInvite = await db
+    .selectFrom("admin_invites")
+    .where("token", "=", adminInviteToken)
+    .where("expiresAt", ">", sql<Date>`clock_timestamp()`)
+    .select(["email", "expiresAt"])
+    .executeTakeFirst();
 
-    if (!adminInvite) {
-      throw new Error("Admin invite not found");
-    }
-
-    return adminInvite;
-  } catch (error) {
-    throw error;
+  if (!adminInvite) {
+    throw new DomainError("NOT_FOUND", "Admin invite not found");
   }
+
+  return adminInvite;
 }

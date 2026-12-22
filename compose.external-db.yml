@@ -1,0 +1,33 @@
+# Standalone alternative to compose.yml. The operator owns the database.
+name: feedbackland
+services:
+  app:
+    image: ${FEEDBACKLAND_IMAGE:-ghcr.io/feedbackland/feedbackland:1}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to your Postgres URL}
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      KEEP_ALIVE_TIMEOUT: "65000"
+    env_file:
+      - path: .env
+        required: false
+    ports: ["${FEEDBACKLAND_PORT:-3000}:3000"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    read_only: true
+    tmpfs: ["/tmp:size=64m", "/app/.next/cache:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

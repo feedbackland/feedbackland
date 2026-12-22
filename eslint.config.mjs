@@ -1,5 +1,6 @@
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
+import { fixupConfigRules } from "@eslint/compat";
 
 // Native flat config. `eslint-config-next` 16 ships its shareable configs as
 // flat-config arrays (`Linter.Config[]`), so they are spread in directly rather
@@ -23,6 +24,7 @@ const eslintConfig = [
   {
     ignores: [
       ".next/**",
+      "artifacts/self-hosting/**",
       "next-env.d.ts",
       "feedbackland-react/dist/**",
       "db/schema.ts",
@@ -30,6 +32,12 @@ const eslintConfig = [
   },
   ...nextCoreWebVitals,
   ...nextTypescript,
+  {
+    // TypeScript checks references only in typed files. Keep this rule
+    // active in plain JavaScript, including scripts used only at release.
+    files: ["**/*.{js,jsx,mjs}"],
+    rules: { "no-undef": "error" },
+  },
   {
     files: JS_AND_TS,
     rules: {
@@ -54,4 +62,6 @@ const eslintConfig = [
   },
 ];
 
-export default eslintConfig;
+// Legacy React rules still call RuleContext methods removed by ESLint 10.
+// Restore those APIs without disabling rules or excluding application files.
+export default fixupConfigRules(eslintConfig);

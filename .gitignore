@@ -17,9 +17,6 @@
 /.next/
 /out/
 
-# supabase
-/supabase
-
 # production
 /build
 
@@ -38,9 +35,6 @@ yarn-error.log*
 # Except for .env.example
 !.env.example
 
-# vercel
-.vercel
-
 # typescript
 *.tsbuildinfo
 next-env.d.ts
@@ -52,6 +46,17 @@ tmpclaude-*
 
 nul
 NUL
+
+# Generated artifact identity and private verification evidence
+/lib/build-identity.json
+/artifacts/self-hosting/
+/backups/
+/backups-next/
+*.dump
+*.dump.partial
+*.tar.age
+*.tar.age.sha256
+/inventory.json
 
 # workspace package: build output and lockfile/.env safety
 feedbackland-react/dist/

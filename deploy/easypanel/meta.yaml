@@ -1,0 +1,27 @@
+name: Feedbackland
+description: Collect feedback, discuss ideas and track a public roadmap on your own server.
+instructions: Copy SETUP_CODE privately from the application environment. Claim the board, then clear that variable.
+changeLog:
+  - date: "2026-12-22"
+    description: Initial private test template
+links:
+  - label: Source
+    url: https://github.com/feedbackland/feedbackland
+  - label: Self-hosting guide
+    url: https://github.com/feedbackland/feedbackland/blob/server-v1.0.0-rc.1/SELFHOSTING.md
+schema:
+  type: object
+  required:
+    - appServiceName
+    - databaseServiceName
+  properties:
+    appServiceName:
+      type: string
+      title: App service name
+      default: feedbackland
+      pattern: ^[a-z][a-z0-9-]*$
+    databaseServiceName:
+      type: string
+      title: Database service name
+      default: feedbackland-db
+      pattern: ^[a-z][a-z0-9-]*$

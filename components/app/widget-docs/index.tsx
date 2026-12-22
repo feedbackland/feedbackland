@@ -1,4 +1,5 @@
 "use client";
+import { useSettings } from "@/hooks/use-settings";
 
 import { useMemo, useState } from "react";
 import { FeedbackButton } from "feedbackland-react";
@@ -21,9 +22,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useIsSelfHosted } from "@/hooks/use-is-self-hosted";
-import { useVercelUrl } from "@/hooks/use-vercel-url";
-import { usePlatformUrl } from "@/hooks/use-platform-url";
 import {
   buildPlaygroundSnippet,
   type Variant,
@@ -50,56 +48,20 @@ const SIZE_OPTIONS: { value: Size; label: string }[] = [
   { value: "icon-lg", label: "Icon (large)" },
 ];
 
-export function WidgetDocs({
-  orgId,
-  orgSubdomain,
-}: {
-  orgId: string;
-  orgSubdomain: string;
-}) {
-  const isSelfHosted = useIsSelfHosted();
-  const vercelUrl = useVercelUrl();
-  const platformUrl = usePlatformUrl();
-
+export function WidgetDocs() {
+  const { appUrl, appUrlInferred, version } = useSettings();
+  const release = version.split("+")[0];
   const [widget, setWidget] = useState<Widget>("drawer");
   const [text, setText] = useState("Feedback");
   const [variant, setVariant] = useState<Variant>("default");
   const [size, setSize] = useState<Size>("default");
   const [className, setClassName] = useState("");
 
-  // URL baked into the copyable snippet. Hosted customers omit it (the widget
-  // resolves the board from `platformId`); self-hosted instances need it
-  // explicit so the widget knows where to load the board iframe from.
-  const snippetUrl = useMemo(() => {
-    if (!isSelfHosted || !vercelUrl) return undefined;
-    return `${vercelUrl}/${orgSubdomain}`;
-  }, [isSelfHosted, vercelUrl, orgSubdomain]);
-
-  // URL the live preview actually embeds: always the board at the current
-  // origin — the admin's own board, whether that's the local dev server, a
-  // self-hosted instance, or their hosted subdomain. Without this the preview
-  // falls back to the production `<orgId>.feedbackland.com` board that
-  // `platformId` alone resolves to, so a local/self-hosted admin would preview
-  // (and submit feedback to) the wrong board entirely. Guarded to a valid
-  // absolute http(s) URL so a transient null/relative value (e.g. mid HMR
-  // reload) is never forwarded to the widget as a malformed `url` prop.
-  const previewUrl = useMemo(() => {
-    const candidate = platformUrl ?? snippetUrl;
-    if (!candidate) return undefined;
-    try {
-      const { protocol } = new URL(candidate);
-      return protocol === "http:" || protocol === "https:"
-        ? candidate
-        : undefined;
-    } catch {
-      return undefined;
-    }
-  }, [platformUrl, snippetUrl]);
-
+  const snippetUrl = appUrl,
+    previewUrl = appUrl;
   const snippet = useMemo(
     () =>
       buildPlaygroundSnippet({
-        orgId,
         url: snippetUrl,
         widget,
         text,
@@ -107,18 +69,23 @@ export function WidgetDocs({
         size,
         className,
       }),
-    [orgId, snippetUrl, widget, text, variant, size, className],
+    [snippetUrl, widget, text, variant, size, className],
   );
 
   return (
     <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+      {appUrlInferred && (
+        <p className="lg:col-span-12">
+          Set APP_URL to your public origin before copying a widget snippet.
+        </p>
+      )}
       {/* Configuration — sticky on wide viewports */}
       <div className="lg:sticky lg:top-8 lg:col-span-4">
         <Card className="bg-background">
           <CardHeader>
             <CardTitle>Configuration</CardTitle>
             <CardDescription>
-              Tweak the props; preview and code update live.
+              Change a setting to update the preview and code.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -127,7 +94,7 @@ export function WidgetDocs({
               hint={
                 widget === "drawer"
                   ? "Slide-in side panel with the full board"
-                  : "Anchored inline form; user stays in flow"
+                  : "Inline form next to your button"
               }
               htmlFor="widget-flavor"
             >
@@ -135,7 +102,10 @@ export function WidgetDocs({
                 value={widget}
                 onValueChange={(v) => setWidget(v as Widget)}
               >
-                <TabsList id="widget-flavor" className="grid w-full grid-cols-2">
+                <TabsList
+                  id="widget-flavor"
+                  className="grid w-full grid-cols-2"
+                >
                   <TabsTrigger value="drawer">Drawer</TabsTrigger>
                   <TabsTrigger value="popover">Popover</TabsTrigger>
                 </TabsList>
@@ -178,10 +148,7 @@ export function WidgetDocs({
             </Field>
 
             <Field label="Size" hint="Size preset" htmlFor="widget-size">
-              <Select
-                value={size}
-                onValueChange={(v) => setSize(v as Size)}
-              >
+              <Select value={size} onValueChange={(v) => setSize(v as Size)}>
                 <SelectTrigger id="widget-size">
                   <SelectValue />
                 </SelectTrigger>
@@ -215,7 +182,7 @@ export function WidgetDocs({
               </code>{" "}
               prop —{" "}
               <a
-                href="https://github.com/feedbackland/feedbackland/tree/main/feedbackland-react#readme"
+                href={`https://github.com/feedbackland/feedbackland/tree/server-v${release}/feedbackland-react#readme`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-foreground inline-flex items-center gap-0.5 underline-offset-4 hover:underline"
@@ -230,7 +197,7 @@ export function WidgetDocs({
       </div>
 
       {/* Preview + code */}
-      <div className="space-y-4 lg:col-span-8">
+      <div className="min-w-0 space-y-4 lg:col-span-8">
         <div className="bg-background overflow-hidden rounded-xl border shadow-xs">
           <div className="bg-muted/20 flex items-center border-b px-4 py-2">
             <span className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
@@ -239,7 +206,6 @@ export function WidgetDocs({
           </div>
           <div className="relative flex min-h-[140px] w-full items-center justify-center px-4 py-8">
             <FeedbackButton
-              platformId={orgId}
               url={previewUrl}
               widget={widget}
               text={text || "Feedback"}
@@ -254,8 +220,27 @@ export function WidgetDocs({
               Installation
             </span>
           </div>
+          <details
+            open={release.includes("-")}
+            className="text-muted-foreground border-b px-4 py-3 text-sm"
+          >
+            <summary className="text-foreground cursor-pointer font-medium">
+              Install from a checkout
+            </summary>
+            <p className="mt-2 wrap-anywhere">
+              Before version 3 is available on npm, run <code>npm ci</code> and{" "}
+              <code>npm pack -w feedbackland-react</code> from the root of your
+              matching Feedbackland checkout. In your React project, run{" "}
+              <code>npm install</code> with the path to the generated{" "}
+              <code>.tgz</code> file. For examples, see{" "}
+              <code>feedbackland-react/README.md</code> in the checkout.
+            </p>
+          </details>
+          <p className="text-muted-foreground px-4 pt-3 text-sm">
+            Once version 3 is published on npm, run this in your React project.
+          </p>
           <Code
-            code="npm install feedbackland-react"
+            code="npm install feedbackland-react@^3"
             lang="bash"
             className="rounded-none! border-0 border-b"
           />
@@ -265,11 +250,7 @@ export function WidgetDocs({
               Usage
             </span>
           </div>
-          <Code
-            code={snippet}
-            lang="tsx"
-            className="rounded-none! border-0"
-          />
+          <Code code={snippet} lang="tsx" className="rounded-none! border-0" />
         </div>
       </div>
     </div>

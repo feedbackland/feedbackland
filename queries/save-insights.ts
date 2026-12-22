@@ -1,134 +1,158 @@
-"server-only";
-
-import { db } from "@/db/db";
+import "server-only";
 import { sql } from "kysely";
-import type {
-  FeedbackCategory,
-  InsightEffort,
-  InsightSignals,
-} from "@/lib/typings";
+import { contentTransaction } from "@/db/content-transaction";
+import type { InsightResult } from "@/lib/jobs/insight-analysis";
+import { requireLease } from "@/lib/jobs/leases";
+import { AiError } from "@/lib/llm/errors";
+import { requireDispatch, type Configuration } from "@/lib/llm/settings-store";
+import type { Reservation } from "@/lib/llm/usage";
 
-export type InsightWrite = {
-  /** Id of the insight this cluster continues, or null when it is new. */
-  existingId: string | null;
-  title: string;
-  description: string;
-  ids: string[];
+type Previous = {
+  i: number;
+  id: string;
+  similarity: number;
   priority: number;
   reach: number;
-  momentum: number;
-  upvotes: number;
-  commentCount: number;
-  category: FeedbackCategory;
-  effort: InsightEffort;
-  signals: InsightSignals;
+  postCount: number;
+  seen: Date;
+  hasSignals: boolean;
 };
 
-export type InsightsRunWrite = {
-  postsTotal: number;
-  postsAnalyzed: number;
-  postsClustered: number;
-  insightCount: number;
-  newInsightCount: number;
-  archivedInsightCount: number;
-  model: string;
-};
-
-/**
- * Writes a generated insights without destroying the previous one.
- *
- * Insights that continue from a previous run are updated in place, which is what
- * keeps an insight's `firstSeenAt` and the deltas attached to it. Insights whose
- * feedback has gone (resolved, declined, or deleted) are archived rather than
- * deleted, so nothing is lost and the run log can report how many dropped off.
- */
-export const saveInsightsQuery = async ({
-  orgId,
-  insights,
-  archiveIds,
-  run,
-}: {
-  orgId: string;
-  insights: InsightWrite[];
-  archiveIds: string[];
-  run: InsightsRunWrite;
-}) => {
-  return await db.transaction().execute(async (trx) => {
-    const seenAt = new Date();
-
-    for (const insight of insights) {
-      const shared = {
-        title: insight.title,
-        description: insight.description,
-        ids: insight.ids,
-        priority: String(insight.priority),
-        reach: String(insight.reach),
-        momentum: String(insight.momentum),
-        upvotes: String(insight.upvotes),
-        commentCount: String(insight.commentCount),
-        category: insight.category,
-        effort: insight.effort,
-        signals: sql<string>`${JSON.stringify(insight.signals)}::jsonb`,
+export async function saveInsightsQuery(
+  run: Reservation,
+  config: Configuration,
+  insights: InsightResult[],
+  signal: AbortSignal,
+) {
+  const outputLimit = 1024 * 1024;
+  if (Buffer.byteLength(JSON.stringify(insights)) >= outputLimit)
+    throw new AiError("response-too-large");
+  const lease = {
+    name: "insight:" + run.runId,
+    holder: run.owner,
+    fence: run.fence,
+  };
+  await contentTransaction(signal, async (trx) => {
+    await requireDispatch(trx, config, "ordinary");
+    await requireLease(trx, lease);
+    const current = trx
+      .selectFrom("insight_reports")
+      .where("id", "=", run.runId)
+      .where("owner", "=", run.owner)
+      .where("fence", "=", run.fence)
+      .where("configToken", "=", config.token)
+      .where("status", "=", "running")
+      .where("stage", "=", "admitted")
+      .where("reservationId", "=", run.id)
+      .where("reservationCount", "=", 0);
+    if (!(await current.select("id").forUpdate().executeTakeFirst()))
+      throw new AiError("RESERVATION_EXPIRED");
+    // The strongest overlap wins one-to-one. At most 59 other new themes can
+    // claim an old ID, so 60 matches per candidate suffice even with long history.
+    const { rows } = await sql<Previous>`
+      with incoming as (
+        select (n-1)::int as i, jsonb_array_length(ids) as size, ids
+        from jsonb_array_elements(${JSON.stringify(insights.map((v) => v.ids))}::jsonb) with ordinality t(ids,n)
+      ), overlap as (
+        select g.i,g.size,m."insightId",count(*)::int as n
+        from incoming g cross join lateral jsonb_array_elements_text(g.ids) p(id)
+        join insight_member m on m."postId"=p.id::uuid group by g.i,g.size,m."insightId"
+      ), candidates as (
+        select o.i,old.id,old.priority::float8,old.reach::float8,cardinality(old.ids) as "postCount",
+          old."lastSeenAt" as seen,jsonb_typeof(old.signals)='object' as "hasSignals",
+          n::float8/(cardinality(old.ids)+o.size-n) as similarity
+        from overlap o join insights old on old.id=o."insightId"
+        where n::float8/(cardinality(old.ids)+o.size-n)>=0.3
+          or (n>=2 and n::float8/least(cardinality(old.ids),o.size)>=0.6)
+      ), ranked as (
+        select *,row_number() over(partition by i order by similarity desc,seen desc,id) as rank from candidates
+      ) select * from ranked where rank<=60 order by similarity desc,i,seen desc,id`.execute(
+      trx,
+    );
+    const matches = new Map<number, Previous>(),
+      used = new Set<string>();
+    for (const row of rows) {
+      if (matches.has(row.i) || used.has(row.id)) continue;
+      matches.set(row.i, row);
+      used.add(row.id);
+    }
+    const output = insights.map((item, i) => {
+      const old = matches.get(i);
+      const signals = {
+        ...item.signals,
+        previous: old?.hasSignals
+          ? {
+              priority: old.priority,
+              reach: old.reach,
+              postCount: old.postCount,
+              at: old.seen.toISOString(),
+            }
+          : null,
       };
-
-      if (insight.existingId) {
-        // firstSeenAt is deliberately absent: it belongs to the insight's history,
-        // not to this run.
+      return { ...item, signals };
+    });
+    if (Buffer.byteLength(JSON.stringify(output)) >= outputLimit)
+      throw new AiError("response-too-large");
+    const published: string[] = [];
+    for (const [i, item] of output.entries()) {
+      const old = matches.get(i);
+      const values = {
+        ...item,
+        priority: String(item.priority),
+        reach: String(item.reach),
+        momentum: String(item.momentum),
+        upvotes: String(item.upvotes),
+        commentCount: String(item.commentCount),
+        signals: sql<string>`${JSON.stringify(item.signals)}::jsonb`,
+      };
+      if (old) {
         await trx
           .updateTable("insights")
-          .set({ ...shared, lastSeenAt: seenAt, isArchived: false })
-          .where("insights.id", "=", insight.existingId)
-          .where("insights.orgId", "=", orgId)
-          .execute();
+          .where("id", "=", old.id)
+          .set({
+            ...values,
+            isArchived: false,
+            lastSeenAt: sql`clock_timestamp()`,
+          })
+          .executeTakeFirstOrThrow();
+        published.push(old.id);
       } else {
-        await trx
+        const created = await trx
           .insertInto("insights")
-          .values({ orgId, ...shared })
-          .execute();
+          .values(values)
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        published.push(created.id);
       }
     }
-
-    if (archiveIds.length > 0) {
-      await trx
-        .updateTable("insights")
-        .set({ isArchived: true })
-        .where("insights.orgId", "=", orgId)
-        .where("insights.id", "in", archiveIds)
-        .execute();
-    }
-
-    await trx
-      .insertInto("insight_reports")
-      .values({
-        orgId,
-        postsTotal: String(run.postsTotal),
-        postsAnalyzed: String(run.postsAnalyzed),
-        postsClustered: String(run.postsClustered),
-        insightCount: String(run.insightCount),
-        newInsightCount: String(run.newInsightCount),
-        archivedInsightCount: String(run.archivedInsightCount),
-        model: run.model,
+    const archived = await trx
+      .updateTable("insights")
+      .where("isArchived", "=", false)
+      .$if(published.length > 0, (q) => q.where("id", "not in", published))
+      .set({ isArchived: true })
+      .executeTakeFirstOrThrow();
+    const saved = await trx
+      .updateTable("insight_reports")
+      .where("id", "=", run.runId)
+      .where("status", "=", "running")
+      .where("owner", "=", run.owner)
+      .where("fence", "=", run.fence)
+      .set({
+        status: "succeeded",
+        stage: "complete",
+        finishedAt: sql`clock_timestamp()`,
+        inputSnapshot: null,
+        requestPlan: null,
+        error: null,
+        postsClustered: String(
+          insights.reduce((sum, insight) => sum + insight.ids.length, 0),
+        ),
+        insightCount: String(published.length),
+        newInsightCount: String(published.length - matches.size),
+        archivedInsightCount: String(archived.numUpdatedRows),
       })
-      .execute();
-
-    return true;
+      .executeTakeFirstOrThrow();
+    if (saved.numUpdatedRows !== 1n) throw new AiError("RESERVATION_EXPIRED");
+    await requireLease(trx, lease);
   });
-};
-
-/** Insights the generator matches against, including archived ones. */
-export const getExistingInsightsQuery = async ({ orgId }: { orgId: string }) => {
-  return await db
-    .selectFrom("insights")
-    .select([
-      "insights.id",
-      "insights.ids",
-      "insights.title",
-      "insights.priority",
-      "insights.reach",
-      "insights.isArchived",
-      "insights.lastSeenAt",
-      "insights.signals",
-    ])
-    .where("insights.orgId", "=", orgId)
-    .execute();
-};
+}

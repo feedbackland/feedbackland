@@ -1,25 +1,16 @@
 "use client";
-
 import { useEffect, useState } from "react";
 
-/**
- * SSR-safe matchMedia hook. Listens to the underlying MediaQueryList rather
- * than re-rendering on every window resize tick.
- */
-export function useMediaQuery(query: string, ssrDefault = false): boolean {
-  const [matches, setMatches] = useState<boolean>(() => {
-    if (typeof window === "undefined") return ssrDefault;
-    return window.matchMedia(query).matches;
-  });
-
+export function useMediaQuery(query: string, ssrDefault = false) {
+  // React 17's external-store shim reads the client snapshot even on Node.
+  // Keep the first render identical on both sides, then observe the viewport.
+  const [matches, setMatches] = useState(ssrDefault);
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mq = window.matchMedia(query);
-    const handler = (event: MediaQueryListEvent) => setMatches(event.matches);
-    setMatches(mq.matches);
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
+    const media = window.matchMedia(query);
+    const update = () => setMatches(media.matches);
+    media.addEventListener("change", update);
+    update();
+    return () => media.removeEventListener("change", update);
   }, [query]);
-
   return matches;
 }

@@ -9,35 +9,52 @@ import { useTheme } from "next-themes";
 export function Code({
   code,
   className,
-  lang,
+  lang = "tsx",
 }: {
   code: string;
   className?: React.ComponentProps<"div">["className"];
   lang?: string;
 }) {
-  const [highlightedCode, setHighlightedCode] = useState(code);
+  const [highlighted, setHighlighted] = useState<{
+    code: string;
+    lang: string;
+    theme: string;
+    html: string;
+  } | null>(null);
   const { resolvedTheme } = useTheme();
+  const theme = resolvedTheme === "dark" ? "github-dark" : "github-light";
 
   useEffect(() => {
-    async function highlight() {
-      const html = await codeToHtml(code, {
-        lang: lang || "tsx",
-        theme: resolvedTheme === "dark" ? "github-dark" : "github-light",
-        transformers: [
-          {
-            pre(node) {
-              // remove background style
-              delete node.properties.style;
-            },
+    let active = true;
+    void codeToHtml(code, {
+      lang,
+      theme,
+      transformers: [
+        {
+          pre(node) {
+            delete node.properties.style;
           },
-        ],
-      });
+        },
+      ],
+    }).then(
+      (html) => {
+        if (active) setHighlighted({ code, lang, theme, html });
+      },
+      () => {
+        // The plain text remains readable and copyable if highlighting fails.
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [code, lang, theme]);
 
-      setHighlightedCode(html);
-    }
-
-    highlight();
-  }, [code, lang, resolvedTheme]);
+  const html =
+    highlighted?.code === code &&
+    highlighted.lang === lang &&
+    highlighted.theme === theme
+      ? highlighted.html
+      : null;
 
   return (
     <div
@@ -50,10 +67,15 @@ export function Code({
         className="absolute! top-1.5 right-1.5 size-fit p-2"
         text={code}
       />
-      <div
-        className="scrollbar grow overflow-x-auto font-mono text-sm"
-        dangerouslySetInnerHTML={{ __html: highlightedCode }}
-      />
+      <div className="scrollbar mr-9 grow overflow-x-auto font-mono text-sm">
+        {html ? (
+          <div dangerouslySetInnerHTML={{ __html: html }} />
+        ) : (
+          <pre>
+            <code>{code}</code>
+          </pre>
+        )}
+      </div>
     </div>
   );
 }

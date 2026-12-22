@@ -1,0 +1,17 @@
+[variables]
+main_domain = "${domain}"
+database_password = "${hash:64}"
+setup_code = "${base64:32}"
+
+[config]
+mounts = []
+
+[[config.domains]]
+serviceName = "app"
+port = 3000
+host = "${main_domain}"
+
+[config.env]
+APP_URL = "https://${main_domain}"
+POSTGRES_PASSWORD = "${database_password}"
+SETUP_CODE = "${setup_code}"

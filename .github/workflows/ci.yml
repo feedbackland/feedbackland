@@ -1,0 +1,316 @@
+name: Self-hosting phase 6 acceptance
+# The runs API reports the PR head even when checkout tests the merge.
+run-name: Acceptance ${{ github.event_name }} ${{ github.sha }}
+on:
+  push:
+    branches: [main, single-tenant-self-hosting]
+  pull_request:
+    branches:
+      [
+        main,
+        single-tenant-self-hosting,
+        codex/setup-auth,
+        codex/social-recovery,
+        codex/images-attachments,
+        codex/ai-foundations,
+        codex/content-ai,
+        codex/durable-search,
+        codex/background-insights,
+        codex/ai-onboarding,
+        codex/p12-reviewed-fixtures,
+      ]
+permissions:
+  contents: read
+jobs:
+  foundations:
+    needs: widget
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      SOURCE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: sh ci/validate-deployments.sh
+      - run: npm run lint -- --max-warnings=0
+      - run: npm run build -w feedbackland-react
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Build exact checkout with dotenv decoys
+        run: |
+          printf 'P01_BUILD_DECOY=must-never-ship\n' > .env
+          printf 'P01_BUILD_DECOY=must-never-ship\n' > .env.production
+          docker build --build-arg SOURCE_COMMIT="$SOURCE_COMMIT" --tag feedbackland:ci .
+          rm .env .env.production
+      - name: Build pinned Linux verification runner
+        timeout-minutes: 8
+        run: docker build -f ci/phase-six-runner.Dockerfile --tag feedbackland:phase-six-runner .
+      - name: Run the cumulative gate on Chromium, Firefox, and WebKit
+        id: acceptance
+        run: |
+          set -euo pipefail
+          phase_six_tmp="$(mktemp -d "$RUNNER_TEMP/phase-six.XXXXXXXX")"
+          echo "root=$phase_six_tmp/evidence" >> "$GITHUB_OUTPUT"
+          # The harness publishes its disposable relays on the Linux runner's
+          # loopback and passes absolute bind paths to the runner's Docker engine.
+          docker run --rm --init --network host --ipc host \
+            --user "$(id -u):$(id -g)" --group-add "$(stat -Lc '%g' /var/run/docker.sock)" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=$GITHUB_WORKSPACE" \
+            --mount "type=bind,src=$phase_six_tmp,dst=$phase_six_tmp" \
+            --mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock \
+            --workdir "$GITHUB_WORKSPACE" --env "TMPDIR=$phase_six_tmp" \
+            --env "NPM_CONFIG_CACHE=$phase_six_tmp/npm" \
+            --env SOURCE_COMMIT --env CI --env GITHUB_ACTIONS \
+            --env NEXT_TELEMETRY_DISABLED \
+            feedbackland:phase-six-runner bash -euc '
+              node -e "if (process.versions.node.split(\".\")[0] !== \"24\" || require(\"playwright/package.json\").version !== require(\"./package.json\").devDependencies.playwright) process.exit(1)"
+              npm run verify -- --phase 6 --image feedbackland:ci --artifacts "$TMPDIR/evidence"
+            '
+      - name: Inspect evidence for fixture-only output
+        id: evidence
+        if: ${{ always() && steps.acceptance.outputs.root != '' }}
+        env:
+          EVIDENCE_ROOT: ${{ steps.acceptance.outputs.root }}
+          WIDGET_INTEGRITY: ${{ needs.widget.outputs.integrity }}
+        run: node ci/phase-six-evidence.mjs
+      - name: Record the exact packed V5 integrity for this attempt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/widget-v5-${{ github.run_attempt }}.txt
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.files != '' }}
+        with:
+          name: self-hosting-phase-6
+          path: ${{ steps.evidence.outputs.files }}
+          retention-days: 14
+      - name: Rehearse the widget release consumer against this V5 receipt
+        if: >-
+          github.event_name == 'push' && github.repository == 'feedbackland/feedbackland' &&
+          github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
+          contains(github.event.head_commit.message, '[public-checks]')
+        env:
+          WIDGET_INTEGRITY: ${{ needs.widget.outputs.integrity }}
+        run: |
+          docker build --target browsers -f ci/phase-six-runner.Dockerfile --tag feedbackland:widget-browsers .
+          bash ci/rehearse-widget.sh
+  widget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      integrity: ${{ steps.consumer.outputs.integrity }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24"
+      - run: npm ci --no-audit --no-fund
+      - name: Audit the locked workspaces with the release policy
+        if: >-
+          github.event_name == 'push' && github.repository == 'feedbackland/feedbackland' &&
+          github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
+          contains(github.event.head_commit.message, '[public-checks]')
+        run: npm audit --package-lock-only --include=dev --include=optional --workspaces --include-workspace-root --audit-level=low --ignore-scripts
+      - run: npm run build -w feedbackland-react
+      - run: docker build --target browsers -f ci/phase-six-runner.Dockerfile --tag feedbackland:widget-browsers .
+      - id: consumer
+        run: bash ci/widget-browsers.sh --import tsx ci/widget-consumer.mjs --all-browsers
+      - run: node ci/hosted-freeze.mjs
+      - name: Check local parking with the pinned public 2.x client
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 --max-time 60 \
+            https://registry.npmjs.org/feedbackland-react/-/feedbackland-react-2.12.1.tgz \
+            -o "$GITHUB_WORKSPACE/legacy-widget.tgz"
+          bash ci/widget-browsers.sh ci/retirement-check.mjs legacy-widget.tgz
+      - run: node --import tsx ci/build-target-host.mjs
+        env:
+          WIDGET_INTEGRITY: ${{ steps.consumer.outputs.integrity }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        if: >-
+          github.event_name == 'push' && github.repository == 'feedbackland/feedbackland' &&
+          github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
+          contains(github.event.head_commit.message, '[public-checks]')
+        with:
+          cosign-release: v3.1.7
+      - name: Rehearse public registry proof and record sign-in page opener policies
+        if: >-
+          github.event_name == 'push' && github.repository == 'feedbackland/feedbackland' &&
+          github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
+          contains(github.event.head_commit.message, '[public-checks]')
+        run: node scripts/e2e/public-release-checks.mjs
+      - name: Test all pinned 2.x widgets against local parking in all three engines
+        if: >-
+          github.event_name == 'push' && github.repository == 'feedbackland/feedbackland' &&
+          github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
+          contains(github.event.head_commit.message, '[public-checks]')
+        run: bash ci/widget-browsers.sh ci/retirement-check.mjs --all-2x
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: target-widget-host
+          path: artifacts/self-hosting/target-widget-host
+          if-no-files-found: error
+          retention-days: 14
+
+  development-boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build -w feedbackland-react
+      - run: npm run identity
+      - run: docker build --builder default --target docker_browsers -f ci/phase-six-runner.Dockerfile --tag feedbackland:docker-browsers .
+      - name: Verify development boot on a disposable database and free ports
+        run: bash ci/browser-harness.sh dev
+      - name: Remove only this job's remaining development resources
+        if: always()
+        run: |
+          # The harness normally cleans up in finally; cancellation cleanup is
+          # restricted to this runner's generated phase-1 development projects.
+          for project in $(docker compose ls --all --format json | node -e "let s='';process.stdin.on('data',b=>s+=b).on('end',()=>console.log(JSON.parse(s).map(x=>x.Name).filter(x=>/^p02-dev-[a-f0-9]{8}$/.test(x)).join(' ')))"); do
+            docker compose -p "$project" -f compose.dev.yml down --volumes
+          done
+  native-image:
+    needs: widget
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # Reserve the optional drill's own 18 minutes, including project cleanup.
+    # Ordinary runs and the per-step deadlines remain unchanged.
+    timeout-minutes: >-
+      ${{ github.event_name == 'push' && matrix.arch == 'amd64' &&
+      github.repository == 'feedbackland/feedbackland' && github.ref_protected &&
+      github.ref == 'refs/heads/single-tenant-self-hosting' &&
+      contains(github.event.head_commit.message, '[p13-drill]') && 48 || 30 }}
+    env:
+      SOURCE_COMMIT: ${{ github.sha }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          version: 1.5.0
+      - name: Build and verify an unpublished native OCI layout
+        run: bash ci/build-native.sh
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.7
+      - name: Sign and read back this native image in a temporary loopback registry
+        run: bash ci/rehearse-registry.sh
+      - name: Alternate same-image replicas and replace a running installation
+        if: matrix.arch == 'amd64'
+        run: |
+          docker image load --input "$RUNNER_TEMP/oci/child.tar"
+          first="$(docker image inspect --format '{{.Id}}' feedbackland:ci)"
+          test "$first" = "$(node -p "require('./amd64.json').configDigest")"
+          docker buildx build --platform linux/amd64 --no-cache-filter build,runner \
+            --build-arg SOURCE_COMMIT="$SOURCE_COMMIT" \
+            --load --tag feedbackland:replacement .
+          second="$(docker image inspect --format '{{.Id}}' feedbackland:replacement)"
+          npm ci --no-audit --no-fund
+          docker build --builder default --target docker_browsers -f ci/phase-six-runner.Dockerfile --tag feedbackland:docker-browsers .
+          bash ci/browser-harness.sh cutover "$first" "$second"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.arch == 'amd64'
+        with:
+          name: target-widget-host
+          path: ${{ runner.temp }}/target-widget-host
+      - name: Rehearse nine target configurations against the local image and packed widget host
+        if: matrix.arch == 'amd64'
+        timeout-minutes: 10
+        env:
+          TEST_WIDGET_MIGRATION: >-
+            ${{ github.event_name == 'push' && github.repository == 'feedbackland/feedbackland' &&
+            github.ref_protected && github.ref == 'refs/heads/single-tenant-self-hosting' &&
+            contains(github.event.head_commit.message, '[public-checks]') }}
+        run: bash ci/browser-harness.sh targets
+      - name: Rehearse lifecycle or verify the pinned published rc.1 when recorded
+        if: matrix.arch == 'amd64'
+        run: bash ci/lifecycle.sh
+      # Manual opt-in on the protected integration branch only. No account
+      # credentials or public archive. Run against the same AMD64 child.
+      - name: Verify Neon TLS and recover encrypted fixtures off-host
+        if: >-
+          github.event_name == 'push' && matrix.arch == 'amd64' &&
+          github.repository == 'feedbackland/feedbackland' && github.ref_protected &&
+          github.ref == 'refs/heads/single-tenant-self-hosting' &&
+          contains(github.event.head_commit.message, '[p13-drill]')
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          # The controller also launches the recovery contracts from source.
+          npm run identity
+          npm run build -w feedbackland-react
+          docker build --builder default -f ci/phase-six-runner.Dockerfile --tag feedbackland:phase-six-runner .
+          work="$(mktemp -d "$RUNNER_TEMP/operator.XXXXXXXX")"
+          docker run --rm --init --network host --shm-size=1g \
+            --user "$(id -u):$(id -g)" --group-add "$(stat -Lc '%g' /var/run/docker.sock)" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=$GITHUB_WORKSPACE" \
+            --mount "type=bind,src=$work,dst=$work" \
+            --mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock \
+            --workdir "$GITHUB_WORKSPACE" --env "TMPDIR=$work" \
+            --env "NPM_CONFIG_CACHE=$work/npm" --env SOURCE_COMMIT --env CI \
+            --env GITHUB_ACTIONS --env NEXT_TELEMETRY_DISABLED=1 \
+            feedbackland:phase-six-runner node --conditions=react-server --import tsx \
+            ci/p13-operator.ts --temporary-neon
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: p13-native-${{ matrix.arch }}
+          path: ${{ matrix.arch }}.json
+          if-no-files-found: error
+          retention-days: 14
+  native-identity:
+    needs: native-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      SOURCE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: p13-native-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/children
+      - run: node ci/native-image.mjs compare "$RUNNER_TEMP/children"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: p13-distribution
+          path: ${{ runner.temp }}/children/*.json
+          if-no-files-found: error
+          retention-days: 14

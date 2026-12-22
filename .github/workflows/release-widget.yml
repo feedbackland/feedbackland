@@ -1,0 +1,114 @@
+name: Publish React widget
+on:
+  push:
+    tags: ["feedbackland-react@*"]
+permissions:
+  contents: read
+concurrency:
+  group: feedbackland-widget-publication
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'feedbackland/feedbackland'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      integrity: ${{ steps.consumer.outputs.integrity }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24"
+      - name: Check the release lockfile against current advisories
+        run: npm audit --package-lock-only --include=dev --include=optional --workspaces --include-workspace-root --audit-level=low --ignore-scripts
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965
+        with:
+          version: 1.5.0
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.7
+      - id: guard
+        run: node ci/release-source.mjs widget guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build -w feedbackland-react
+      - run: docker build --target browsers -f ci/phase-six-runner.Dockerfile --tag feedbackland:widget-browsers .
+      - id: consumer
+        run: bash ci/widget-browsers.sh --import tsx ci/widget-consumer.mjs --release
+        env:
+          WIDGET_V5_DIGEST: ${{ steps.guard.outputs.widgetDigest }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-widget
+          path: ${{ runner.temp }}/verified-widget/verified-widget.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: verify
+    environment: widget-release
+    outputs:
+      attempt: ${{ github.run_attempt }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965
+        with:
+          version: 1.5.0
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: verified-widget
+          path: ${{ runner.temp }}/packed
+      - run: node ci/release-source.mjs widget publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WIDGET_INTEGRITY: ${{ needs.verify.outputs.integrity }}
+      - run: npm publish ./verified-widget.tgz --access public --provenance --ignore-scripts
+        working-directory: ${{ runner.temp }}/packed
+
+  readback:
+    needs: [verify, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.7
+      - run: node ci/verify-widget-registry.mjs
+        env:
+          WIDGET_INTEGRITY: ${{ needs.verify.outputs.integrity }}
+          PUBLISH_ATTEMPT: ${{ needs.publish.outputs.attempt }}

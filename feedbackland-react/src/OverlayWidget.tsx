@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { XIcon } from "lucide-react";
 import { FocusOn } from "react-focus-on";
 import { useTheme } from "./hooks/use-theme";
-import { resolvePlatformUrls } from "./lib/resolve-platform-urls";
+import type { ResolvedBoardUrls } from "./lib/resolve-board-urls";
 import { BoardSkeleton } from "./BoardSkeleton";
 
 const IFRAME_TIMEOUT_MS = 15000;
@@ -87,7 +87,7 @@ function acquirePreconnect(domain: string): () => void {
 /**
  * OverlayWidget — A slide-in drawer widget that embeds a Feedbackland board
  * via iframe. Performance optimizations:
- *  - Portal + iframe are always mounted so the browser preloads content eagerly
+ *  - Portal and iframe load eagerly after hydration and stay mounted on close
  *  - A `<link rel="preconnect">` hint is injected to warm up the connection
  *    (deduped across multiple instances pointing at the same origin)
  *  - Visibility is toggled via CSS rather than conditional rendering
@@ -96,14 +96,18 @@ function acquirePreconnect(domain: string): () => void {
  */
 export const OverlayWidget = memo(
   ({
-    platformId,
-    url,
+    board,
     children,
   }: {
-    platformId: string;
-    url?: string;
+    board: ResolvedBoardUrls;
     children: React.ReactNode;
   }) => {
+    // Keep the first render identical to the server's trigger. React 17 also
+    // needs this guard when hydrating a host with no portal in its HTML.
+    const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+    useEffect(() => {
+      setPortalTarget(document.body);
+    }, []);
     const [isOpened, setIsOpened] = useState(false);
     const [iframeLoaded, setIframeLoaded] = useState(false);
     const [iframeError, setIframeError] = useState(false);
@@ -132,12 +136,8 @@ export const OverlayWidget = memo(
     );
 
     // ----- Resolve the iframe source URL -----
-    const { boardUrl, origin: boardOrigin } = useMemo(
-      () => resolvePlatformUrls({ platformId, url }),
-      [platformId, url],
-    );
-
-    const platformUrl = useMemo(() => {
+    const { boardUrl } = board;
+    const iframeSrc = useMemo(() => {
       if (!boardUrl) return undefined;
       const params = new URLSearchParams({
         mode: isDarkMode ? "dark" : "light",
@@ -146,24 +146,7 @@ export const OverlayWidget = memo(
       return `${boardUrl}?${params.toString()}`;
     }, [boardUrl, isDarkMode]);
 
-    // True when neither a parseable `url` nor a valid-UUID `platformId` was
-    // supplied — the trigger still works but the panel renders a configuration
-    // error instead of an iframe.
-    const hasConfigError = !boardUrl;
-
-    // Log a clear, single dev-time error when the component is rendered with
-    // unresolvable configuration. Helps integrators catch typos / wrong props
-    // without having to click the trigger first.
-    useEffect(() => {
-      if (hasConfigError) {
-        // eslint-disable-next-line no-console
-        console.error(
-          "[feedbackland-react] <FeedbackButton> cannot resolve a board URL — " +
-            "pass a valid UUID `platformId` or a fully-qualified `url`. " +
-            `Received platformId=${JSON.stringify(platformId)}, url=${JSON.stringify(url)}.`,
-        );
-      }
-    }, [hasConfigError, platformId, url]);
+    const hasConfigError = !!board.error;
 
     // Reset iframe load/error/ready state when the URL changes (dark-mode toggle)
     // or when the user retries by bumping iframeKey.
@@ -174,20 +157,19 @@ export const OverlayWidget = memo(
       setPlatformReady(false);
       setReadyFallback(false);
       setProtocolDetected(false);
-    }, [platformUrl, iframeKey]);
+    }, [iframeSrc, iframeKey]);
 
     // ----- Board readiness signal -----
-    // The board posts `{ type: "feedbackland:ready" }` to its parent once it has
-    // fully loaded. We listen on mount (so a board that finishes loading while
-    // still in the background — the iframe is always mounted — is captured before
-    // the user even opens the panel, giving an instant, shift-free reveal). We
-    // verify `event.source` is *our* iframe rather than checking origin, because
-    // the board may have redirected to a different sub-domain than the one we
-    // navigated to (the `<uuid>.feedbackland.com` → org-subdomain redirect).
+    // Both checks are required. The same iframe can navigate to a different origin.
     useEffect(() => {
       const onMessage = (event: MessageEvent) => {
         const frame = iframeRef.current;
-        if (!frame || event.source !== frame.contentWindow) return;
+        if (
+          !frame ||
+          event.source !== frame.contentWindow ||
+          event.origin !== boardUrl
+        )
+          return;
         if (!event.data || typeof event.data !== "object") return;
         if (event.data.type === LOADING_MESSAGE) {
           setProtocolDetected(true);
@@ -196,11 +178,12 @@ export const OverlayWidget = memo(
           // the earlier "loading" ping was missed.
           setProtocolDetected(true);
           setPlatformReady(true);
+          setIframeTimedOut(false);
         }
       };
       window.addEventListener("message", onMessage);
       return () => window.removeEventListener("message", onMessage);
-    }, []);
+    }, [boardUrl]);
 
     // ----- Readiness fallback -----
     // If the document loaded but no ready signal arrives in time, reveal anyway
@@ -236,9 +219,9 @@ export const OverlayWidget = memo(
     // Inject a deduplicated preconnect link so the browser resolves DNS +
     // establishes TCP+TLS before the iframe needs to fetch content.
     useEffect(() => {
-      if (!boardOrigin) return;
-      return acquirePreconnect(boardOrigin);
-    }, [boardOrigin]);
+      if (!boardUrl) return;
+      return acquirePreconnect(boardUrl);
+    }, [boardUrl]);
 
     // ----- Iframe load timeout -----
     // If the iframe doesn't fire `onLoad` within IFRAME_TIMEOUT_MS after the
@@ -273,6 +256,7 @@ export const OverlayWidget = memo(
 
     const handleIframeLoad = useCallback(() => {
       setIframeLoaded(true);
+      setIframeTimedOut(false);
     }, []);
 
     const handleIframeError = useCallback(() => {
@@ -299,8 +283,7 @@ export const OverlayWidget = memo(
             token block in index.css. */}
         <Slot onClick={handleOpen}>{children}</Slot>
 
-        {/* Portal: always mounted so the iframe starts loading immediately */}
-        {typeof document !== "undefined" &&
+        {portalTarget &&
           createPortal(
             <>
               {/* Semi-transparent backdrop — only visible when opened */}
@@ -322,6 +305,10 @@ export const OverlayWidget = memo(
                 onClickOutside={handleClose}
                 onEscapeKey={handleClose}
                 crossFrame={true}
+                // FocusOn passes this predicate to FocusLock's whiteList.
+                // The board is inside this dialog and owns its focus. Exclude
+                // only that frame from the cross-origin document probe.
+                shouldIgnore={(element) => element !== iframeRef.current}
               >
                 <div
                   role="dialog"
@@ -334,7 +321,8 @@ export const OverlayWidget = memo(
                     "fl:max-w-[calc(100vw-40px)] fl:sm:max-w-[600px] fl:z-2147483647",
                     // GPU-accelerated transform with layout isolation
                     "fl:transform-gpu fl:transition-transform fl:duration-300 fl:ease-out",
-                    "fl:will-change-transform fl:contain-layout fl:contain-style fl:contain-paint",
+                    // Paint containment clips the close button outside the panel.
+                    "fl:will-change-transform fl:contain-layout fl:contain-style",
                     "fl:bg-background",
                     // Slide states
                     {
@@ -362,16 +350,16 @@ export const OverlayWidget = memo(
                         explains what went wrong. */}
                     {!hasConfigError && (
                       <iframe
-                        key={iframeKey}
+                        key={iframeSrc + ":" + iframeKey}
                         ref={iframeRef}
-                        src={platformUrl}
+                        src={iframeSrc}
                         onLoad={handleIframeLoad}
                         onError={handleIframeError}
                         className={cn(
                           "fl:w-full fl:h-full fl:overflow-hidden fl:border-0 fl:border-none fl:outline-none fl:ring-0 fl:shadow-none fl:m-0 fl:p-0",
                         )}
                         loading="eager"
-                        // Sandbox: defense-in-depth on top of cross-origin SOP.
+                        // Sign-in requires allow-same-origin, allow-popups and allow-popups-to-escape-sandbox.
                         // Allow scripts + same-origin (board auth/storage),
                         // form submission, and popups (for OAuth flows /
                         // open-in-new-tab links). `allow-popups-to-escape-sandbox`
@@ -403,13 +391,15 @@ export const OverlayWidget = memo(
                         <div className="fl:text-base fl:font-semibold fl:text-foreground">
                           {hasConfigError
                             ? "Feedback widget misconfigured"
-                            : "We couldn't load the feedback board"}
+                            : iframeTimedOut
+                              ? "The board is waking up"
+                              : "We couldn't load the feedback board"}
                         </div>
                         <div className="fl:text-sm fl:text-muted-foreground fl:max-w-sm">
                           {hasConfigError
-                            ? "The widget needs a valid `platformId` (UUID) or `url` prop. Check the developer console for details."
+                            ? board.error
                             : iframeTimedOut
-                              ? "Loading took longer than expected. Please check your connection and try again."
+                              ? "The server is taking a while to respond. Wait a moment or try again."
                               : "Something went wrong while loading. Please try again."}
                         </div>
                         {!hasConfigError && (
@@ -421,9 +411,9 @@ export const OverlayWidget = memo(
                             >
                               Try again
                             </button>
-                            {platformUrl && (
+                            {iframeSrc && (
                               <a
-                                href={platformUrl}
+                                href={boardUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="fl:inline-flex fl:items-center fl:justify-center fl:rounded-md fl:border fl:border-border fl:bg-background fl:text-foreground fl:text-sm fl:font-medium fl:px-4 fl:h-9 fl:hover:bg-accent fl:focus-visible:outline-2 fl:focus-visible:outline-offset-2 fl:focus-visible:outline-ring"
@@ -436,9 +426,10 @@ export const OverlayWidget = memo(
                       </div>
                     )}
 
-                    {/* Close button — visible outside the widget on desktop */}
+                    {/* The reserved gutter keeps this button on screen at all widths. */}
                     <button
                       type="button"
+                      data-autofocus
                       aria-label="Close feedback panel"
                       onClick={handleClose}
                       className="fl:[all:unset] fl:flex! fl:items-center! fl:justify-center! fl:shrink-0! fl:appearance-none! fl:bg-transparent! fl:border-none! fl:p-0! fl:m-0! fl:size-6! fl:cursor-pointer! fl:absolute! fl:top-[18px]! fl:-left-[34px]! fl:text-white! fl:hover:text-white! fl:rounded-md! fl:hover:bg-black/50! fl:focus-visible:outline-2! fl:focus-visible:outline-offset-2! fl:focus-visible:outline-white!"
@@ -449,7 +440,7 @@ export const OverlayWidget = memo(
                 </div>
               </FocusOn>
             </>,
-            document.body,
+            portalTarget,
           )}
       </>
     );
