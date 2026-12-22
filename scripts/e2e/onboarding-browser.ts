@@ -45,6 +45,16 @@ export async function onboardingBrowser(f: Fixture) {
     p.getByRole("link", { name, exact: true });
   const on = (p: Page) => heading(p, "AI on").waitFor({ timeout: 10500 });
   const off = (p: Page) => heading(p, "AI off").waitFor({ timeout: 25000 });
+  const authorizationPage = async (target: Page) => {
+    await target.waitForURL(
+      (u) => u.origin === "https://openrouter.ai" && u.pathname === "/auth",
+    );
+    // The local provider sees a public address only through an explicit
+    // callback. Check the browser's referrer separately from URL parameters.
+    assert.equal(await target.evaluate(() => document.referrer), "");
+    const params = new URL(target.url()).searchParams;
+    assert.equal(params.has("state"), params.has("callback_url"));
+  };
   const improve = button(drawer, "Improve my draft");
   const auth = async (p: Page, base: string, op: string, email: string) => {
     await p.goto(base);
@@ -204,7 +214,7 @@ export async function onboardingBrowser(f: Fixture) {
     step = "HTTPS redirect with PKCE";
     await page.getByText(/Connect suggests a \$10 spend limit/).waitFor();
     await button(page, "Connect OpenRouter").click();
-    await page.waitForURL((u) => u.hostname === "openrouter.ai");
+    await authorizationPage(page);
     const url = new URL(page.url());
     const callback = new URL(url.searchParams.get("callback_url")!);
     assert.equal(callback.origin, primary);
@@ -540,7 +550,7 @@ export async function onboardingBrowser(f: Fixture) {
       .getByText(/OpenRouter will show this board/)
       .waitFor({ timeout: 15000 });
     await Promise.all([
-      peer.waitForURL((u) => u.hostname === "openrouter.ai"),
+      authorizationPage(peer),
       button(peer, "Connect OpenRouter").click(),
     ]);
 
@@ -564,7 +574,7 @@ export async function onboardingBrowser(f: Fixture) {
           await group
             .getByRole("button", { name: "Connect OpenRouter", exact: true })
             .click();
-          await peer.waitForURL((u) => u.hostname === "openrouter.ai");
+          await authorizationPage(peer);
           assert.equal(
             new URL(new URL(peer.url()).searchParams.get("callback_url")!)
               .origin,
@@ -576,7 +586,7 @@ export async function onboardingBrowser(f: Fixture) {
             .getByRole("button", { name: "Connect without listing" })
             .click();
           const child = await opened;
-          await child.waitForURL((u) => u.hostname === "openrouter.ai");
+          await authorizationPage(child);
           assert.equal(
             new URL(child.url()).searchParams.has("callback_url"),
             false,
@@ -596,7 +606,7 @@ export async function onboardingBrowser(f: Fixture) {
     const hiddenFlow = peer.waitForEvent("popup");
     await button(peer, "Connect OpenRouter").click();
     const privatePopup = await hiddenFlow;
-    await privatePopup.waitForURL((u) => u.hostname === "openrouter.ai");
+    await authorizationPage(privatePopup);
     assert(!new URL(privatePopup.url()).searchParams.has("callback_url"));
     await privatePopup.close();
     step = "private HTTP headless";
@@ -610,7 +620,7 @@ export async function onboardingBrowser(f: Fixture) {
     const popped = lanPage.waitForEvent("popup");
     await button(lanPage, "Connect OpenRouter").click();
     const popup = await popped;
-    await popup.waitForURL((u) => u.hostname === "openrouter.ai");
+    await authorizationPage(popup);
     assert.equal(new URL(popup.url()).searchParams.get("limit"), "10");
     assert.equal(
       new URL(popup.url()).searchParams.get("usage_limit_type"),

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ReactNode } from "react";
 import AdminRoot from "@/components/app/admin-root";
 import PlatformRoot from "@/components/app/platform-root";
@@ -9,6 +10,11 @@ import { getAuth, requireAdminSession } from "@/lib/auth/server";
 import { EMBED_HEADER } from "@/lib/embed-surface";
 import { adminAiState } from "@/lib/llm/settings-store";
 import { DomainError } from "@/lib/domain-error";
+
+// Connect is available in the shared header and Activity as well as AI
+// settings. A headless handoff must also omit the board's HTTP referrer.
+// The AI settings and return pages keep their stricter no-referrer policy.
+export const metadata: Metadata = { referrer: "same-origin" };
 
 export default async function AdminLayout({
   children,

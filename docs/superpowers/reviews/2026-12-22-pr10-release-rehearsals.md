@@ -26,6 +26,24 @@ can be inferred from catalogue metadata, a signed-out page or approved labels.
 The [account checks](2026-11-17-p12-integration-evidence.md#live-connect-and-operator-record),
 measurement, independent result review and measured-image checks remain due.
 
+### Connect from an admin page
+
+On `b30b3c26`, Chromium 158 on Linux sent the board origin in the HTTP
+referrer when Connect opened a code-entry tab from Activity or the admin
+header. The authorization URL omitted the callback and state. A second
+test with public indexing off also sent the origin. Direct visits to AI
+settings omitted it. These observations used a local stand-in for the
+authorization page. They do not establish whether the provider would list
+the board.
+
+The [admin layout](../../../app/%28first-party%29/admin/layout.tsx) now
+limits referrers to the same origin. AI settings and the return page
+retain their stricter policy. The [browser checks](../../../scripts/e2e/onboarding-browser.ts)
+verify an empty referrer on the provider page and check state separately
+from the callback address. A headless request still includes the board
+name in the proposed key label. The public redirect intentionally sends
+the board address as part of the callback.
+
 ### Acceptance report integrity
 
 I replayed both [branch](https://github.com/feedbackland/feedbackland/actions/runs/51148375662)
