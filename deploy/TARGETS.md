@@ -14,6 +14,70 @@ The [local configuration checks](../docs/superpowers/reviews/2026-12-22-pr10-rel
 use a test proxy and disposable storage. Check the real dashboard, ingress
 and data recovery independently on each platform.
 
+## Cost and recovery checks before launch
+
+These are public terms reviewed on December 22, 2026. Capture the dashboard
+quote and the actual bill for each walk. Include storage growth, outbound
+traffic, backup copies and any time both the original and recovery services
+run. A database backup alone cannot recover the injected auth secret.
+
+### Render
+
+- The [published rates for these two sizes](https://render.com/articles/railway-vs-netlify)
+  give a starting estimate of **$13.30 per month** in USD. That covers
+  $7 for the web service, $6 for Postgres and $0.30 for 1 GB of database
+  storage. Check [current pricing](https://render.com/pricing) and any
+  workspace fees separately.
+- Check `diskSizeGB: 1` on the new database. [Omitting it](https://render.com/docs/blueprint-spec#disksizegb)
+  selects 15 GB on the chosen plan and adds $4.20 per month at these rates.
+  Verify the autoscaling setting before launch. [Storage increases cannot
+  be reversed](https://render.com/docs/postgresql-creating-connecting#adding-storage).
+  The 600,000,000-byte image allowance leaves the rest for PostgreSQL, rows
+  and indexes. Monitor actual free space.
+- [Paid database recovery](https://render.com/docs/postgresql-backups) covers
+  the past three days on Hobby or seven on Pro and above. Logical exports
+  last seven days. Restore to a new database and verify the endpoint before
+  switching the app. Keep a separate encrypted recovery bundle off platform.
+  Record whether the form even offers [free plans](https://render.com/docs/free).
+  Free web services sleep after 15 idle minutes and block common SMTP ports.
+  Free Postgres lacks managed backups, expires in 30 days and is deleted
+  after another 14 days without an upgrade.
+- The [Blueprint](https://render.com/docs/infrastructure-as-code) remains
+  tied to a repository branch. Review Auto Sync separately from image
+  updates. A registry push alone does not deploy the image. Test
+  [Deploy latest reference](https://render.com/docs/deploying-an-image)
+  with the previous digest still available for rollback.
+  [Render switches routing before stopping the old process](https://render.com/docs/deploys).
+  Confirm which build actually answers new requests.
+
+### Railway
+
+- [Hobby starts at $5 per month](https://docs.railway.com/pricing) in USD,
+  including $5 of usage. Meter both services. The listed monthly rates
+  are $10 per GB of RAM, $20 per vCPU and $0.15 per GB of volume storage,
+  plus $0.05 per GB of outbound traffic. The subscription is a floor.
+  Check the selected plan, region and usage on the dashboard.
+- The [volume defaults](https://docs.railway.com/volumes/reference) are
+  5 GB on Hobby and 0.5 GB on Free or Trial. Check available space before
+  setting `MAX_IMAGE_STORAGE_BYTES`. The draft has no image quota. Allow
+  for rows, indexes and backup headroom. Expect downtime on database
+  redeploys. [Free services can sleep](https://docs.railway.com/pricing/free-plan).
+- Inspect the [Backups tab](https://docs.railway.com/volumes/backups) for the
+  custom pgvector service. Confirm the schedule explicitly. Daily, weekly
+  and monthly snapshots are retained for 6, 27 and 89 days respectively.
+  Incremental storage is billed. Manual backups are limited to half the
+  volume capacity, with up to ten manual or locked backups per volume.
+  Wiping the volume deletes backups. Restore into a **new service** in the
+  same project and environment. Verify the copied service is private before
+  applying changes. Preserve an independent encrypted copy for project loss.
+- Confirm [image auto updates](https://docs.railway.com/deployments/image-auto-updates)
+  are off on both services. Record the tag and observed deployment digest
+  separately on restart and explicit redeploy. The behavior of `:1`
+  requires observation on a real tag change. Inspect [overlap and drain
+  settings](https://docs.railway.com/deployments/deployment-teardown).
+  Verify the [client address header](https://docs.railway.com/networking/public-networking/specs-and-limits)
+  with controlled clients before trusting it for rate limits.
+
 ## Walk the dashboard without a terminal
 
 1. Record the UTC time, reviewer, URL of the definition, server tag and

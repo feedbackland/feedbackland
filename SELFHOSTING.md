@@ -135,8 +135,11 @@ controller before exposing the service. See the [Kubernetes probe guide](https:/
 are for review. The image references reserve future releases. Do not start a
 paid deployment from these files until the corresponding image exists and
 the project owner has approved the cost. The Render example budgets 768 MB
-combined, below the sizing target. Check [Render's Blueprint reference](https://render.com/docs/blueprint-spec)
-and the provider's current plans, storage and backup features before use.
+combined, below the sizing target. At the [December 22 rates](deploy/TARGETS.md#cost-and-recovery-checks-before-launch),
+the Render example starts at $13.30 per month with 1 GB of database
+storage. Railway Hobby starts at $5 per month including $5 of usage.
+Check the current quote, storage, backup retention and recovery charges
+before deploying. Keep a separate encrypted copy and the original auth secret.
 The deployment walkthroughs, live secret generators, provider headers and
 upgrade behavior still require verification on real targets.
 

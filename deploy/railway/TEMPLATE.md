@@ -4,6 +4,8 @@ This is a template specification. There is no published template or verified
 one-click install yet. The release owner must check pricing and approve a
 disposable paid project before the P15 walkthrough. Build the private test
 copy with `ghcr.io/feedbackland/feedbackland:1.0.0-rc.1` after that tag exists.
+Confirm the [storage and backup limits](../TARGETS.md#railway) for the
+selected workspace. Check the custom database volume's actual schedule.
 Keep automatic image updates off on both services. Do not publish a template
 using the stable `:1` reference until the stable release.
 

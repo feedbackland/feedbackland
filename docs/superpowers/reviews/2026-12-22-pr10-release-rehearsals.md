@@ -88,6 +88,46 @@ This exercise covers application recovery. It says nothing about a particular
 platform's scheduled backups or recovery window. See the [separate off-host
 drill](2026-12-22-p13-operations.md#neon-and-off-host-recovery).
 
+### Fresh clusters and rotation
+
+A follow-up at `42e2efbe` from 15:55 to 16:01 UTC used local standalone
+build `affa096a3578e9aea30f7140508e00ab45c752df799fb9838b335a0a5c662271`
+and the [branch's target widget host](https://github.com/feedbackland/feedbackland/actions/runs/51101489904/artifacts/17566320288).
+Chromium ran the same nine journeys on local HTTPS. Each encrypted dump
+restored into a newly initialized PostgreSQL 18.6 cluster with a different
+system identifier, data directory and password. Source and target ran in
+one disposable container. The post, logo, original session and setup closure
+survived. The wrong board title prevented rotation. On the restored copy
+only, rotation revoked the old session and a new password login worked.
+The original session count was unchanged. Each sign-in also cancelled a
+background GET. The session endpoint, rendered admin view and independent
+database checks confirmed successful reauthentication.
+
+The two managed configurations then repeated the restore as distinct
+non-superuser database owners with pgvector preinstalled by the cluster
+administrator. The [external restore options](../../../SELFHOSTING.md#backups-and-private-restore)
+worked for both. The Render fixture took 5.310 s from export through
+verification and the Railway fixture took 3.582 s. Both contained one post
+and an 88-byte logo. These timings exclude the later rotation and have no
+bearing on dashboard restore time. The [published limits](../../../deploy/TARGETS.md#cost-and-recovery-checks-before-launch)
+still need confirmation on the deployed services.
+
+### GitHub access
+
+The [protected branch access job](https://github.com/feedbackland/feedbackland/actions/runs/51101490304/job/157797538386)
+on `42e2efbe` used only the server guard's read permissions. It read all
+three active rulesets, both environments and their ref policies, PR reviews,
+job and artifact listings and deployment approval history. The package lookup
+returned HTTP 404. Confirm package state independently as an owner. The
+workflow neither enters a protected environment nor requests approval.
+
+[CodeQL](https://github.com/feedbackland/feedbackland/runs/157798776668)
+flagged a request-derived file path in the loopback widget host on this
+revision. The revised host preloads the two build files before listening.
+A local check removed its temporary copies, then loaded the widgets from
+memory. The test rejected an extra script, a symlink, unrecognized paths and
+POST. The original security check remains a failure on its revision.
+
 ## Store review
 
 The native platforms still require the [seven installation records](../../../deploy/STORES.md)
