@@ -21,6 +21,15 @@ before loading the browser module. No customer site or hosted API is needed.
 )
 ```
 
+For the full historical check use `node ci/retirement-check.mjs --all-2x`.
+It reads public npm metadata and tarballs from the fixed registry. It checks
+the [inventory](../../ci/retirement-inventory.mjs) of 188 pre-3 versions
+and their SHA-512 values before loading any widget. It then tests all 25
+published 2.x clients in offline browser contexts against local parking.
+A protected integration push marked `[public-checks]` runs this check too.
+Review any new, removed or changed release before updating the inventory.
+Keep the original tarball checks and verify npm signatures independently.
+
 ## Before notice
 
 1. Confirm the serving hosted revision is still `be7fada388232effaf5ec11e4f41ea4bcff3f494`.
@@ -66,7 +75,12 @@ preserves the P00 notice and export requirements for stable publication.
    finish the last verified deliveries and obtain the recorded retirement
    approval. Deprecate the legacy widget range from the owner account using
    the [approved message](../../docs/superpowers/specs/2026-09-13-self-hosted-single-tenant-design.md#0--retiring-the-hosted-product).
-   Check all 2.x versions and confirm 3.x is unaffected.
+   The approved range covers **all** pre-3 versions. Run
+   `node ci/retirement-check.mjs --retired "$RELEASE_SHA512"` with the full
+   `sha512-…` integrity value of the verified **3.0.0** archive. This read-only
+   check requires the exact notice on each older release, no deprecation
+   on any newer release, an unchanged 3.0.0 archive and a current self-hosted
+   `latest` tag. The local browser checks still require a live follow-up.
 5. Serve only `parking/` with Node 24 via `node server.mjs` behind TLS on
    the apex, wildcard and API hosts. Forward the original Host. Preserve
    framing and CORS. Remove old routes, rewrites, cookies, service credentials,

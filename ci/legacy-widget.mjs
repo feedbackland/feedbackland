@@ -4,15 +4,22 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { build } from "vite";
 import { checkArchive, legacyIntegrity } from "./check-widget-release.mjs";
+import { legacyArchives } from "./retirement-inventory.mjs";
 
 const host = "https://fixture.invalid";
 const id = "11111111-2222-4333-8444-555555555555";
 const board = "https://" + id + ".feedbackland.com";
 const endpoint = "https://api.feedbackland.com/api/feedback/create";
 
-async function consumer(archive) {
-  const input = readFileSync(archive);
-  checkArchive(input, legacyIntegrity);
+async function consumer(input, integrity, minor) {
+  checkArchive(input, integrity);
+  // 2.0 took children, 2.1–2.5 a React element, later clients a label.
+  const trigger =
+    minor === 0
+      ? 'children:"Feedback"'
+      : minor <= 5
+        ? 'buttonElement:React.createElement("button",null,"Feedback")'
+        : 'text:"Feedback"';
   // Load a single pinned browser module. No package scripts, extraction onto
   // disk or dependency resolution through the old package.
   const source = execFileSync(
@@ -37,7 +44,7 @@ async function consumer(archive) {
             import {createRoot} from "react-dom/client";
             import {FeedbackButton} from "legacy-module";
             createRoot(document.querySelector("main")).render(React.createElement(FeedbackButton, {
-              platformId: "${id}", widget: location.pathname.slice(1)
+              ${trigger}, platformId: "${id}", widget: location.pathname.slice(1)
             }));
           `;
         },
@@ -51,7 +58,22 @@ async function consumer(archive) {
 }
 
 export async function legacyWidget(browser, port, archive) {
-  const js = await consumer(archive);
+  await checkClient(browser, port, {
+    version: "2.12.1",
+    integrity: legacyIntegrity,
+    bytes: readFileSync(archive),
+  });
+}
+
+export async function allLegacyWidgets(browser, port, releasedIntegrity) {
+  for (const client of legacyArchives(releasedIntegrity))
+    await checkClient(browser, port, client);
+}
+
+async function checkClient(browser, port, { version, integrity, bytes }) {
+  const minor = Number(version.split(".")[1]);
+  const handshake = minor >= 11;
+  const js = await consumer(bytes, integrity, minor);
   const context = await browser.newContext({
     serviceWorkers: "block",
     offline: true,
@@ -98,7 +120,9 @@ export async function legacyWidget(browser, port, archive) {
         (url.origin === board &&
           req.method() === "GET" &&
           url.pathname === "/" &&
-          url.searchParams.get("embed") === "drawer") ||
+          (handshake
+            ? url.searchParams.get("embed") === "drawer"
+            : url.searchParams.get("mode") === "light")) ||
         (url.href === endpoint && ["POST", "OPTIONS"].includes(req.method()))
       ) {
         if (url.origin === board) await drawer.promise;
@@ -130,30 +154,49 @@ export async function legacyWidget(browser, port, archive) {
     await page.goto(host + "/drawer");
     await trigger.click();
     const loading = page.locator("iframe + [aria-hidden=true]");
-    await loading.waitFor({ state: "visible" });
+    if (handshake) await loading.waitFor({ state: "visible" });
     drawer.resolve();
     await page.waitForFunction(() => document.title === "Received readiness");
     await page
       .frameLocator("iframe")
       .getByRole("heading", { name: /service has ended/ })
       .waitFor();
-    await loading.waitFor({ state: "detached" });
+    if (handshake) await loading.waitFor({ state: "detached" });
+    // Earlier drawers use iframe load or have no overlay. In every version
+    // the visitor must actually be able to reach the page after it loads.
+    await page.waitForFunction(() => {
+      const frame = document.querySelector("iframe");
+      if (!frame) return false;
+      const rect = frame.getBoundingClientRect();
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + Math.min(100, rect.height / 2),
+        ) === frame
+      );
+    });
     assert.equal(await page.getByRole("alert").count(), 0);
     await page.goto(host + "/popover");
     await trigger.click();
     await page.locator("textarea").fill("Synthetic retirement test");
-    await page.getByRole("button", { name: "Submit feedback" }).click();
+    await page
+      .getByRole("button", { name: /^(Send|Submit feedback)$/ })
+      .click();
     await page
       .getByText("Your feedback could not be sent.", { exact: false })
       .waitFor();
     assert.deepEqual(posts, [
       [{ orgId: id, description: "Synthetic retirement test" }, 410],
     ]);
-    assert.equal(errors.length, 1);
-    assert.match(errors[0], /HTTP error! status: 410/);
+    if (handshake) assert.equal(errors.length, 1);
+    for (const error of errors) assert.match(error, /HTTP error! status: 410/);
     assert.deepEqual(unexpected, []);
     console.log(
-      "PASS offline feedbackland-react@2.12.1 drawer and popover HTTP 410",
+      "PASS offline feedbackland-react@" +
+        version +
+        " drawer and popover HTTP 410",
     );
   } finally {
     drawer.resolve();

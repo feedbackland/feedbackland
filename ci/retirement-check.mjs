@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
 import { chromium } from "playwright";
-import { legacyWidget } from "./legacy-widget.mjs";
+import { allLegacyWidgets, legacyWidget } from "./legacy-widget.mjs";
+import { v5Receipt } from "./check-widget-release.mjs";
 import { parking } from "../deploy/retirement/parking/server.mjs";
+
+const [mode, releasedIntegrity, ...extra] = process.argv.slice(2);
+assert(!extra.length);
+if (mode === "--retired") v5Receipt(releasedIntegrity);
+else assert(releasedIntegrity === undefined);
 
 const server = createServer((req, res) => {
   if (req.url === "/fixture") {
@@ -91,7 +97,14 @@ try {
   console.log(
     "PASS local legacy drawer readiness and readable cross-origin HTTP 410",
   );
-  if (process.argv[2]) await legacyWidget(browser, port, process.argv[2]);
+  if (mode === "--all-2x" || mode === "--retired") {
+    await allLegacyWidgets(browser, port, releasedIntegrity);
+    console.log("PASS pre-3 inventory and 25 local 2.x browser checks");
+    if (mode === "--retired")
+      console.log(
+        "PASS public npm retirement notices, 3.0.0 integrity and latest tag",
+      );
+  } else if (mode) await legacyWidget(browser, port, mode);
 } finally {
   await browser?.close();
   server.closeAllConnections();

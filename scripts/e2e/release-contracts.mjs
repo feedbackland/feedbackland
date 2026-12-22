@@ -171,6 +171,11 @@ assert.match(publicCheck.if, /github\.ref_protected/);
 assert.match(publicCheck.if, /github\.event_name == 'push'/);
 assert.match(publicCheck.if, /\[public-checks\]/);
 assert(!publicCheck.env);
+const retirement = acceptance.jobs.widget.steps.find(
+  (step) => step.run === "node ci/retirement-check.mjs --all-2x",
+);
+assert.equal(retirement.if, publicCheck.if);
+assert(!retirement.env);
 assert.equal(widget.jobs.publish["runs-on"], "ubuntu-24.04");
 assert.deepEqual(widget.jobs.verify.outputs, {
   integrity: "${{ steps.consumer.outputs.integrity }}",
