@@ -273,6 +273,8 @@ try {
     "package.json",
     "package-lock.json",
     "deploy/easypanel/index.ts",
+    "deploy/easypanel/meta.yaml",
+    "deploy/easypanel/assets/logo.svg",
     "deploy/railway/TEMPLATE.md",
     "deploy/render-rc.yaml",
     "deploy/casaos/docker-compose.yml",

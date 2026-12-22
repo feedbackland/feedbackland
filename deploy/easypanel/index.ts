@@ -28,7 +28,7 @@ export function generate(input: Input) {
         "NODE_ENV=production",
         "NEXT_TELEMETRY_DISABLED=1",
         "KEEP_ALIVE_TIMEOUT=65000",
-        "APP_URL=https://$(EASYPANEL_DOMAIN)",
+        "APP_URL=https://$(PRIMARY_DOMAIN)",
         "SETUP_CODE=" + secret(),
         "DATABASE_URL=postgres://postgres:" + password + "@$(PROJECT_NAME)_" + databaseServiceName + ":5432/feedbackland",
       ].join("\n"),

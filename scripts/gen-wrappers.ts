@@ -279,6 +279,7 @@ const databaseServiceName = {
   default: "feedbackland-db",
 };
 generated.easypanel = {
+  "assets/logo.svg": sourceIcon,
   "meta.yaml": doc({
     ...common,
     instructions:
@@ -286,7 +287,13 @@ generated.easypanel = {
     changeLog: [
       { date: "2026-12-22", description: "Initial private test template" },
     ],
-    links: [{ label: "Source", url: repo }],
+    links: [
+      { label: "Source", url: repo },
+      {
+        label: "Self-hosting guide",
+        url: repo + "/blob/server-v" + version + "/SELFHOSTING.md",
+      },
+    ],
     schema: {
       type: "object",
       required: ["appServiceName", "databaseServiceName"],
@@ -326,7 +333,7 @@ generated.easypanel = {
     ...Object.entries(runtime).map(
       ([k, v]) => '        "' + k + "=" + v + '",',
     ),
-    '        "APP_URL=https://$(EASYPANEL_DOMAIN)",',
+    '        "APP_URL=https://$(PRIMARY_DOMAIN)",',
     '        "SETUP_CODE=" + secret(),',
     '        "DATABASE_URL=postgres://postgres:" + password + "@$(PROJECT_NAME)_" + databaseServiceName + ":5432/' +
       database +

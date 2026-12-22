@@ -152,16 +152,42 @@ assert.equal(dokploy.config.domains[0].serviceName, "app");
 assert.equal(dokploy.config.domains[0].port, 3000);
 assert.equal(JSON.parse(read("dokploy/meta.json")).id, "feedbackland");
 
-const defaults = doc("easypanel/meta.yaml").schema.properties;
+const easy = doc("easypanel/meta.yaml");
+const defaults = easy.schema.properties;
+assert.equal(
+  read("easypanel/assets/logo.svg"),
+  readFileSync("app/icon.svg", "utf8"),
+);
+assert(
+  easy.links.some(({ url }) =>
+    url.endsWith("/server-v" + version + "/SELFHOSTING.md"),
+  ),
+);
 const input = Object.fromEntries(
   Object.entries(defaults).map(([k, v]) => [k, v.default]),
 );
 const generated = new Set();
 for (let i = 0; i < 2; i++) {
-  const [db, app] = generate(input).services.map((s) => s.data);
+  const names =
+    i === 0
+      ? input
+      : {
+          appServiceName: "public-board",
+          databaseServiceName: "board-storage",
+        };
+  const [db, app] = generate(names).services.map((s) => s.data);
   images(app.source.image, db.source.image);
+  assert.equal(app.serviceName, names.appServiceName);
+  assert.equal(db.serviceName, names.databaseServiceName);
   assert.deepEqual(db.domains, []);
-  assert.equal(db.mounts[0].mountPath, "/var/lib/postgresql");
+  assert.deepEqual(db.mounts, [
+    { type: "volume", name: "data", mountPath: "/var/lib/postgresql" },
+  ]);
+  assert.deepEqual(app.domains, [{ host: "$(EASYPANEL_DOMAIN)", port: 3000 }]);
+  assert.deepEqual(
+    app.env.split("\n").filter((line) => line.startsWith("APP_URL=")),
+    ["APP_URL=https://$(PRIMARY_DOMAIN)"],
+  );
   const password = db.env.match(/POSTGRES_PASSWORD=([a-f0-9]{64})$/)[1];
   assert(
     app.env.includes(

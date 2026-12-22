@@ -17,6 +17,7 @@ const wrappers = new Set([
   "deploy/dokploy/docker-compose.yml",
   "deploy/dokploy/meta.json",
   "deploy/easypanel/index.ts",
+  "deploy/easypanel/meta.yaml",
   "deploy/umbrel/feedbackland-board/docker-compose.yml",
   "deploy/umbrel/feedbackland-board/umbrel-app.yml",
   "deploy/zeabur/template.yaml",

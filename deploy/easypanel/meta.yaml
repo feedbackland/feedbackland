@@ -7,6 +7,8 @@ changeLog:
 links:
   - label: Source
     url: https://github.com/feedbackland/feedbackland
+  - label: Self-hosting guide
+    url: https://github.com/feedbackland/feedbackland/blob/server-v1.0.0-rc.1/SELFHOSTING.md
 schema:
   type: object
   required:
