@@ -23,4 +23,8 @@ node ci/register-probe.mjs "$scratch/src"
 docker buildx build --platform linux/amd64 --no-cache-filter build,runner \
   --build-arg SOURCE_COMMIT="$SOURCE_COMMIT" --load --tag feedbackland:v3-probe "$scratch/src"
 probe=$(docker image inspect --format '{{.Id}}' feedbackland:v3-probe)
-node --conditions=react-server --import tsx scripts/e2e/p13-cutover.ts "$base" "$probe" "$mode"
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  bash ci/browser-harness.sh cutover "$base" "$probe" "$mode"
+else
+  node --conditions=react-server --import tsx scripts/e2e/p13-cutover.ts "$base" "$probe" "$mode"
+fi

@@ -10,7 +10,9 @@ COPY --from=node_toolchain /usr/local/lib/node_modules/npm /opt/verification-nod
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/verification-node/bin/npm
 ENV PATH=/opt/verification-node/bin:$PATH
 
-FROM browsers AS verification
+FROM browsers AS docker_browsers
 COPY --from=docker_cli /usr/local/bin/docker /usr/local/bin/docker
-COPY --from=recovery_tools /tmp/age/age /tmp/age/age-keygen /usr/local/bin/
 COPY --from=docker_cli /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
+
+FROM docker_browsers AS verification
+COPY --from=recovery_tools /tmp/age/age /tmp/age/age-keygen /usr/local/bin/

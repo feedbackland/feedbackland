@@ -194,7 +194,9 @@ assert.equal(
   JSON.parse(read("package-lock.json")).packages["node_modules/playwright"]
     .version,
 );
-assert.match(browserRunner, /^FROM browsers AS verification$/m);
+assert.match(browserRunner, /^FROM browsers AS docker_browsers$/m);
+assert.match(browserRunner, /^FROM docker_browsers AS verification$/m);
+assert.doesNotMatch(JSON.stringify(acceptance.jobs), /playwright install/);
 assert.deepEqual(consumers[consumerIndex], {
   id: "consumer",
   run: "bash ci/widget-browsers.sh --import tsx ci/widget-consumer.mjs --all-browsers",
@@ -466,6 +468,30 @@ assert.deepEqual(build.strategy.matrix.include, [
 ]);
 const native = acceptance.jobs["native-image"];
 assert.equal(native.needs, "widget");
+const dev = acceptance.jobs["development-boot"];
+const harnessImage =
+  "docker build --builder default --target docker_browsers -f ci/phase-six-runner.Dockerfile --tag feedbackland:docker-browsers .";
+for (const job of [native, dev]) {
+  assert.equal(job.steps[0].with["persist-credentials"], false);
+  const script = job.steps.map((s) => s.run).join("\n");
+  assert(script.includes(harnessImage + "\nbash ci/browser-harness.sh "));
+}
+assert(dev.steps.some((s) => s.run === "bash ci/browser-harness.sh dev"));
+assert(
+  native.steps.some((s) =>
+    s.run?.includes('bash ci/browser-harness.sh cutover "$first" "$second"'),
+  ),
+);
+assert(
+  read("ci/lifecycle.sh").includes(
+    'bash ci/browser-harness.sh cutover "$base" "$probe" "$mode"',
+  ),
+);
+const harness = read("ci/browser-harness.sh");
+assert.match(harness, /docker run --pull=never .*--network host/);
+assert.match(harness, /feedbackland:docker-browsers node/);
+assert.doesNotMatch(harness, /TOKEN|--env-file|DATABASE_URL|--privileged/);
+assert.doesNotMatch(read("ci/widget-browsers.sh"), /docker\.sock/);
 const host = native.steps.findIndex(
   (step) => step.with?.name === "target-widget-host",
 );
@@ -476,10 +502,7 @@ assert.match(
 );
 assert.equal(native.steps[host].if, "matrix.arch == 'amd64'");
 assert.equal(native.steps[host + 1].if, native.steps[host].if);
-assert.equal(
-  native.steps[host + 1].run,
-  'node --conditions=react-server --import tsx scripts/e2e/target-installations.ts "$RUNNER_TEMP/target-widget-host"',
-);
+assert.equal(native.steps[host + 1].run, "bash ci/browser-harness.sh targets");
 assert(
   native.steps.some(
     (step) => !step.if && step.run === "bash ci/rehearse-registry.sh",

@@ -130,6 +130,14 @@ the artifact expires. Never upload secrets or full database dumps.
 
 ## Lifecycle verification
 
+Acceptance uses the [same pinned Playwright browsers](ci/phase-six-runner.Dockerfile)
+for the widget, development boot, native cutover, target installations and
+the cumulative suite. The [development and native test launcher](ci/browser-harness.sh)
+needs the disposable Linux runner's Docker socket and loopback network.
+Only the development server needs to write to the checkout. The separate
+widget consumer has no Docker socket. Local lifecycle runs use the host's
+Playwright installation.
+
 The AMD64 acceptance job runs `bash ci/lifecycle.sh` after inspecting its
 native image. It registers the empty `9999_v3_probe` table in a temporary
 archive. Never publish that image. The test persists a board and post, drains
