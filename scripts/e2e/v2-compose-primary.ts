@@ -16,6 +16,7 @@ import {
   verifyMeasurementSource,
 } from "../ai-calibration-evidence";
 import { primaryJourney, keylessAiEndpoints } from "./v2-primary";
+import { profileBackfill } from "./p13-resources";
 import { submitSetup } from "./setup-browser";
 import { cleanupNetworkFixture } from "./v16-egress";
 import { command, eventually, toolEnvironment } from "./run";
@@ -567,7 +568,15 @@ async function runCompose(
       } else {
         await keylessAiEndpoints(page, endpoint.base);
       }
-      const local = await primaryJourney(page, endpoint.base, mode, sql);
+      const localJourney = () => primaryJourney(page, endpoint.base, mode, sql);
+      const { result: local, resources } = configured
+        ? await profileBackfill(
+            await compose("ps", "-q", "app"),
+            await compose("ps", "-q", "db"),
+            sql,
+            localJourney,
+          )
+        : { result: await localJourney(), resources: undefined };
       const { server, lan } = lanRelay(endpoint.port);
       const runLan = async () => {
         try {
@@ -730,6 +739,7 @@ async function runCompose(
         local,
         lan: lanJourney,
         indexEvidence,
+        resources,
         changedSameWidthModel: "recovered after rebuild",
         search: { ...searchEvidence, rendered },
       };

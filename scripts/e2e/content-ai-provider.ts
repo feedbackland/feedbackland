@@ -133,13 +133,26 @@ async function main() {
       if (fixtureWidth || calibrationVectors.length) {
         const input = request.body.input as string[];
         const width = fixtureWidth || Number(request.body.dimensions);
+        // Keep the 1,000 unrelated deployment posts out of the all-ones
+        // cluster used by the primary journey. Exercise real backfill writes
+        // without creating an artificial 1,000-way tie on every query.
+        const fixtureVector = (text: string) => {
+          const known = calibrationVectors.find((pair) => pair.text === text);
+          if (known) return known.query;
+          const post = /^Deployment workload (\d+)\s+P13[a-f0-9]{24}$/.exec(
+            text,
+          );
+          if (!post) return Array(width).fill(1);
+          const n = Number(post[1]) - 1;
+          const vector = Array(width).fill(0);
+          vector[n % width] = n < width ? 1 : -1;
+          return vector;
+        };
         return json(request.response, {
           model: request.body.model,
           data: input.map((text, index) => ({
             index,
-            embedding:
-              calibrationVectors.find((pair) => pair.text === text)?.query ??
-              Array(width).fill(1),
+            embedding: fixtureVector(text),
           })),
           usage: { prompt_tokens: 17, total_tokens: 17, cost: 0.0000021 },
         });

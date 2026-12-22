@@ -1,0 +1,20 @@
+# Optional. Replace the hostname and configure a matching TLS Secret and
+# ingress controller. Set APP_URL to the same HTTPS origin on the Deployment.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: feedbackland
+spec:
+  tls:
+    - hosts: [board.example.invalid]
+      secretName: feedbackland-tls
+  rules:
+    - host: board.example.invalid
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: feedbackland
+                port: { name: http }
