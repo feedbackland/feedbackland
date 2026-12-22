@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Feedbackland widget check</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+      }
+      main {
+        max-width: 32rem;
+        margin: 8vh auto;
+        padding: 1.5rem;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+      }
+      input {
+        font: inherit;
+        margin: 0.4rem 0 1rem;
+        width: 100%;
+        padding: 0.5rem;
+        box-sizing: border-box;
+      }
+      form button {
+        padding: 0.5rem 1rem;
+        font: inherit;
+      }
+      #widgets {
+        display: flex;
+        gap: 1rem;
+        margin: 2rem auto;
+        flex-wrap: wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Test a Feedbackland board</h1>
+      <p>
+        Use a disposable HTTPS board. Submitting feedback creates a real post.
+        Never enter a setup code or an API key here.
+      </p>
+      <form>
+        <label for="origin">Board origin</label>
+        <input
+          id="origin"
+          type="url"
+          autocomplete="off"
+          placeholder="https://board.example"
+          required
+        />
+        <button>Load widgets</button>
+      </form>
+      <p role="status"></p>
+      <div id="widgets"></div>
+    </main>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

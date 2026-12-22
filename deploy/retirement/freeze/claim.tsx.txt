@@ -1,0 +1,5 @@
+"use client";
+
+export function CreateOrgClaim(_props: { onSuccess: () => void }) {
+  return <p>New hosted boards are no longer available.</p>;
+}

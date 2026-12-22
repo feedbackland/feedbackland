@@ -88,6 +88,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "24"
@@ -95,6 +96,15 @@ jobs:
       - run: npm run build -w feedbackland-react
       - run: npx playwright install --with-deps chromium
       - run: node --import tsx ci/widget-consumer.mjs
+      - run: node ci/hosted-freeze.mjs
+      - run: node ci/retirement-check.mjs
+      - run: node --import tsx ci/build-target-host.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: target-widget-host
+          path: artifacts/self-hosting/target-widget-host
+          if-no-files-found: error
+          retention-days: 14
 
   development-boot:
     runs-on: ubuntu-24.04

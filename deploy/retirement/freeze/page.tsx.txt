@@ -1,0 +1,8 @@
+export default function GetStartedPage() {
+  return (
+    <main className="mx-auto max-w-lg px-6 py-16">
+      <h1>New hosted boards are no longer available</h1>
+      <p>To visit an existing board, use its original address.</p>
+    </main>
+  );
+}

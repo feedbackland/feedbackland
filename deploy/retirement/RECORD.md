@@ -19,3 +19,5 @@ The private Vercel verification receipt has SHA-256 `b7fcf6a413b468489cb476ee9ed
 ## At retirement
 
 P17 records the actual UTC parking switch, the legacy widget and API responses, 2.x package deprecation, completion of exports and hosted credential revocations. The owners retain responsibility for the domain, parking and billing after shutdown. Keep customer records, personal contact details and credentials private. [Retirement sequence](../../docs/superpowers/specs/2026-09-13-self-hosted-single-tenant-design.md#0--retiring-the-hosted-product)
+
+The [release and retirement runbook](RUNBOOK.md) covers the isolated signup overlay and the parking origin. The local browser fixture verified the readiness message, preflight and HTTP 410 on December 22, 2026. Production signup, notice, export, parking and revocation evidence remains outstanding.

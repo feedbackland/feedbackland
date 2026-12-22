@@ -1,0 +1,17 @@
+"use server";
+
+import { actionClient } from "@/lib/safe-action";
+import { createOrgSchema } from "./validations";
+import { claimOrgSchema } from "@/lib/schemas";
+
+async function closed(): Promise<{
+  success: false;
+  message: string;
+  org?: { orgSubdomain: string };
+}> {
+  return { success: false, message: "New hosted boards are no longer available." };
+}
+
+// Old tabs can still submit a form after the page changes.
+export const createOrgAction = actionClient.inputSchema(createOrgSchema).action(closed);
+export const claimOrgAction = actionClient.inputSchema(claimOrgSchema).action(closed);
