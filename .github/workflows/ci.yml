@@ -27,14 +27,15 @@ jobs:
       NEXT_TELEMETRY_DISABLED: "1"
       SOURCE_COMMIT: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - run: sh ci/validate-deployments.sh
       - run: npm run build -w feedbackland-react
       - run: npm run typecheck
       - run: npm run build
@@ -74,7 +75,7 @@ jobs:
         env:
           EVIDENCE_ROOT: ${{ steps.acceptance.outputs.root }}
         run: node ci/phase-six-evidence.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.files != '' }}
         with:
           name: self-hosting-phase-6
@@ -84,8 +85,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -103,3 +104,70 @@ jobs:
           for project in $(docker compose ls --all --format json | node -e "let s='';process.stdin.on('data',b=>s+=b).on('end',()=>console.log(JSON.parse(s).map(x=>x.Name).filter(x=>/^p02-dev-[a-f0-9]{8}$/.test(x)).join(' ')))"); do
             docker compose -p "$project" -f compose.dev.yml down --volumes
           done
+  native-image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      SOURCE_COMMIT: ${{ github.sha }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Build native OCI image with provenance and SBOM locally
+        run: |
+          docker buildx create --use --name native --driver docker-container
+          docker buildx build --platform "linux/$ARCH" --no-cache-filter build \
+            --build-arg SOURCE_COMMIT="$SOURCE_COMMIT" \
+            --provenance=mode=max --sbom=true \
+            --output "type=oci,dest=$RUNNER_TEMP/oci,tar=false,compression=gzip" .
+          node ci/native-image.mjs inspect "$RUNNER_TEMP/oci" "$ARCH"
+      - name: Alternate same-image replicas and replace a running installation
+        if: matrix.arch == 'amd64'
+        run: |
+          docker image load --input "$RUNNER_TEMP/oci/child.tar"
+          first="$(docker image inspect --format '{{.Id}}' feedbackland:ci)"
+          test "$first" = "$(node -p "require('./amd64.json').configDigest")"
+          docker buildx build --platform linux/amd64 --no-cache-filter build \
+            --build-arg SOURCE_COMMIT="$SOURCE_COMMIT" \
+            --load --tag feedbackland:replacement .
+          second="$(docker image inspect --format '{{.Id}}' feedbackland:replacement)"
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          node --conditions=react-server --import tsx scripts/e2e/p13-cutover.ts "$first" "$second"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: p13-native-${{ matrix.arch }}
+          path: ${{ matrix.arch }}.json
+          if-no-files-found: error
+          retention-days: 14
+  native-identity:
+    needs: native-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      SOURCE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: p13-native-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/children
+      - run: node ci/native-image.mjs compare "$RUNNER_TEMP/children"
