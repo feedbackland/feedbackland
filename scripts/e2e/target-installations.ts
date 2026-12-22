@@ -212,6 +212,68 @@ async function submit(page: Page, base: string, host: string) {
   return post;
 }
 
+// Keep a second, independent setup form open across the first claim and
+// replacement. Redirecting a fresh GET alone cannot prove the code was spent.
+async function competingSetup(
+  page: Page,
+  base: string,
+  setup: string,
+  identity: string,
+) {
+  await page.goto(base + "/setup");
+  await assertCurrentBuild(page, page.mainFrame(), base, identity);
+  const code = page.getByLabel("Setup code", { exact: true });
+  await code.fill(setup);
+  await page.getByLabel("Board name", { exact: true }).fill("Other board");
+  await page
+    .getByLabel("Your name", { exact: true })
+    .fill("Another administrator");
+  await page.getByLabel("Email", { exact: true }).fill("other@fixture.invalid");
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("Another-password-42");
+  return async () => {
+    await page.bringToFront();
+    await assertCurrentBuild(page, page.mainFrame(), base, identity);
+    assert(
+      (await code.inputValue()) === setup,
+      "Missing setup code on retained form",
+    );
+    const [reply] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.url() === base + "/setup" &&
+          r.request().method() === "POST" &&
+          !!r.request().headers()["next-action"],
+      ),
+      page.getByRole("button", { name: "Create board", exact: true }).click(),
+    ]);
+    assert.equal(reply.status(), 200);
+    assert(
+      !(await reply.headersArray()).some(
+        (h) =>
+          h.name.toLowerCase() === "set-cookie" &&
+          h.value.includes("session_token="),
+      ),
+    );
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "Setup could not be completed." })
+      .waitFor();
+    assert.equal(
+      await page.evaluate(async () =>
+        (await fetch("/api/auth/get-session")).json(),
+      ),
+      null,
+    );
+    assert(
+      !(await page.context().cookies(base)).some((c) =>
+        c.name.includes("session_token"),
+      ),
+    );
+  };
+}
+
 async function installation(
   target: Target,
   edge: Awaited<ReturnType<typeof ingress>>,
@@ -227,32 +289,45 @@ async function installation(
     volume = network + "-data",
     web = network + "-app",
     storage = network + "-pg";
-  const context = await browser.newContext({
-    ignoreHTTPSErrors: true,
-    serviceWorkers: "block",
-  });
-  context.on("requestfailed", (r) => {
-    const code =
-      r.failure()?.errorText.match(/^net::ERR_[A-Z_]{1,60}$/)?.[0] ?? "unknown";
-    record(r.resourceType() + "-" + code);
-  });
-  context.on("response", (r) => {
-    const resource = r.request().resourceType();
-    const path = new URL(r.url()).pathname;
-    const label =
-      [
-        "/",
-        "/setup",
-        "/api/auth/get-session",
-        "/api/settings",
-        "/admin/activity",
-        "/admin/settings/ai",
-      ].find((p) => p === path) ??
-      (path.includes("getFeedbackPosts") ? "board-posts" : resource);
-    if (label !== resource || resource === "document" || r.status() >= 400)
-      record(label + "-" + r.status());
-  });
-  context.on("weberror", () => record("page-error"));
+  const contexts: Awaited<ReturnType<typeof browser.newContext>>[] = [];
+  const isolatedPage = async () => {
+    const context = await browser.newContext({
+      ignoreHTTPSErrors: true,
+      serviceWorkers: "block",
+    });
+    context.on("requestfailed", (r) => {
+      const code =
+        r.failure()?.errorText.match(/^net::ERR_[A-Z_]{1,60}$/)?.[0] ??
+        "unknown";
+      record(r.resourceType() + "-" + code);
+    });
+    context.on("response", (r) => {
+      const resource = r.request().resourceType();
+      const path = new URL(r.url()).pathname;
+      const label =
+        [
+          "/",
+          "/setup",
+          "/api/auth/get-session",
+          "/api/settings",
+          "/admin/activity",
+          "/admin/settings/ai",
+        ].find((p) => p === path) ??
+        (path.includes("getFeedbackPosts") ? "board-posts" : resource);
+      if (label !== resource || resource === "document" || r.status() >= 400)
+        record(label + "-" + r.status());
+    });
+    context.on("weberror", () => record("page-error"));
+
+    contexts.push(context);
+    await context.route("**/*", (route) =>
+      [base, host, custom].includes(new URL(route.request().url()).origin)
+        ? route.continue()
+        : route.abort(),
+    );
+
+    return context.newPage();
+  };
   const run = async (
     container: string,
     ref: string,
@@ -364,11 +439,6 @@ async function installation(
     created = false,
     mounted = false;
   try {
-    await context.route("**/*", (route) =>
-      [base, host, custom].includes(new URL(route.request().url()).origin)
-        ? route.continue()
-        : route.abort(),
-    );
     upstream.header = app.CLIENT_IP_HEADER ?? "x-forwarded-for";
     upstream.address = "192.0.2.1";
     await docker("network", "create", network);
@@ -402,8 +472,11 @@ async function installation(
       assert(
         validateCode("BETTER_AUTH_SECRET", app.BETTER_AUTH_SECRET) !== setup,
       );
+    stage = "concurrent setup form";
+    const other = await isolatedPage();
+    const checkRefusal = await competingSetup(other, base, setup, identity);
     stage = "claim";
-    const page = await context.newPage();
+    const page = await isolatedPage();
     await submitSetup(page, base, setup, undefined, true, identity);
     const checkSecrets = async () => {
       assert.equal(
@@ -429,6 +502,37 @@ async function installation(
         "1",
       );
     }
+    // Follow the operator journey. Restart after claiming, then restart
+    // again after the first post. Retain the volume, never the containers.
+    const next = { ...app };
+    if (name !== "umbrel") delete next.SETUP_CODE;
+    const replace = async () => {
+      await page.goto("about:blank");
+      await stop(web, storage);
+      await startDatabase();
+      const log = await start(next);
+      assert(
+        !log.includes("Setup code (keep private)") && !log.includes(setup),
+      );
+      await checkSecrets();
+    };
+    stage = "replace after setup";
+    await replace();
+    stage = "refuse consumed setup code";
+    await checkRefusal();
+    await other.context().close();
+    await page.bringToFront();
+    assert.equal(await sql('select count(*) from "user"'), "1");
+    assert.equal(
+      await sql("select email from \"user\" where role='admin'"),
+      "admin@fixture.invalid",
+    );
+    assert.equal(
+      await sql('select "platformTitle" from settings'),
+      "Fixture board",
+    );
+    assert.equal(await sql("select count(*) from auth_session"), "1");
+
     stage = "cross-site post";
     const post = await submit(page, base, host);
     const postId = await sql("select id from feedback");
@@ -438,14 +542,8 @@ async function installation(
     );
     assert.equal(await sql("select count(*) from feedback"), "1");
 
-    stage = "replace both containers";
-    await page.goto("about:blank");
-    await stop(web, storage);
-    await startDatabase();
-    const next = { ...app };
-    if (name !== "umbrel") delete next.SETUP_CODE;
-    assert(!(await start(next)).includes("Setup code (keep private)"));
-    await checkSecrets();
+    stage = "replace after post";
+    await replace();
     assert.equal(await sql("select count(*) from feedback"), "1");
     assert.equal(await sql("select id from feedback"), postId);
     stage = "restored board document";
@@ -507,6 +605,8 @@ async function installation(
           setup: setup.length === 44 ? "base64" : "hex",
           delivery: auto ? "log" : "injected",
           replacement: true,
+          replacements: 2,
+          staleSetupRefused: true,
           session: true,
           post: true,
           customDomain: managed,
@@ -543,7 +643,7 @@ async function installation(
     );
   } finally {
     upstream.port = 0;
-    await context.close().catch(() => {});
+    await Promise.all(contexts.map((c) => c.close().catch(() => {})));
     if (created) {
       for (const id of [web, storage])
         await docker("rm", "-fv", id).catch(() => {});

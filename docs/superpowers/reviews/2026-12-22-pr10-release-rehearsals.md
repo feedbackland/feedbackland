@@ -232,6 +232,59 @@ application processes passed for CapRover and Umbrel. Each started with
 a fresh board and verified the same session and card in five fresh page
 loads. This check leaves the database running.
 
+The longer standalone comparison exercised each of the two configurations
+with a 50 ms, 4.8 s, 5.5 s and 7.2 s stop. All 40 restored page loads
+matched the expected build, administrator session, post ID and text.
+
+At `4a21d7b8` the [branch](https://github.com/feedbackland/feedbackland/actions/runs/51115358318/job/157848083670)
+passed all nine installations and both local lifecycle switches. The
+[merge test](https://github.com/feedbackland/feedbackland/actions/runs/51115367118/job/157847421475)
+recorded `script-net::ERR_NETWORK_CHANGED` during Dokploy setup. The setup
+page returned 200 but there was no settings poll. That run failed.
+
+[Chromium on Linux](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/net/base/network_change_notifier_linux.cc#194)
+delays network change notifications after address updates. Creating Docker
+interfaces on the same host is a possible source. The error does not
+identify a particular interface or explain the earlier failures. The
+[network check](../../../scripts/e2e/docker-network.ts) now waits for
+2.5 seconds of stable addresses and IPv6 flags before exercising the new
+containers. It fails after 15 seconds of continuous changes. Tests with a
+controlled clock covered a stable host, two delayed changes and persistent
+changes. A local host check took 2.576 seconds. A read error stopped the
+check on its first attempt.
+
+The same standalone revision and its [packed target host](https://github.com/feedbackland/feedbackland/actions/runs/51115358318/artifacts/17572221467)
+also passed nine fresh-cluster encrypted restores and auth rotations.
+Each used the same conditions as the earlier local tests. The interval
+from export through restore verification ranged from 3.193 to 4.435 seconds
+with a single post and an 88-byte PNG. Each email login interrupted a
+background GET. The session, post, logo and database checks passed.
+
+### Reusing a setup form across restarts
+
+Between 17:03 and 17:06 UTC a separate local check of the same standalone
+build kept a second browser context on the unclaimed setup form. All nine
+configurations used separate PostgreSQL 18.6 data directories. After the
+successful claim, both application and database processes stopped and
+restarted on the same data. The original form still held the right code.
+Submitting it with a different administrator and board name failed with
+the setup error. No session cookie or second account appeared. The original
+name and administrator stayed in the database.
+
+After one cross-site post, both processes restarted a second time. Each
+case had three distinct PostgreSQL start times and a single cluster ID.
+The old administrator session worked. A fresh password login also showed
+the same post and ID. Umbrel received the original app password each time.
+Neither log-generated configuration emitted a new setup code.
+
+An initial test stopped on an unclassified 503 in the Render scenario.
+In the full repeat, the observer on the proxy counted settings GETs served
+while there was no upstream. One such 503 matched the browser log during
+Zeabur's planned outage. No other 5xx occurred. Each sign-in interrupted
+one fetch. The independent database and authenticated page checks passed.
+These are local process checks. CI separately replaces both containers
+with the same volume twice and verifies rejection of the retained form.
+
 ## Store review
 
 The native platforms still require the [seven installation records](../../../deploy/STORES.md)
@@ -349,3 +402,22 @@ The scanner and its exceptions are unchanged. The local self-hosted
 migration used ordinary typing for all three clients. Very fast 2.x
 submissions to the working API can still lose an acknowledgement. Verify
 the post before retrying. The 3.x client clears its state on opening.
+
+### Browser preflight over local TLS
+
+A separate check at `4a21d7b8` used an ephemeral TLS certificate and
+resolved all names in the disposable Chromium process to a single
+loopback listener. There were no browser route substitutions. An initial
+test inspected headers with a Node getter that did not retain the
+arguments to `writeHead`. Capturing those arguments directly and checking
+the response in the browser gave the following results at 16:56 UTC.
+
+- All 25 pinned 2.x packages loaded the framed page, signaled readiness
+  and exposed the correct repository link. Every inspected browser
+  response came from loopback.
+- Each popover sent its own OPTIONS request (204) and one POST (410).
+  Chromium returned a readable CORS response with the retirement code.
+  The error remained visible, no form reopened and no cookies were set.
+- The apex and wildcard deep links returned 200. An old API path returned
+  410. Live DNS, TLS, redirects and customer-facing behavior still need
+  verification at the approved retirement time.
