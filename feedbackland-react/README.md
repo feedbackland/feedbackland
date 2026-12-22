@@ -29,6 +29,11 @@ Use a client component in a React Server Components app. The drawer loads
 the board in a sandboxed iframe and supports sign-in. The popover sends only
 the message to the board. It never includes the host's session cookies.
 
+While a popover submission is in progress, its text stays read-only. If
+the board reports an error, choose **Back to feedback** to edit the draft.
+If the connection dropped, check the board for your post before resubmitting.
+A lost response can follow a successful write.
+
 ## Configuration
 
 | Prop | Meaning |
@@ -64,3 +69,6 @@ There is no hosted fallback. Widget 2.11 and later 2.x versions can connect
 to server 1.x with the root URL explicitly supplied and their existing ID
 prop. Older versions are unsupported. Update the server first, then upgrade
 the widget and test a drawer sign-in and a popover submission.
+
+The 2.x popover can clear a reply that arrives within 100 milliseconds of
+opening. Check the board before retrying if the form reappears immediately.

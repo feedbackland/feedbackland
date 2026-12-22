@@ -364,6 +364,26 @@ and signed stable index. The December 22 draft checks found the following.
 | [Umbrel](../../../deploy/umbrel/REVIEW.md) | The [app runtime](https://github.com/getumbrel/umbrel/tree/d6fc036223c499763b2e0b3963be49bedf3e7466/packages/umbreld/source/modules/apps) keeps app password and seed separate. The local derivation test used synthetic input. Verify the app password in the private device panel. |
 | [Zeabur](../../../deploy/zeabur/REVIEW.md) | The pinned upstream template and service schemas passed and rejected seven invalid variants. The database declares TCP 5432 with forwarding disabled. Confirm isolation, dependency order and health on the platform. |
 
+### Coolify credentials
+
+On `273f1051` I ran ten unchanged [Coolify helper functions](https://github.com/coollabsio/coolify/tree/a4b47a917ecbcfab0e0a620e594e9bbc85a606c6/bootstrap/helpers)
+with PHP 8.4.29 and the dependencies in that revision's lockfile. The
+draft selected `REALBASE64_32` and `PASSWORD`. Each of 256 setup codes and
+256 database passwords survived three environment text formats, including
+trailing comments. Compose 2.40.3 passed all 256 pairs to the expected
+services. Feedbackland accepted every setup code and matched the database
+password in every connection string. Of the 256 codes, 179 contained a
+plus sign or slash. Validation rejected 1,203 variants with altered padding,
+noncanonical trailing bits or URL-safe substitutions.
+
+A separate pair included both characters and the final padding. I used
+the generated password with a restricted database owner and a loopback
+address. The standalone app accepted the setup code. The widget submitted
+one post. After restart and encrypted recovery to another PostgreSQL 18.6
+cluster, the logo, post and session survived. Credential rotation revoked
+the session and a new login succeeded. The real proxy, private environment
+screen and native installation remain [open](../../../deploy/coolify/REVIEW.md).
+
 ## Widget acceptance and publication
 
 The [branch](https://github.com/feedbackland/feedbackland/actions/runs/51089446734)
@@ -542,6 +562,31 @@ preview, highlighted example and copy payload after editing the label and
 switching to a popover. The LAN path checks the text selected for manual
 copying. The HTTPS path captures the write inside the page without touching
 the system clipboard. These checks do not publish or stage a package.
+
+### Submissions during a slow response
+
+The [branch](https://github.com/feedbackland/feedbackland/actions/runs/51168480789)
+and [proposed merge](https://github.com/feedbackland/feedbackland/actions/runs/51168490633)
+at `273f1051` and `ed36d270` passed all 47 cumulative groups. The branch's
+release rehearsal reproduced the packed V5 archive. The downloaded widget
+host still reproduced two problems in separate tests with delayed replies.
+
+- In Chromium 158, activating Submit twice in the same JavaScript turn sent
+  two identical POST requests. The button became disabled after validation
+  had already started twice.
+- While the button was disabled the text remained editable. A successful
+  response erased the new text. This also happened after closing and reopening
+  the form or resizing across the mobile breakpoint.
+
+The [popover](../../../feedbackland-react/src/PopoverWidget.tsx) now claims
+the submission synchronously before validation and releases it on completion,
+including invalid input. The field is read-only while the request runs.
+At both 390 and 1,280 pixels, the six cases per width each sent one request.
+The form retained the draft after refusal and cleared it after success.
+The [consumer](../../../ci/widget-consumer.mjs) also exercised form submission
+while the button was disabled. Local packed Chromium tests passed with React
+17.0.2, 18.3.1 and 19.2.8. The replies were fixtures. A user retry following
+a lost response still requires checking the board for a completed write.
 
 ### Migration from supported 2.x clients
 

@@ -51,7 +51,7 @@ export const PopoverWidget = memo(
     board: ResolvedBoardUrls;
     children: React.ReactNode;
   }) => {
-    const [isPending, setIsPending] = useState(false);
+    const submitting = useRef(false);
     const [status, setStatus] = useState<"success" | "error" | "active">(
       "active",
     );
@@ -83,12 +83,26 @@ export const PopoverWidget = memo(
       },
     });
 
+    const { isSubmitting } = form.formState;
+
+    async function submitOnce(event: React.SyntheticEvent<HTMLFormElement>) {
+      event.preventDefault();
+      // Validation can yield before React disables the button. Claim the
+      // form synchronously and keep the lock across both responsive layouts.
+      if (submitting.current) return;
+      submitting.current = true;
+      try {
+        await form.handleSubmit(onSubmit)();
+      } finally {
+        submitting.current = false;
+      }
+    }
+
     async function onSubmit(data: z.infer<typeof formSchema>) {
       const { description } = data;
 
-      if (!description || !apiUrl || isPending) return;
+      if (!description || !apiUrl) return;
       try {
-        setIsPending(true);
         form.clearErrors();
 
         const response = await fetch(apiUrl, {
@@ -124,8 +138,6 @@ export const PopoverWidget = memo(
       } catch {
         setReason("Your feedback could not be sent. Please try again later.");
         setStatus("error");
-      } finally {
-        setIsPending(false);
       }
     }
 
@@ -169,7 +181,7 @@ export const PopoverWidget = memo(
       <>
         {status === "active" && (
           <div className="fl:space-y-3">
-            <form id={formId} onSubmit={form.handleSubmit(onSubmit)}>
+            <form id={formId} onSubmit={submitOnce} aria-busy={isSubmitting}>
               <FieldGroup>
                 <Controller
                   name="description"
@@ -186,6 +198,7 @@ export const PopoverWidget = memo(
                         <InputGroupTextarea
                           {...field}
                           id={formId + "-description"}
+                          readOnly={isSubmitting}
                           placeholder="Describe your idea, issue, or any other feedback..."
                           rows={6}
                           className="fl:min-h-24 fl:resize-none fl:text-primary"
@@ -225,7 +238,8 @@ export const PopoverWidget = memo(
                 type="submit"
                 form={formId}
                 className=""
-                loading={isPending}
+                loading={isSubmitting}
+                aria-label={isSubmitting ? "Sending feedback" : undefined}
               >
                 Submit feedback
               </Button>

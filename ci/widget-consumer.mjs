@@ -283,6 +283,7 @@ async function exerciseBrowser(
   const errors = [],
     sent = [],
     frames = [];
+  let holdReply;
   let step = "configuration";
   page.on("pageerror", (err) => errors.push([step, err.message]));
   const replies = [
@@ -337,6 +338,7 @@ async function exerciseBrowser(
       };
       if (req.method() === "OPTIONS")
         return route.fulfill({ status: 204, headers });
+      const hold = holdReply;
       const [status, json] = replies[sent.length] ?? [500, {}];
       sent.push([
         req.method(),
@@ -344,6 +346,7 @@ async function exerciseBrowser(
         (await req.allHeaders()).cookie,
         req.headers().referer,
       ]);
+      if (hold) await hold;
       return route.fulfill({ status, headers, json });
     }
     errors.push("Unexpected request " + url.origin);
@@ -584,12 +587,71 @@ async function exerciseBrowser(
   );
   // Exercise the standalone client mount as well as both hydrated forms.
   await open(popover);
-  for (const [status, , copy] of replies) {
-    await page.locator("textarea").fill("Test submission");
-    await button("Submit feedback").click();
+  const field = page.locator("textarea");
+  const send = button("Submit feedback");
+  await send.click();
+  await page.getByText("Feedback cannot be empty.").waitFor();
+  assert.equal(sent.length, 0);
+  assert(await field.isEditable());
+  for (const [index, [status, , copy]] of replies.entries()) {
+    step = "popover submission " + index;
+    await field.fill("Test submission");
+    const reply = Promise.withResolvers();
+    holdReply = reply.promise;
+    try {
+      // Re-enter the form before an async submission finishes, including
+      // the requestSubmit path that doesn't require an enabled button.
+      await Promise.all([
+        page.waitForRequest(
+          (req) =>
+            req.method() === "POST" &&
+            req.url() === board + "/api/feedback/create",
+        ),
+        index === 0 || status === 201
+          ? send.evaluate((button) => {
+              const form = button.form;
+              button.click();
+              form.requestSubmit();
+            })
+          : send.click(),
+      ]);
+      await page.locator("textarea[readonly]").waitFor();
+      if (index === 0) {
+        await page.keyboard.press("Escape");
+        await field.waitFor({ state: "hidden" });
+        await button("Feedback").click();
+        await field.waitFor();
+      }
+      if (status === 201) {
+        await page.setViewportSize({ width: 390, height: 820 });
+        await page.locator('#app button[data-slot="drawer-trigger"]').waitFor();
+        await field.waitFor();
+      }
+      assert.equal(await field.isEditable(), false);
+      assert.equal(await field.inputValue(), "Test submission");
+      assert(await button("Sending feedback").isDisabled());
+      await field.evaluate((field) => field.form.requestSubmit());
+    } finally {
+      holdReply = undefined;
+      reply.resolve();
+    }
     await page.getByText(copy).first().waitFor();
-    if (status !== 201) await button("Back to feedback").click();
+    assert.equal(sent.length, index + 1);
+    if (status !== 201) {
+      await button("Back to feedback").click();
+      assert.equal(await field.inputValue(), "Test submission");
+      assert(await field.isEditable());
+      assert(await send.isEnabled());
+    }
   }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('#app button[data-slot="popover-trigger"]').waitFor();
+  await page.getByText(/Feedback received/).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByText(/Feedback received/).waitFor({ state: "hidden" });
+  await button("Feedback").click();
+  assert.equal(await field.inputValue(), "");
+  assert(await field.isEditable());
   assert.deepEqual(
     sent,
     replies.map(() => [
@@ -600,5 +662,8 @@ async function exerciseBrowser(
     ]),
   );
   assert.deepEqual(errors, []);
+  console.log(
+    "PASS single popover submission and pending draft on React " + version,
+  );
   console.log("PASS packed HTTPS widget on React " + version);
 }
