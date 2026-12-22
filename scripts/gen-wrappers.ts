@@ -227,7 +227,7 @@ generated.dokploy = {
   "template.toml": [
     "[variables]",
     'main_domain = "${domain}"',
-    'database_password = "${jwt:32}"',
+    'database_password = "${hash:64}"',
     'setup_code = "${base64:32}"',
     "",
     "[config]",

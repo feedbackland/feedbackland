@@ -90,7 +90,10 @@ for (const [store, template] of Object.entries({
   const { app, db } = config(template).services;
   if (store === "coolify") {
     assert.equal(template.services.app.environment.SERVICE_URL_APP_3000, "/");
-    assert.equal(template.services.app.environment.APP_URL, "${SERVICE_URL_APP}");
+    assert.equal(
+      template.services.app.environment.APP_URL,
+      "${SERVICE_URL_APP}",
+    );
     assert.equal(new URL(app.environment.APP_URL).port, "");
   }
   images(app.image, db.image);
@@ -130,6 +133,12 @@ const dokploy = JSON.parse(
   ),
 );
 assert.equal(dokploy.variables.setup_code, "${base64:32}");
+assert.equal(dokploy.variables.database_password, "${hash:64}");
+assert.deepEqual(dokploy.config.env, {
+  APP_URL: "https://${main_domain}",
+  POSTGRES_PASSWORD: "${database_password}",
+  SETUP_CODE: "${setup_code}",
+});
 assert.equal(dokploy.config.domains[0].serviceName, "app");
 assert.equal(dokploy.config.domains[0].port, 3000);
 assert.equal(JSON.parse(read("dokploy/meta.json")).id, "feedbackland");
