@@ -37,8 +37,11 @@ and its JSON error.
 It reads public npm metadata and tarballs from the fixed registry. It checks
 the [inventory](../../ci/retirement-inventory.mjs) of 188 pre-3 versions
 and their SHA-512 values before loading any widget. It then tests all 25
-published 2.x clients against local parking in offline Chromium, Firefox
-and WebKit contexts. All three use the same bundle for each version.
+published 2.x clients against local parking in Chromium, Firefox and WebKit.
+All three use the same bundle for each version. The browser test fulfills
+fixture requests locally, blocks other requests and sends proxy fallbacks
+to the loopback server, which refuses tunnels. Chromium also uses offline
+mode. Firefox refuses even a local fixture navigation in that mode.
 A protected integration push marked `[public-checks]` runs this check too.
 Review any new, removed or changed release before updating the inventory.
 Keep the original tarball checks and verify npm signatures independently.

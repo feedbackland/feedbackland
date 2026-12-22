@@ -97,14 +97,18 @@ async function checkClient(browsers, port, { version, integrity, bytes }) {
   const minor = Number(version.split(".")[1]);
   const js = await consumer(bytes, integrity, minor);
   // Give every engine the same bundle from the same verified archive.
+  const failures = [];
   for (const browser of browsers) {
     const engine = browser.browserType().name();
     try {
       await checkInBrowser(browser, port, js, minor >= 11);
     } catch (error) {
-      throw new Error(engine + " failed feedbackland-react@" + version, {
-        cause: error,
-      });
+      failures.push(
+        new Error(engine + " failed feedbackland-react@" + version, {
+          cause: error,
+        }),
+      );
+      continue;
     }
     console.log(
       "PASS offline feedbackland-react@" +
@@ -114,12 +118,18 @@ async function checkClient(browsers, port, { version, integrity, bytes }) {
       browser.version(),
     );
   }
+  if (failures.length)
+    throw new AggregateError(failures, "Legacy widget failure");
 }
 
 async function checkInBrowser(browser, port, js, handshake) {
   const context = await browser.newContext({
     serviceWorkers: "block",
-    offline: true,
+    // Firefox rejects navigation before route fulfillment in offline mode.
+    // No route continues to the network. Any proxy fallback terminates on
+    // the local parking process, which refuses CONNECT and never forwards.
+    proxy: { server: "http://127.0.0.1:" + port },
+    offline: browser.browserType().name() === "chromium",
   });
   const unexpected = [],
     posts = [],

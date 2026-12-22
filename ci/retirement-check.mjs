@@ -21,6 +21,7 @@ const server = createServer((req, res) => {
     );
   } else parking(req, res);
 });
+server.on("connect", (_req, socket) => socket.destroy());
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const browsers = [];
