@@ -182,6 +182,27 @@ proxy and reload checks passed another 60 setup and 60 drawer reloads
 under the same schedule. These local runs exercised independent Node
 processes. Only CI performs the actual replacement of both containers.
 
+### Restored search
+
+The [backup run on the same branch](https://github.com/feedbackland/feedbackland/actions/runs/51105007685/job/157811807484)
+timed out waiting for the search status after rotating the restored secret.
+The existing check could not tell whether the query ran or matched the
+restored post. The [updated check](../../../scripts/e2e/p13-backups.ts)
+waits for the administrator and original card, matches the exact POST,
+checks the returned mode, status and ID, then verifies the rendered card,
+query and status. An unfiltered list containing the original post cannot pass.
+
+A local encrypted restore to a fresh PostgreSQL 18.6 cluster used a
+synthetic stored credential with AI disabled. An initial status probe
+ran outside the browser's fixture resolver and could not reach the board.
+The in-browser check passed ten searches before the next login stalled at
+the configured ten-login client limit. In a separate restore, four fresh
+administrator sessions before rotation and four after it passed the
+revised check. The stored credential was readable only before rotation.
+One background fetch during recovery was interrupted. The session, card,
+logo and search results passed their independent checks. This covers the
+local paths. The full PG17 to PG18 backup job remains necessary.
+
 ## Store review
 
 The native platforms still require the [seven installation records](../../../deploy/STORES.md)

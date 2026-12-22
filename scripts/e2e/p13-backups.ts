@@ -12,7 +12,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { chromium, type Page, type Response } from "playwright";
 import { command, eventually, toolEnvironment } from "./run";
 import { submitSetup } from "./setup-browser";
 import { sendImage } from "./image-http-contracts";
@@ -41,6 +41,81 @@ async function onlyDump(dir: string, previous?: string) {
   const bytes = await readFile(path);
   assert.equal(bytes.subarray(0, 5).toString(), "PGDMP");
   return { name, hash: hash(bytes) };
+}
+
+// Wait for the restored administrator and the original card before typing.
+// A dismissed dialog alone does not establish that the board has switched
+// identities. Require the exact search response and its rendered result.
+async function restoredSearch(page: Page, token: string, postId: string) {
+  const field = page.getByPlaceholder("Search...").first();
+  const card = page.locator('[data-post-id="' + postId + '"]');
+  const events: string[] = [];
+  const methodIndex = (r: Response, method: string) =>
+    new URL(r.url()).pathname.split("/").at(-1)!.split(",").indexOf(method);
+  const observe = (r: Response) => {
+    for (const method of ["issueSearchTicket", "getFeedbackPosts"])
+      if (methodIndex(r, method) !== -1)
+        events.push(method + "-" + r.request().method() + "-" + r.status());
+  };
+  page.on("response", observe);
+  try {
+    await page
+      .getByText("Posting as Fixture admin.", { exact: true })
+      .waitFor();
+    await card.waitFor();
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => {
+        const index = methodIndex(r, "getFeedbackPosts");
+        const req = r.request();
+        if (index < 0 || req.method() !== "POST") return false;
+        const body = req.postDataJSON();
+        const sent = body?.[index] ?? body;
+        return sent?.json?.searchValue === token && !sent.json.cursor;
+      }),
+      field.fill(token),
+    ]);
+    assert.equal(response.status(), 200);
+    const batch = await response.json();
+    const item = Array.isArray(batch)
+      ? batch[methodIndex(response, "getFeedbackPosts")]
+      : batch;
+    const result = item?.result?.data?.json;
+    assert.equal(result?.search?.mode, "exact");
+    assert.equal(result.search.status, "ready");
+    assert.deepEqual(
+      result.feedbackPosts.map((post: { id: string }) => post.id),
+      [postId],
+    );
+    await page
+      .getByRole("status")
+      .filter({ hasText: "Exact text matches." })
+      .first()
+      .waitFor();
+    await card.filter({ hasText: token }).waitFor();
+    assert.equal(await field.inputValue(), token);
+  } catch (error) {
+    console.error("Restored search diagnostics", {
+      events: events.slice(-10),
+      queryRetained: await field
+        .evaluateAll(
+          (elements, needle) =>
+            elements.some((n) => (n as HTMLInputElement).value === needle),
+          token,
+        )
+        .catch(() => null),
+      alerts: await page
+        .getByRole("alert")
+        .count()
+        .catch(() => null),
+      cards: await page
+        .locator("[data-post-id]")
+        .count()
+        .catch(() => null),
+    });
+    throw error;
+  } finally {
+    page.off("response", observe);
+  }
 }
 
 // Real board, two PostgreSQL majors, three clusters. All bind sources are
@@ -227,6 +302,8 @@ export async function verifyBackupUpgrade(image: string, copy?: RecoveryCopy) {
       }),
     });
     assert.equal(post.status, 201);
+    const { id: postId } = await post.json();
+    assert.match(postId, /^[0-9a-f-]{36}$/);
     await page.close();
     await source("stop", "app");
     // Keep AI off throughout. Test the actual status path with a sealed,
@@ -475,13 +552,7 @@ export async function verifyBackupUpgrade(image: string, copy?: RecoveryCopy) {
         assert.equal(state.canEnable, !rotated);
         assert.equal(state.enabled, false);
         assert.equal(state.last4, key.slice(-4));
-        await page.getByPlaceholder("Search...").first().fill(token);
-        await page
-          .getByRole("status")
-          .filter({ hasText: "Exact text matches." })
-          .first()
-          .waitFor();
-        await page.getByText(token, { exact: false }).first().waitFor();
+        await restoredSearch(page, token, postId);
         const restored = await fetch(base + url);
         assert.equal(restored.status, 200);
         assert.equal(
