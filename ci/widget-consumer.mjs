@@ -272,6 +272,7 @@ async function exerciseBrowser(
 ) {
   const page = await browser.newPage();
   page.setDefaultTimeout(6000);
+  const foreign = "https://elsewhere.test";
   const errors = [],
     sent = [],
     frames = [];
@@ -307,6 +308,11 @@ async function exerciseBrowser(
           "dist",
           url.pathname === "/" ? "index.html" : url.pathname,
         ),
+      });
+    if (url.href === board + "/peer" || url.href === foreign + "/redirected")
+      return route.fulfill({
+        contentType: "text/html",
+        body: '<script>parent.postMessage({type:"feedbackland:ready"},"*")</script>',
       });
     if (url.origin === board && url.pathname === "/") {
       frames.push(url);
@@ -381,27 +387,65 @@ async function exerciseBrowser(
   assert.equal(frames[0].searchParams.get("embed"), "drawer");
   const skeleton = page.locator("iframe + div");
   await skeleton.waitFor();
-  await page.evaluate((origin) => {
-    const source = document.querySelector("iframe").contentWindow;
-    for (const message of [
-      { source, origin: "https://elsewhere.test" },
-      { source: window, origin },
-    ]) {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          ...message,
-          data: { type: "feedbackland:ready" },
-        }),
-      );
-    }
-    return new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  // Use native message delivery. A same-origin sibling must not unlock the
+  // panel, nor may the board frame after it navigates to another origin.
+  await page.evaluate((src) => {
+    window.panel = document.querySelector("iframe");
+    window.readySignals = [];
+    window.addEventListener("message", (event) => {
+      if (event.data?.type === "feedbackland:ready")
+        window.readySignals.push([
+          event.origin,
+          event.source === window.panel.contentWindow,
+          event.isTrusted,
+        ]);
+    });
+    const peer = document.createElement("iframe");
+    peer.id = "peer";
+    peer.hidden = true;
+    peer.src = src;
+    document.body.appendChild(peer);
+  }, board + "/peer");
+  const expected = [];
+  const received = async (origin, current) => {
+    expected.push([origin, current, true]);
+    await page.waitForFunction(
+      (n) => window.readySignals.length >= n,
+      expected.length,
     );
-  }, board);
+    assert.deepEqual(
+      await page.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => resolve(window.readySignals)),
+            ),
+          ),
+      ),
+      expected,
+    );
+  };
+  await received(board, false);
+  assert(await skeleton.isVisible());
+  await page.locator("#peer").evaluate((peer) => peer.remove());
+  const navigate = (src) =>
+    page.locator("iframe").evaluate((iframe, url) => {
+      iframe.src = url;
+    }, src);
+  await navigate(foreign + "/redirected");
+  await received(foreign, true);
+  assert(await skeleton.isVisible());
+  await navigate(frames[0].href);
+  await frame.getByText("Board loaded").waitFor();
+  assert.deepEqual(
+    frames.map((url) => url.href),
+    [frames[0].href, frames[0].href],
+  );
   assert(await skeleton.isVisible());
   await frame
     .getByText("Board loaded")
     .evaluate(() => parent.postMessage({ type: "feedbackland:ready" }, "*"));
+  await received(board, true);
   await skeleton.waitFor({ state: "detached" });
   // A visible button can be clipped by its parent. Require an actual
   // pointer click on both sides of the layout breakpoint.
@@ -413,7 +457,12 @@ async function exerciseBrowser(
   await frame.getByText("Board loaded").waitFor();
   await close.click();
   await page.locator("iframe").waitFor({ state: "hidden" });
-  assert.equal(frames.length, 1, "Reopening must keep the original iframe");
+  assert.equal(frames.length, 2, "Reopening unexpectedly reloaded the board");
+  assert(
+    await page.evaluate(
+      () => window.panel === document.querySelector("iframe"),
+    ),
+  );
   await checkHydration();
   await page.setViewportSize({ width: 1280, height: 720 });
   console.log(
