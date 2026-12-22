@@ -61,7 +61,6 @@ export const FeedbackButton = ({
   // hits it, so there's no noise to gate on NODE_ENV.
   React.useEffect(() => {
     if (asChild && !children) {
-      // eslint-disable-next-line no-console
       console.warn(
         "[feedbackland-react] <FeedbackButton asChild> requires a single child element. " +
           "Falling back to the default styled trigger.",

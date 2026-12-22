@@ -24,6 +24,7 @@ const eslintConfig = [
   {
     ignores: [
       ".next/**",
+      "artifacts/self-hosting/**",
       "next-env.d.ts",
       "feedbackland-react/dist/**",
       "db/schema.ts",

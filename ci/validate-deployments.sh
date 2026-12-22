@@ -6,6 +6,8 @@ trap 'rm -rf "$dir"' EXIT
 node scripts/e2e/deployment-contracts.mjs "$dir"
 for path in ci/*.sh; do bash -n "$path"; done
 node scripts/e2e/release-contracts.mjs
+node --import tsx scripts/gen-wrappers.ts --check
+node --import tsx ci/check-wrappers.mjs
 download() {
   curl -fsSL --retry 3 --max-time 60 "$1" -o "$dir/$2"
   printf '%s  %s\n' "$3" "$dir/$2" | sha256sum -c -

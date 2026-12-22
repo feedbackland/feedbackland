@@ -1,0 +1,182 @@
+// Validate the real committed files without pulling images or starting services.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { load, dump } from "js-yaml";
+import { generate } from "../deploy/easypanel/index.ts";
+
+const read = (file) => readFileSync("deploy/" + file, "utf8");
+const doc = (file) => load(read(file));
+const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+const privatePassword = randomBytes(32).toString("hex");
+const setup = randomBytes(32).toString("base64");
+const origin = "https://board.example";
+const appImages = new Set(),
+  dbImages = new Set();
+function images(app, db) {
+  appImages.add(app);
+  dbImages.add(db);
+  assert(app.startsWith("ghcr.io/feedbackland/feedbackland:" + version + "@"));
+  assert.match(app, /@(?:PENDING_SIGNED_INDEX|sha256:[0-9a-f]{64})$/);
+  assert.match(db, /^pgvector\/pgvector:pg18@sha256:[0-9a-f]{64}$/);
+}
+function config(input) {
+  return JSON.parse(
+    execFileSync(
+      "docker",
+      [
+        "compose",
+        "--project-name",
+        "store-verification",
+        "--env-file",
+        "/dev/null",
+        "-f",
+        "-",
+        "config",
+        "--format",
+        "json",
+      ],
+      {
+        input: dump(input, { noRefs: true }),
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          APP_SEED: privatePassword,
+          APP_DATA_DIR: "/tmp/board",
+          POSTGRES_PASSWORD: privatePassword,
+          APP_URL: origin,
+          SETUP_CODE: setup,
+          SERVICE_URL_APP_3000: origin,
+          SERVICE_PASSWORD_POSTGRES: privatePassword,
+          SERVICE_REALBASE64_32_SETUP: setup,
+        },
+        encoding: "utf8",
+      },
+    ),
+  );
+}
+const umbrel = doc("umbrel/feedbackland-board/docker-compose.yml");
+assert.equal(
+  doc("umbrel/feedbackland-board/umbrel-app.yml").id,
+  doc("umbrel/umbrel-app-store.yml").id + "-board",
+);
+assert.deepEqual(umbrel.services.app_proxy.environment, {
+  APP_HOST: "feedbackland-board_app_1",
+  APP_PORT: "3000",
+  PROXY_AUTH_ADD: "false",
+});
+// Umbrel injects the proxy implementation when importing a store.
+delete umbrel.services.app_proxy;
+const casa = doc("casaos/docker-compose.yml");
+assert.equal(casa.name, "feedbackland");
+assert.equal(casa["x-casaos"].main, "app");
+assert.equal(casa["x-casaos"].port_map, "38214");
+for (const [store, template] of Object.entries({
+  umbrel,
+  casa,
+  coolify: doc("coolify/docker-compose.yml"),
+  dokploy: doc("dokploy/docker-compose.yml"),
+})) {
+  const { app, db } = config(template).services;
+  images(app.image, db.image);
+  assert(!db.ports);
+  assert.equal(!!app.ports, store === "casa");
+  assert.equal(db.volumes[0].target, "/var/lib/postgresql");
+  assert.equal(db.environment.POSTGRES_PASSWORD, privatePassword);
+  assert.equal(
+    app.environment.DATABASE_URL,
+    "postgres://postgres:" + privatePassword + "@db:5432/feedbackland",
+  );
+  assert.equal(app.environment.PORT, "3000");
+  assert.equal(app.read_only, true);
+  assert.equal(app.depends_on.db.condition, "service_healthy");
+  if (["coolify", "dokploy"].includes(store)) {
+    assert.equal(app.environment.SETUP_CODE, setup);
+    assert.equal(app.environment.APP_URL, origin);
+  } else assert.equal(app.environment.SETUP_CODE, undefined);
+}
+const dokploy = JSON.parse(
+  execFileSync(
+    "python3",
+    [
+      "-c",
+      "import json,sys,tomllib; print(json.dumps(tomllib.loads(sys.stdin.read())))",
+    ],
+    { input: read("dokploy/template.toml"), encoding: "utf8" },
+  ),
+);
+assert.equal(dokploy.variables.setup_code, "${base64:32}");
+assert.equal(dokploy.config.domains[0].serviceName, "app");
+assert.equal(dokploy.config.domains[0].port, 3000);
+assert.equal(JSON.parse(read("dokploy/meta.json")).id, "feedbackland");
+
+const defaults = doc("easypanel/meta.yaml").schema.properties;
+const input = Object.fromEntries(
+  Object.entries(defaults).map(([k, v]) => [k, v.default]),
+);
+const generated = new Set();
+for (let i = 0; i < 2; i++) {
+  const [db, app] = generate(input).services.map((s) => s.data);
+  images(app.source.image, db.source.image);
+  assert.deepEqual(db.domains, []);
+  assert.equal(db.mounts[0].mountPath, "/var/lib/postgresql");
+  const password = db.env.match(/POSTGRES_PASSWORD=([a-f0-9]{64})$/)[1];
+  assert(
+    app.env.includes(
+      "postgres://postgres:" +
+        password +
+        "@$(PROJECT_NAME)_" +
+        db.serviceName +
+        ":5432/feedbackland",
+    ),
+  );
+  generated.add(password);
+  generated.add(app.env.match(/^SETUP_CODE=([a-f0-9]{64})$/m)[1]);
+}
+assert.equal(generated.size, 4);
+assert.throws(() =>
+  generate({ ...input, databaseServiceName: input.appServiceName }),
+);
+assert.throws(() => generate({ ...input, databaseServiceName: "bad\nname" }));
+
+const zeabur = doc("zeabur/template.yaml");
+const [db, app] = zeabur.spec.services;
+images(app.spec.source.image, db.spec.source.image);
+assert.equal(app.domainKey, zeabur.spec.variables[0].key);
+assert.equal(app.spec.ports[0].port, 3000);
+assert(!db.spec.ports);
+assert.equal(db.spec.volumes[0].dir, "/var/lib/postgresql");
+assert.equal(app.spec.env.DATABASE_URL.default, "${BOARD_DATABASE_URL}");
+assert(db.spec.env.BOARD_DATABASE_URL.expose);
+
+const cap = doc("caprover/feedbackland.yml");
+const web = cap.services["$$cap_appname"];
+const postgres = cap.services["$$cap_appname-db"];
+images(web.image, postgres.image);
+assert.equal(postgres.caproverExtra.notExposeAsWebApp, "true");
+assert.equal(web.caproverExtra.containerHttpPort, "3000");
+for (const key of [
+  "healthcheck",
+  "env_file",
+  "tmpfs",
+  "read_only",
+  "cap_drop",
+  "ports",
+])
+  for (const service of [web, postgres]) assert(!Object.hasOwn(service, key));
+assert.match(
+  web.environment.DATABASE_URL,
+  /srv-captain--\$\$cap_appname-db:5432/,
+);
+assert.equal(web.environment.SETUP_CODE, "$$cap_setup_code");
+assert(
+  cap.caproverOneClickApp.variables.every(
+    (v) => v.defaultValue === "$$cap_gen_random_hex(64)",
+  ),
+);
+assert.equal(appImages.size, 1);
+assert.equal(dbImages.size, 1);
+console.log(
+  "PASS seven generated store contracts, private PostgreSQL and per-install secrets",
+);
