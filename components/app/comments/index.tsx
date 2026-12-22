@@ -8,7 +8,6 @@ import { CommentWrapper } from "../comment/wrapper";
 import { Error } from "@/components/ui/error";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -69,10 +68,13 @@ export function Comments({
 
       {!!(!isPending && !isError && comments.length > 0) && (
         <div>
-          <h3 className="text-sm font-semibold mb-4">
-            Comments <span className="text-muted-foreground">({parentComments.length})</span>
+          <h3 className="mb-4 text-sm font-semibold">
+            Comments{" "}
+            <span className="text-muted-foreground">
+              ({parentComments.length})
+            </span>
           </h3>
-          <div className="divide-y divide-border">
+          <div className="divide-border divide-y">
             {parentComments.map((comment) => {
               const childComments = comments.filter(
                 (i) => i.parentCommentId === comment.id,

@@ -152,6 +152,8 @@ export function ImageCropper({
             aspect={aspect}
             className="max-w-full"
           >
+            {/* ReactCrop needs the original local blob and intrinsic pixel size. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               ref={imgRef}
               className="block h-auto max-h-96 max-w-full rounded-none"

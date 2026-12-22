@@ -163,7 +163,9 @@ const createExtensions = (placeholder: string, maxImageBytes: number) => [
       char: "@",
       items: () => [],
       render: () => {
-        let component: ReactRenderer<any> | null = null;
+        let component: ReactRenderer<
+          React.ComponentRef<typeof MentionList>
+        > | null = null;
         let popup: Instance<TippyProps> | null = null;
 
         return {
@@ -178,7 +180,8 @@ const createExtensions = (placeholder: string, maxImageBytes: number) => [
             }
 
             popup = tippy("body", {
-              getReferenceClientRect: props.clientRect as any, // Cast needed for Tippy v6
+              getReferenceClientRect: () =>
+                props.clientRect?.() ?? new DOMRect(),
               appendTo: () => document.body,
               content: component.element,
               showOnCreate: true,
@@ -196,7 +199,8 @@ const createExtensions = (placeholder: string, maxImageBytes: number) => [
             }
 
             popup?.setProps({
-              getReferenceClientRect: props.clientRect as any,
+              getReferenceClientRect: () =>
+                props.clientRect?.() ?? new DOMRect(),
             });
           },
 
@@ -209,7 +213,7 @@ const createExtensions = (placeholder: string, maxImageBytes: number) => [
             }
 
             // Pass keydown events to the MentionList component
-            return component?.ref?.onKeyDown(props);
+            return component?.ref?.onKeyDown(props) ?? false;
           },
 
           onExit() {

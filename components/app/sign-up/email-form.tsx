@@ -72,10 +72,13 @@ export function SignUpEmailForm({
         password,
       });
       onSuccess(session);
-    } catch (error: any) {
-      let message = "An error occured. Please try again";
+    } catch (error) {
+      let message = "Sign-up failed. Please try again.";
 
-      if (error?.message?.includes("email-already-in-use")) {
+      if (
+        error instanceof Error &&
+        error.message.includes("email-already-in-use")
+      ) {
         message = "This email is already in use. Please sign in instead.";
       }
 

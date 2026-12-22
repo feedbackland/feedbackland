@@ -15,7 +15,7 @@ export const getFeedbackPostCountQuery = async () => {
       .executeTakeFirstOrThrow();
 
     return Number(count);
-  } catch (error) {
+  } catch {
     throw new Error("Feedback query failed");
   }
 };

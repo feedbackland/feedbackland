@@ -40,7 +40,7 @@ export const getFeedbackPostsByIdsQuery = async ({
       .execute();
 
     return feedbackPosts;
-  } catch (error) {
+  } catch {
     throw new Error("Feedback query failed");
   }
 };

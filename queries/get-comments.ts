@@ -83,30 +83,16 @@ export const getCommentsQuery = async ({
 
     const rows = await query.execute();
 
-    // createdAtExact exists only to build the cursor; keep it off the wire.
-    const comments = rows.map(
-      ({ createdAtExact: _createdAtExact, ...comment }) => comment,
-    );
-
-    let nextCursor: typeof cursor | undefined = undefined;
-
-    if (rows.length > limit) {
-      // Drop the look-ahead row, then key the cursor off the last row actually
-      // being returned. Keying it off the look-ahead row lost that row: the
-      // next page asks for createdAt strictly older than the cursor, so the
-      // comment the cursor pointed at was skipped.
-      rows.pop();
-      comments.pop();
-
-      const lastItem = rows[rows.length - 1];
-
-      if (lastItem) {
-        nextCursor = {
-          id: lastItem.id,
-          createdAt: lastItem.createdAtExact,
-        };
-      }
-    }
+    // The extra row indicates another page. Use the exact timestamp of the
+    // last returned comment so the look-ahead row stays on the next page.
+    let nextCursor: typeof cursor | undefined;
+    const comments = rows
+      .slice(0, limit)
+      .map(({ createdAtExact, ...comment }, index) => {
+        if (rows.length > limit && index === limit - 1)
+          nextCursor = { id: comment.id, createdAt: createdAtExact };
+        return comment;
+      });
 
     return {
       comments,

@@ -77,7 +77,10 @@ export const TiptapOutput = memo(function TiptapOutput({
               className="max-w-full"
             />
           ) : (
+            // Legacy uploads have no dimensions for the Next image component.
+            // eslint-disable-next-line @next/next/no-img-element
             <img
+              loading="lazy"
               src={src}
               alt={node.attribs.alt ?? "Uploaded image"}
               className="max-w-full"

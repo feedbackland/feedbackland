@@ -68,9 +68,12 @@ export function SignInEmailForm({
         password,
       });
       onSuccess(session);
-    } catch (error: any) {
+    } catch (error) {
       setError("root.serverError", {
-        message: error?.message || "An error occured. Please try again.",
+        message:
+          error instanceof Error && error.message
+            ? error.message
+            : "Sign-in failed. Please try again.",
       });
     } finally {
       setIsPending(false);
